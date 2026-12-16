@@ -18,9 +18,12 @@
 #   - Sem seed de demonstração. O primeiro acesso é o super_admin criado
 #     por SUPER_ADMIN_EMAIL + a senha do segredo med-bula/super-admin
 #     (node ace bootstrap:admin, no boot).
-#   - Domínios vêm das "magic env vars" do Coolify:
-#       SERVICE_FQDN_FRONTEND_3000  -> https://med.bula.com.br
-#       SERVICE_FQDN_BACKEND_3333   -> https://api-med.bula.com.br
+#   - Domínios vêm das "magic env vars" do Coolify. SERVICE_FQDN_<SVC>_<PORTA>
+#     só declara o serviço e a porta interna; o valor dele vem SEM esquema e
+#     COM a porta ("med.bula.com.br:3000"). A URL pública completa é
+#     SERVICE_URL_<SVC> (sem a porta no nome):
+#       SERVICE_URL_FRONTEND  -> https://med.bula.com.br
+#       SERVICE_URL_BACKEND   -> https://api-med.bula.com.br
 #     As URLs internas do app (CORS, NUXT_PUBLIC_API_BASE, redirect do
 #     Vidaas) são derivadas delas — não repita domínio em três lugares.
 #     (api-med, e não api.med: o certificado gratuito do Cloudflare só
@@ -82,7 +85,7 @@ services:
       - S3_REGION=${S3_REGION:-us-east-1}
 
       # CORS: domínio público do frontend (aceita CSV se precisar de staging).
-      - FRONTEND_URL=${SERVICE_FQDN_FRONTEND_3000}
+      - FRONTEND_URL=${SERVICE_URL_FRONTEND}
 
       # ---- Primeiro acesso ----
       # Defina SUPER_ADMIN_EMAIL; a senha inicial vem do segredo
@@ -98,7 +101,7 @@ services:
       - VIDAAS_BASE_URL=${VIDAAS_BASE_URL:-https://certificado.vidaas.com.br}
       - VIDAAS_CLIENT_ID=${VIDAAS_CLIENT_ID:-}
       - VIDAAS_CLIENT_SECRET=${VIDAAS_CLIENT_SECRET:-}
-      - VIDAAS_REDIRECT_URI=${SERVICE_FQDN_BACKEND_3333}/api/signature/callback
+      - VIDAAS_REDIRECT_URI=${SERVICE_URL_BACKEND}/api/signature/callback
 
       # ---- WhatsApp ---- ('mock' só loga no console)
       - WHATSAPP_PROVIDER=${WHATSAPP_PROVIDER:-mock}
@@ -131,7 +134,7 @@ services:
       - NITRO_HOST=0.0.0.0
 
       # URL que o BROWSER usa pra falar com a API (precisa ser pública).
-      - NUXT_PUBLIC_API_BASE=${SERVICE_FQDN_BACKEND_3333}
+      - NUXT_PUBLIC_API_BASE=${SERVICE_URL_BACKEND}
 
       # URL interna, usada pelo servidor Nuxt (proxy do /vidaas/callback).
       # Não confundir com a de cima.
