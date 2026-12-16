@@ -24,6 +24,9 @@ async function submit() {
   }
 }
 
+// Contas de demonstração: só com NUXT_PUBLIC_SHOW_TEST_ACCOUNTS=true (compose de dev).
+const showTestAccounts = String(useRuntimeConfig().public.showTestAccounts) === 'true'
+
 const testAccounts = [
   { label: 'Médico', email: 'medico@clinica.com.br' },
   { label: 'Secretária', email: 'sec@clinica.com.br' },
@@ -189,8 +192,8 @@ function pickAccount(e: string) {
       </button>
     </form>
 
-    <!-- Test accounts -->
-    <div class="pt-4 border-t border-slate-100">
+    <!-- Test accounts (só em dev) -->
+    <div v-if="showTestAccounts" class="pt-4 border-t border-slate-100">
       <p class="text-xs text-slate-500 mb-2.5 uppercase tracking-wider font-medium">
         Contas de teste (senha: senha123)
       </p>

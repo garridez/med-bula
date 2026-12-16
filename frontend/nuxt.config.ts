@@ -10,6 +10,9 @@ export default defineNuxtConfig({
       process.env.BACKEND_INTERNAL_URL || 'http://backend:3333',
     public: {
       apiBase: process.env.NUXT_PUBLIC_API_BASE || 'http://localhost:3333',
+      /** Mostra as contas de demonstração no login. Só o compose de dev liga
+       *  (NUXT_PUBLIC_SHOW_TEST_ACCOUNTS=true); em produção fica desligado. */
+      showTestAccounts: false,
     },
   },
   app: {

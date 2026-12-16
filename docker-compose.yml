@@ -83,6 +83,8 @@ services:
       NITRO_PORT: 3000
       NITRO_HOST: 0.0.0.0
       NUXT_PUBLIC_API_BASE: ${NUXT_PUBLIC_API_BASE:-http://localhost:3333}
+      # Contas de demonstração na tela de login (só dev; o seed cria essas contas).
+      NUXT_PUBLIC_SHOW_TEST_ACCOUNTS: 'true'
       # URL interna pro frontend Nuxt falar com o backend dentro do Docker
       # (usada pelo proxy do /vidaas/callback). NÃO confundir com NUXT_PUBLIC_API_BASE,
       # que é a URL pública usada pelo navegador.
