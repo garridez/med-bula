@@ -27,10 +27,23 @@ WORKDIR /app
 # tini for proper signal handling (Ctrl+C, SIGTERM from Coolify)
 RUN apk add --no-cache tini wget
 
+# CAs da Amazon RDS/Aurora. São privadas da AWS (não vêm no Node), e o
+# Aurora só aceita conexão com TLS. O backend valida o certificado do
+# banco contra este arquivo quando DB_SSL=true (app/utils/db_ssl.ts).
+# Em dev (DB_SSL ausente) o arquivo fica aqui sem uso.
+RUN wget -q -O /etc/ssl/rds-global-bundle.pem \
+      https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem && \
+    test "$(grep -c 'BEGIN CERTIFICATE' /etc/ssl/rds-global-bundle.pem)" -gt 10
+ENV DB_SSL_CA=/etc/ssl/rds-global-bundle.pem
+
 # Copy built app + entrypoint + scraper data
 COPY --from=builder /app/build /app/
 COPY --from=builder /app/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-COPY --from=builder /app/scripts/cliquerx-scraper/data /app/scripts/cliquerx-scraper/data
+# Só os dois JSONs que o comando medications:import realmente lê.
+# A pasta data/ inteira tem ~87MB por causa dos .bak/.report do scraper.
+COPY --from=builder /app/scripts/cliquerx-scraper/data/medications.json \
+                    /app/scripts/cliquerx-scraper/data/posologies.json \
+                    /app/scripts/cliquerx-scraper/data/
 
 # Strip BOM defensivo
 RUN find /app -maxdepth 3 -name '*.json' -type f \

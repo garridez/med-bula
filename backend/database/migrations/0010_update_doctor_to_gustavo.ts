@@ -1,37 +1,19 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Atualiza o médico de teste do seeder pra Gustavo Felipe.
- * Usado pro fluxo Vidaas funcionar (login_hint = CPF do certificado).
+ * NEUTRALIZADA em 15/12/2026 (ROADMAP P0 0.2).
  *
- * Roda em ambientes que já tinham o médico cadastrado como "Dra. Ana Silva".
- * Em deploys novos, o seeder já cria com os dados certos.
+ * Esta migration gravava nome e CPF de uma pessoa real no usuário de
+ * teste do seeder — em qualquer banco novo, produção inclusive.
+ * Migration não é lugar de dado de pessoa.
+ *
+ * O arquivo continua existindo (com o mesmo nome) porque já consta como
+ * executado nos bancos de desenvolvimento; removê-lo quebraria o
+ * migration:status deles. Os dados de demonstração ficam só no seeder,
+ * que não roda em produção.
  */
 export default class extends BaseSchema {
-  async up() {
-    this.defer(async (db) => {
-      await db
-        .from('users')
-        .where('email', 'medico@clinica.com.br')
-        .update({
-          full_name: 'Gustavo Felipe',
-          cpf: '064.131.076-50',
-          updated_at: new Date(),
-        })
-    })
-  }
+  async up() {}
 
-  async down() {
-    // Reverter pra valores antigos pro caso de rollback
-    this.defer(async (db) => {
-      await db
-        .from('users')
-        .where('email', 'medico@clinica.com.br')
-        .update({
-          full_name: 'Dra. Ana Silva',
-          cpf: '111.222.333-44',
-          updated_at: new Date(),
-        })
-    })
-  }
+  async down() {}
 }

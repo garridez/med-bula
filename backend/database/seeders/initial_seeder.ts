@@ -6,13 +6,28 @@ import Patient from '#models/patient'
 import Appointment from '#models/appointment'
 import Insurance from '#models/insurance'
 import DoctorInsurance from '#models/doctor_insurance'
+import env from '#start/env'
 
 /**
- * Idempotente — pode rodar em todo container start sem quebrar.
- * Usa firstOrCreate baseado em chaves únicas (email, cpf+clinic).
+ * Seeder de DEMONSTRAÇÃO. Idempotente — pode rodar em todo container
+ * start sem quebrar. Usa firstOrCreate baseado em chaves únicas
+ * (email, cpf+clinic).
+ *
+ * TRAVA: cria usuários com senha fixa, inclusive um super_admin que
+ * enxerga todas as clínicas. Por isso só roda com ALLOW_DEMO_SEED=true,
+ * que apenas o docker-compose.yml de dev define. (Não dá para usar
+ * NODE_ENV: o compose de dev também roda com NODE_ENV=production.)
+ * Em produção o primeiro acesso é `node ace bootstrap:admin`.
  */
 export default class extends BaseSeeder {
   async run() {
+    if (!env.get('ALLOW_DEMO_SEED')) {
+      throw new Error(
+        'Seeder de demonstração bloqueado: ele cria usuários com senha fixa. ' +
+          'Só roda com ALLOW_DEMO_SEED=true (dev). Em produção use `node ace bootstrap:admin`.'
+      )
+    }
+
     // 1. Clínica
     const clinic = await Clinic.firstOrCreate(
       { name: 'Clínica Bula Teste' },

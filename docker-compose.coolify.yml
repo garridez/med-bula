@@ -1,0 +1,148 @@
+# =====================================================================
+# med.bula — stack de PRODUÇÃO para Coolify (servidor na AWS, us-east-1)
+#
+# O que roda aqui: só backend e frontend.
+#   - Banco:    Amazon Aurora PostgreSQL (fora do compose, subnet privada).
+#               Conexão sempre com TLS verificado (DB_SSL=true, fixo).
+#   - Arquivos: Amazon S3 (imagens e anexos). Sem chave de acesso: a
+#               credencial é o papel (IAM role) da instância EC2.
+#   - Segredos: AWS Secrets Manager (med-bula/...). No painel do Coolify
+#               fica só o NOME de cada segredo, nunca o valor.
+#   - A infra (EC2, Aurora, S3, KMS, segredos, backup) nasce de
+#     infra/aws/medbula.yml.
+#
+# Diferenças pro docker-compose.yml (dev local):
+#   - NENHUMA porta publicada no host. Quem expõe é o proxy do Coolify.
+#   - Sem Postgres e sem volume: o servidor não guarda estado. Dá para
+#     recriar a máquina sem perder prontuário nem arquivo.
+#   - Sem seed de demonstração. O primeiro acesso é o super_admin criado
+#     por SUPER_ADMIN_EMAIL + a senha do segredo med-bula/super-admin
+#     (node ace bootstrap:admin, no boot).
+#   - Domínios vêm das "magic env vars" do Coolify:
+#       SERVICE_FQDN_FRONTEND_3000  -> https://med.bula.com.br
+#       SERVICE_FQDN_BACKEND_3333   -> https://api-med.bula.com.br
+#     As URLs internas do app (CORS, NUXT_PUBLIC_API_BASE, redirect do
+#     Vidaas) são derivadas delas — não repita domínio em três lugares.
+#     (api-med, e não api.med: o certificado gratuito do Cloudflare só
+#     cobre um nível de subdomínio de bula.com.br.)
+#
+# Como usar no Coolify:
+#   New Resource -> Docker Compose (Private Repository)
+#   Repository: github.com/garridez/med-bula      Branch: master
+#   Docker Compose Location: /docker-compose.coolify.yml
+#   Variáveis: veja infra/aws/coolify.env.example  -> Deploy
+# =====================================================================
+
+services:
+  # -------------------------------------------------------------------
+  # Backend — AdonisJS v6
+  # -------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      # Magic var: faz o Coolify criar o domínio e apontar o proxy pra 3333.
+      - SERVICE_FQDN_BACKEND_3333
+
+      - TZ=America/Sao_Paulo
+      - NODE_ENV=production
+      - PORT=3333
+      - HOST=0.0.0.0
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+
+      # ---- Segredos: lidos do Secrets Manager no boot ----
+      # Formato: VAR=segredo#chave (JSON) | VAR=segredo (texto) | ?VAR=... (opcional).
+      # O entrypoint lê com o papel da instância e exporta as variáveis antes
+      # de subir o Adonis (backend/bin/load_secrets.ts). Variável preenchida
+      # aqui no painel tem precedência sobre o segredo.
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      # (Literal de propósito, sem ${...}: são só nomes de segredo, não valores.)
+      - 'SECRETS_MANAGER_MAP=APP_KEY=med-bula/app-key#value,DB_USER=med-bula/aurora-master#username,DB_PASSWORD=med-bula/aurora-master#password,?SUPER_ADMIN_PASSWORD=med-bula/super-admin#password,?VIDAAS_CLIENT_ID=med-bula/vidaas#client_id,?VIDAAS_CLIENT_SECRET=med-bula/vidaas#client_secret'
+      - APP_KEY=${APP_KEY:-}
+
+      # ---- Aurora PostgreSQL ----
+      # DB_HOST = endpoint WRITER do cluster (saída DbEndpoint do stack).
+      # Usuário e senha vêm do segredo med-bula/aurora-master (acima).
+      - DB_HOST=${DB_HOST:?defina DB_HOST com o endpoint writer do Aurora}
+      - DB_PORT=${DB_PORT:-5432}
+      - DB_USER=${DB_USER:-}
+      - DB_PASSWORD=${DB_PASSWORD:-}
+      - DB_DATABASE=${DB_DATABASE:-med_bula}
+      # TLS com verificação de cadeia e de nome contra a CA da RDS (o
+      # bundle vem na imagem). Fixo de propósito: produção não fala com
+      # o banco sem TLS.
+      - DB_SSL=true
+      - DB_POOL_MAX=${DB_POOL_MAX:-10}
+
+      # ---- Arquivos (imagens e anexos) no S3 ----
+      - STORAGE_DRIVER=s3
+      - S3_BUCKET=${S3_BUCKET:?defina S3_BUCKET (saída BucketName do stack)}
+      - S3_REGION=${S3_REGION:-us-east-1}
+
+      # CORS: domínio público do frontend (aceita CSV se precisar de staging).
+      - FRONTEND_URL=${SERVICE_FQDN_FRONTEND_3000}
+
+      # ---- Primeiro acesso ----
+      # Defina SUPER_ADMIN_EMAIL; a senha inicial vem do segredo
+      # med-bula/super-admin. O usuário não é recriado nem tem a senha
+      # alterada se já existir: troque a senha no primeiro login.
+      - SUPER_ADMIN_EMAIL=${SUPER_ADMIN_EMAIL:-}
+      - SUPER_ADMIN_PASSWORD=${SUPER_ADMIN_PASSWORD:-}
+      - SUPER_ADMIN_NAME=${SUPER_ADMIN_NAME:-}
+
+      # ---- Vidaas (assinatura ICP-Brasil) ----
+      # O redirect_uri precisa estar cadastrado no console da Soluti
+      # EXATAMENTE igual ao valor abaixo.
+      - VIDAAS_BASE_URL=${VIDAAS_BASE_URL:-https://certificado.vidaas.com.br}
+      - VIDAAS_CLIENT_ID=${VIDAAS_CLIENT_ID:-}
+      - VIDAAS_CLIENT_SECRET=${VIDAAS_CLIENT_SECRET:-}
+      - VIDAAS_REDIRECT_URI=${SERVICE_FQDN_BACKEND_3333}/api/signature/callback
+
+      # ---- WhatsApp ---- ('mock' só loga no console)
+      - WHATSAPP_PROVIDER=${WHATSAPP_PROVIDER:-mock}
+    expose:
+      - '3333'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '-', 'http://127.0.0.1:3333/']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      # Boot: migrations + (no primeiro deploy) carga dos ~27 MB de JSON
+      # do catálogo de medicamentos e posologias no Aurora.
+      start_period: 180s
+
+  # -------------------------------------------------------------------
+  # Frontend — Nuxt 3 SSR (Nitro)
+  # -------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      # Magic var: domínio público do app.
+      - SERVICE_FQDN_FRONTEND_3000
+
+      - TZ=America/Sao_Paulo
+      - NODE_ENV=production
+      - NITRO_PORT=3000
+      - NITRO_HOST=0.0.0.0
+
+      # URL que o BROWSER usa pra falar com a API (precisa ser pública).
+      - NUXT_PUBLIC_API_BASE=${SERVICE_FQDN_BACKEND_3333}
+
+      # URL interna, usada pelo servidor Nuxt (proxy do /vidaas/callback).
+      # Não confundir com a de cima.
+      - BACKEND_INTERNAL_URL=http://backend:3333
+    expose:
+      - '3000'
+    depends_on:
+      - backend
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '-', 'http://127.0.0.1:3000/']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s

@@ -1,0 +1,774 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  med.bula - servidor EC2 (Coolify), Aurora PostgreSQL Serverless v2, S3 para
+  imagens e anexos, KMS, segredos e backup mensal. Tudo com Project=med-bula e
+  prefixo medbula-. Nao toca em nada do YouTix.
+
+# =====================================================================
+# Regras que este template segue (instrucoes do projeto, secao AWS):
+#   - us-east-1, VPC padrao, SGs proprios.
+#   - EC2: Ubuntu 24.04 ARM (t4g), gp3 criptografado, Elastic IP, IMDSv2
+#     obrigatorio, protecao contra termino, key pair ed25519 propria.
+#   - Ninguem entra por SSH: instalacao pelo user-data, log em
+#     /var/log/medbula-setup.log. O script e idempotente e um timer o
+#     repete de 5 em 5 minutos ate concluir.
+#   - 80/443 so das faixas do Cloudflare. Nenhuma regra presa a IP
+#     residencial. Banco so a partir do SG do servidor.
+#   - Senhas no Secrets Manager em med-bula/<nome>, geradas aqui. Nenhuma
+#     senha passa por parametro, saida, chat ou repositorio.
+#
+# Criar com --disable-rollback: o cluster nasce com protecao contra
+# exclusao, entao um rollback automatico travaria nele.
+# =====================================================================
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: Rede }
+        Parameters: [VpcId, ServerSubnetId, DbSubnetIds]
+      - Label: { default: Servidor }
+        Parameters: [InstanceType, RootVolumeGb, UbuntuAmi]
+      - Label: { default: Coolify }
+        Parameters: [CoolifyMode, PainelAcesso, AdminEmail, CoolifyControlIp, CoolifyPublicKey]
+      - Label: { default: Banco }
+        Parameters: [DbEngineVersion, DbMinAcu, DbMaxAcu, MonthlyBackup]
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-09d5c88634600e36e
+    Description: VPC padrao da conta.
+
+  ServerSubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subnet publica do servidor, numa zona que ofereca o tipo t4g escolhido.
+
+  DbSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Subnets do banco, em pelo menos duas zonas. O cluster nao recebe IP publico.
+
+  InstanceType:
+    Type: String
+    Default: t4g.medium
+    AllowedValues: [t4g.small, t4g.medium, t4g.large]
+    Description: >-
+      t4g.medium (4 GB) e o minimo confortavel com o Coolify instalado aqui e o
+      build das imagens na propria maquina. t4g.small so no modo remoto.
+
+  RootVolumeGb:
+    Type: Number
+    Default: 60
+    MinValue: 30
+    MaxValue: 500
+
+  UbuntuAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id
+    Description: Ubuntu 24.04 LTS arm64 (parametro publico da Canonical).
+
+  CoolifyMode:
+    Type: String
+    Default: local
+    AllowedValues: [local, remoto]
+    Description: >-
+      local = instala o Coolify nesta maquina. remoto = a maquina so recebe a
+      chave publica de um Coolify que ja existe e e gerenciada por ele.
+
+  PainelAcesso:
+    Type: String
+    Default: tunel
+    AllowedValues: [tunel, porta8000, nenhum]
+    Description: >-
+      So no modo local. tunel = painel por Cloudflare Tunnel, nenhuma porta
+      aberta (o token fica no segredo med-bula/cloudflared-token). porta8000 =
+      abre 8000, 6001 e 6002 para a internet ate o painel ganhar dominio.
+
+  AdminEmail:
+    Type: String
+    AllowedPattern: '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
+    Description: E-mail do usuario root do Coolify e do primeiro super_admin do med.bula.
+
+  CoolifyControlIp:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^([0-9]{1,3}\.){3}[0-9]{1,3}$'
+    Description: Modo remoto. IP fixo do servidor Coolify que vai gerenciar esta maquina.
+
+  CoolifyPublicKey:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^ssh-(ed25519|rsa) [A-Za-z0-9+/=]+( [A-Za-z0-9@._-]+)?$'
+    Description: Modo remoto. Chave PUBLICA do Coolify de controle (Keys & Tokens).
+
+  DbEngineVersion:
+    Type: String
+    AllowedPattern: '^1[67]\.[0-9]+$'
+    Description: >-
+      Versao do Aurora PostgreSQL, por exemplo a padrao do major 16:
+      aws rds describe-db-engine-versions --engine aurora-postgresql
+      --engine-version 16 --default-only
+
+  DbMinAcu:
+    Type: String
+    Default: '0.5'
+    AllowedValues: ['0', '0.5', '1', '2']
+    Description: >-
+      Capacidade minima. 0 = pausa sozinho apos 30 min sem conexao (a primeira
+      consulta depois disso espera o banco acordar, cerca de 15 s).
+
+  DbMaxAcu:
+    Type: String
+    Default: '2'
+    AllowedValues: ['1', '2', '4', '8']
+
+  MonthlyBackup:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+    Description: Backup mensal pelo AWS Backup, guardado por 12 meses, alem do PITR de 35 dias.
+
+Conditions:
+  CoolifyLocal: !Equals [!Ref CoolifyMode, local]
+  CoolifyRemoto: !Equals [!Ref CoolifyMode, remoto]
+  AbrePorta8000: !And
+    - !Condition CoolifyLocal
+    - !Equals [!Ref PainelAcesso, porta8000]
+  DbPausa: !Equals [!Ref DbMinAcu, '0']
+  ComBackupMensal: !Equals [!Ref MonthlyBackup, 'true']
+
+Rules:
+  ModoRemotoPrecisaDeIpEChave:
+    RuleCondition: !Equals [!Ref CoolifyMode, remoto]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref CoolifyControlIp, '']]
+        AssertDescription: No modo remoto informe CoolifyControlIp.
+      - Assert: !Not [!Equals [!Ref CoolifyPublicKey, '']]
+        AssertDescription: No modo remoto informe CoolifyPublicKey.
+
+Resources:
+  # -------------------------------------------------------------------
+  # Chave de criptografia dos dados (Aurora, S3 e cofre de backup)
+  # -------------------------------------------------------------------
+  DataKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: med.bula - dados (Aurora, S3, backup)
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: ContaAdministraPorIam
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: kms:*
+            Resource: '*'
+      Tags:
+        - { Key: Name, Value: medbula-data }
+
+  DataKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: alias/medbula-data
+      TargetKeyId: !Ref DataKey
+
+  # -------------------------------------------------------------------
+  # Segredos (gerados aqui; ninguem digita nem ve)
+  # -------------------------------------------------------------------
+  DbSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: med-bula/aurora-master
+      Description: Usuario e senha master do Aurora do med.bula
+      GenerateSecretString:
+        SecretStringTemplate: '{"username":"medbula"}'
+        GenerateStringKey: password
+        PasswordLength: 40
+        ExcludePunctuation: true
+
+  AppKeySecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: med-bula/app-key
+      Description: APP_KEY do backend do med.bula
+      GenerateSecretString:
+        SecretStringTemplate: '{}'
+        GenerateStringKey: value
+        PasswordLength: 48
+        ExcludePunctuation: true
+
+  SuperAdminSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: med-bula/super-admin
+      Description: Senha inicial do super_admin do med.bula (trocar no primeiro login)
+      GenerateSecretString:
+        SecretStringTemplate: !Sub '{"email":"${AdminEmail}"}'
+        GenerateStringKey: password
+        PasswordLength: 28
+        ExcludePunctuation: true
+
+  CoolifyRootSecret:
+    Type: AWS::SecretsManager::Secret
+    Condition: CoolifyLocal
+    Properties:
+      Name: med-bula/coolify-root
+      Description: Usuario root do painel do Coolify (criado na instalacao)
+      GenerateSecretString:
+        SecretStringTemplate: !Sub '{"username":"medbula","email":"${AdminEmail}"}'
+        GenerateStringKey: password
+        PasswordLength: 32
+        RequireEachIncludedType: true
+        # Sobram como simbolos apenas - _ + = (o Coolify exige um simbolo).
+        ExcludeCharacters: '!"#$%&''()*,./:;<>?@[\]^`{|}~ '
+
+  # -------------------------------------------------------------------
+  # Rede: faixas do Cloudflare e security groups proprios
+  # -------------------------------------------------------------------
+  CloudflareV4:
+    Type: AWS::EC2::PrefixList
+    Properties:
+      PrefixListName: medbula-cloudflare-v4
+      AddressFamily: IPv4
+      MaxEntries: 20
+      Entries:
+        # https://www.cloudflare.com/ips-v4 (lido em 15/12/2026)
+        - { Cidr: 173.245.48.0/20, Description: cloudflare }
+        - { Cidr: 103.21.244.0/22, Description: cloudflare }
+        - { Cidr: 103.22.200.0/22, Description: cloudflare }
+        - { Cidr: 103.31.4.0/22, Description: cloudflare }
+        - { Cidr: 141.101.64.0/18, Description: cloudflare }
+        - { Cidr: 108.162.192.0/18, Description: cloudflare }
+        - { Cidr: 190.93.240.0/20, Description: cloudflare }
+        - { Cidr: 188.114.96.0/20, Description: cloudflare }
+        - { Cidr: 197.234.240.0/22, Description: cloudflare }
+        - { Cidr: 198.41.128.0/17, Description: cloudflare }
+        - { Cidr: 162.158.0.0/15, Description: cloudflare }
+        - { Cidr: 104.16.0.0/13, Description: cloudflare }
+        - { Cidr: 104.24.0.0/14, Description: cloudflare }
+        - { Cidr: 172.64.0.0/13, Description: cloudflare }
+        - { Cidr: 131.0.72.0/22, Description: cloudflare }
+      Tags:
+        - { Key: Name, Value: medbula-cloudflare-v4 }
+
+  ServerSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: medbula-server-sg
+      GroupDescription: med.bula - servidor. 80 e 443 so do Cloudflare.
+      VpcId: !Ref VpcId
+      Tags:
+        - { Key: Name, Value: medbula-server-sg }
+
+  ServerSgHttp:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref ServerSg
+      IpProtocol: tcp
+      FromPort: 80
+      ToPort: 80
+      SourcePrefixListId: !Ref CloudflareV4
+      Description: HTTP so do Cloudflare (site e desafio do certificado)
+
+  ServerSgHttps:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref ServerSg
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      SourcePrefixListId: !Ref CloudflareV4
+      Description: HTTPS so do Cloudflare
+
+  ServerSgSshCoolify:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: CoolifyRemoto
+    Properties:
+      GroupId: !Ref ServerSg
+      IpProtocol: tcp
+      FromPort: 22
+      ToPort: 22
+      CidrIp: !Sub ${CoolifyControlIp}/32
+      Description: SSH so do servidor Coolify de controle (IP fixo)
+
+  ServerSgPainel8000:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: AbrePorta8000
+    Properties:
+      GroupId: !Ref ServerSg
+      IpProtocol: tcp
+      FromPort: 8000
+      ToPort: 8000
+      CidrIp: 0.0.0.0/0
+      Description: TEMPORARIA - painel do Coolify ate ganhar dominio
+
+  ServerSgPainel6001:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: AbrePorta8000
+    Properties:
+      GroupId: !Ref ServerSg
+      IpProtocol: tcp
+      FromPort: 6001
+      ToPort: 6002
+      CidrIp: 0.0.0.0/0
+      Description: TEMPORARIA - tempo real e terminal do painel do Coolify
+
+  DbSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: medbula-db-sg
+      GroupDescription: med.bula - Aurora. 5432 so a partir do servidor.
+      VpcId: !Ref VpcId
+      Tags:
+        - { Key: Name, Value: medbula-db-sg }
+
+  DbSgFromServer:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref DbSg
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref ServerSg
+      Description: Postgres so do SG do servidor
+
+  # -------------------------------------------------------------------
+  # Aurora PostgreSQL Serverless v2
+  # -------------------------------------------------------------------
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupName: medbula-db
+      DBSubnetGroupDescription: med.bula - subnets do Aurora
+      SubnetIds: !Ref DbSubnetIds
+
+  DbClusterParams:
+    Type: AWS::RDS::DBClusterParameterGroup
+    Properties:
+      DBClusterParameterGroupName: medbula-aurora-pg
+      Description: med.bula - so aceita conexao com TLS
+      Family: !Sub
+        - aurora-postgresql${Major}
+        - Major: !Select [0, !Split ['.', !Ref DbEngineVersion]]
+      Parameters:
+        rds.force_ssl: '1'
+
+  DbCluster:
+    Type: AWS::RDS::DBCluster
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBClusterIdentifier: medbula-aurora
+      Engine: aurora-postgresql
+      EngineVersion: !Ref DbEngineVersion
+      DatabaseName: med_bula
+      Port: 5432
+      MasterUsername: !Sub '{{resolve:secretsmanager:${DbSecret}:SecretString:username}}'
+      MasterUserPassword: !Sub '{{resolve:secretsmanager:${DbSecret}:SecretString:password}}'
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      DBClusterParameterGroupName: !Ref DbClusterParams
+      VpcSecurityGroupIds: [!Ref DbSg]
+      StorageEncrypted: true
+      KmsKeyId: !GetAtt DataKey.Arn
+      BackupRetentionPeriod: 35
+      PreferredBackupWindow: 06:00-07:00
+      PreferredMaintenanceWindow: sun:07:30-sun:08:30
+      CopyTagsToSnapshot: true
+      DeletionProtection: true
+      EnableCloudwatchLogsExports: [postgresql]
+      ServerlessV2ScalingConfiguration:
+        MinCapacity: !Ref DbMinAcu
+        MaxCapacity: !Ref DbMaxAcu
+        SecondsUntilAutoPause: !If [DbPausa, 1800, !Ref 'AWS::NoValue']
+      Tags:
+        - { Key: Name, Value: medbula-aurora }
+
+  DbInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: medbula-aurora-1
+      DBClusterIdentifier: !Ref DbCluster
+      Engine: aurora-postgresql
+      DBInstanceClass: db.serverless
+      PubliclyAccessible: false
+      AutoMinorVersionUpgrade: true
+      Tags:
+        - { Key: Name, Value: medbula-aurora-1 }
+
+  # -------------------------------------------------------------------
+  # S3: imagens e anexos
+  # -------------------------------------------------------------------
+  FilesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub medbula-arquivos-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt DataKey.Arn
+      # Versionamento: "apagar" pela aplicacao so cria um marcador. O papel
+      # do servidor nao tem permissao para remover versoes.
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: aborta-upload-incompleto
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+          - Id: limpa-healthcheck
+            Status: Enabled
+            Prefix: _healthcheck/
+            ExpiredObjectDeleteMarker: true
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
+      Tags:
+        - { Key: Name, Value: medbula-arquivos }
+
+  FilesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FilesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: SoTls
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt FilesBucket.Arn
+              - !Sub ${FilesBucket.Arn}/*
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  # -------------------------------------------------------------------
+  # Papel do servidor: S3, chave KMS, segredos med-bula/* e SSM
+  # -------------------------------------------------------------------
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: medbula-server-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        # Sem SSH: e por aqui (SSM) que se roda um comando no host se precisar.
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: medbula-server
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ArquivosLerGravar
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub ${FilesBucket.Arn}/*
+              - Sid: ArquivosListar
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt FilesBucket.Arn
+              - Sid: ChaveDosArquivos
+                Effect: Allow
+                Action: [kms:Decrypt, kms:GenerateDataKey]
+                Resource: !GetAtt DataKey.Arn
+              - Sid: SegredosDoProjeto
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:med-bula/*
+      Tags:
+        - { Key: Name, Value: medbula-server-role }
+
+  ServerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: medbula-server-profile
+      Roles: [!Ref ServerRole]
+
+  # -------------------------------------------------------------------
+  # Servidor
+  # -------------------------------------------------------------------
+  ServerKey:
+    Type: AWS::EC2::KeyPair
+    Properties:
+      KeyName: medbula-server
+      KeyType: ed25519
+      # A chave privada fica no Parameter Store (/ec2/keypair/<id>), cifrada.
+      Tags:
+        - { Key: Name, Value: medbula-server }
+
+  Server:
+    Type: AWS::EC2::Instance
+    DependsOn: [DbSecret, AppKeySecret, SuperAdminSecret]
+    Properties:
+      ImageId: !Ref UbuntuAmi
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref ServerKey
+      IamInstanceProfile: !Ref ServerProfile
+      DisableApiTermination: true
+      SubnetId: !Ref ServerSubnetId
+      SecurityGroupIds: [!Ref ServerSg]
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        # 2 saltos: o container do backend precisa alcancar o IMDS para usar
+        # o papel da instancia (S3 e Secrets Manager). Por isso esta maquina
+        # roda so o med.bula.
+        HttpPutResponseHopLimit: 2
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: !Ref RootVolumeGb
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - { Key: Name, Value: medbula-server }
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            # med.bula - prepara o servidor sem ninguem entrar nele.
+            # Log: /var/log/medbula-setup.log
+            mkdir -p /var/lib/medbula /usr/local/sbin
+
+            cat > /etc/medbula-setup.env <<'ENVEOF'
+            REGION=${AWS::Region}
+            MODE=${CoolifyMode}
+            PAINEL=${PainelAcesso}
+            COOLIFY_SECRET=${CoolifySecretName}
+            ENVEOF
+
+            cat > /root/medbula-coolify.pub <<'KEYEOF'
+            ${CoolifyPublicKey}
+            KEYEOF
+
+            cat > /usr/local/sbin/medbula-setup.sh <<'SETUPEOF'
+            #!/bin/bash
+            # Idempotente. Roda no primeiro boot e de 5 em 5 minutos ate concluir.
+            set -uo pipefail
+            exec >> /var/log/medbula-setup.log 2>&1
+            echo "=== $(date -Is) medbula-setup ==="
+            . /etc/medbula-setup.env
+            STATE=/var/lib/medbula
+            pendente=0
+
+            segredo() {
+              aws secretsmanager get-secret-value --region "$REGION" --secret-id "$1" \
+                --query SecretString --output text 2>/dev/null
+            }
+            campo() {
+              python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"
+            }
+
+            # 1. Swap de 4 GB (o build das imagens passa da RAM em maquina pequena)
+            if [ ! -f /swapfile ]; then
+              fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile \
+                && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab \
+                && echo "swap criado"
+            fi
+
+            # 2. AWS CLI (para ler os segredos com o papel da instancia)
+            if ! command -v aws >/dev/null 2>&1; then
+              snap install aws-cli --classic && echo "aws cli instalada" || pendente=1
+            fi
+
+            # 3a. Coolify nesta maquina, ja com o usuario root (sem tela de cadastro aberta)
+            if [ "$MODE" = local ] && [ ! -f "$STATE/coolify.done" ]; then
+              S="$(segredo "$COOLIFY_SECRET")" || S=""
+              if [ -n "$S" ]; then
+                ROOT_USERNAME="$(printf '%s' "$S" | campo username)"
+                ROOT_USER_EMAIL="$(printf '%s' "$S" | campo email)"
+                ROOT_USER_PASSWORD="$(printf '%s' "$S" | campo password)"
+                export ROOT_USERNAME ROOT_USER_EMAIL ROOT_USER_PASSWORD
+                if curl -fsSL https://cdn.coollabs.io/coolify/install.sh -o /root/coolify-install.sh \
+                  && bash /root/coolify-install.sh > /var/log/medbula-coolify-install.log 2>&1; then
+                  touch "$STATE/coolify.done"; echo "coolify instalado"
+                else
+                  echo "instalacao do coolify falhou (ver /var/log/medbula-coolify-install.log)"; pendente=1
+                fi
+                unset ROOT_USER_PASSWORD S
+              else
+                echo "segredo $COOLIFY_SECRET indisponivel"; pendente=1
+              fi
+            fi
+
+            # 3b. Modo remoto: autoriza a chave PUBLICA do Coolify de controle
+            if [ "$MODE" = remoto ] && [ ! -f "$STATE/chave.done" ]; then
+              CHAVE="$(tr -d '\r' < /root/medbula-coolify.pub | sed 's/^ *//;s/ *$//')"
+              if [ -n "$CHAVE" ]; then
+                mkdir -p /root/.ssh && chmod 700 /root/.ssh
+                grep -qF "$CHAVE" /root/.ssh/authorized_keys 2>/dev/null || echo "$CHAVE" >> /root/.ssh/authorized_keys
+                chmod 600 /root/.ssh/authorized_keys
+                touch "$STATE/chave.done"; echo "chave do coolify de controle autorizada"
+              else
+                echo "chave publica do coolify vazia"; pendente=1
+              fi
+            fi
+
+            # 4. Painel por Cloudflare Tunnel (nenhuma porta aberta)
+            if [ "$MODE" = local ] && [ "$PAINEL" = tunel ] && [ ! -f "$STATE/tunel.done" ]; then
+              T="$(segredo med-bula/cloudflared-token)" || T=""
+              if [ -n "$T" ]; then
+                if ! command -v cloudflared >/dev/null 2>&1; then
+                  curl -fsSL -o /tmp/cloudflared.deb \
+                    https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb \
+                    && dpkg -i /tmp/cloudflared.deb
+                fi
+                if command -v cloudflared >/dev/null 2>&1 && cloudflared service install "$T"; then
+                  touch "$STATE/tunel.done"; echo "tunel instalado"
+                else
+                  echo "instalacao do tunel falhou"; pendente=1
+                fi
+                unset T
+              else
+                echo "aguardando o segredo med-bula/cloudflared-token"; pendente=1
+              fi
+            fi
+
+            if [ "$pendente" -eq 0 ]; then
+              touch "$STATE/setup.done"
+              systemctl disable --now medbula-setup.timer >/dev/null 2>&1
+              echo "setup concluido"
+            fi
+            SETUPEOF
+            chmod 700 /usr/local/sbin/medbula-setup.sh
+
+            cat > /etc/systemd/system/medbula-setup.service <<'UNITEOF'
+            [Unit]
+            Description=med.bula - preparo do servidor
+            After=network-online.target
+            Wants=network-online.target
+            ConditionPathExists=!/var/lib/medbula/setup.done
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/medbula-setup.sh
+            TimeoutStartSec=1800
+            UNITEOF
+
+            cat > /etc/systemd/system/medbula-setup.timer <<'TIMEREOF'
+            [Unit]
+            Description=med.bula - repete o preparo ate concluir
+
+            [Timer]
+            OnBootSec=1min
+            OnUnitInactiveSec=5min
+
+            [Install]
+            WantedBy=timers.target
+            TIMEREOF
+
+            systemctl daemon-reload
+            systemctl enable --now medbula-setup.timer
+          - CoolifySecretName: !If [CoolifyLocal, med-bula/coolify-root, nenhum]
+
+  ServerIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Server
+      Tags:
+        - { Key: Name, Value: medbula-server }
+
+  # -------------------------------------------------------------------
+  # Backup mensal (alem do PITR de 35 dias do proprio Aurora)
+  # -------------------------------------------------------------------
+  BackupVault:
+    Type: AWS::Backup::BackupVault
+    Condition: ComBackupMensal
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BackupVaultName: medbula-backup
+      EncryptionKeyArn: !GetAtt DataKey.Arn
+      # Modo governanca (sem ChangeableForDays): impede apagar backup antes
+      # de 30 dias, mas um administrador ainda consegue remover a trava.
+      LockConfiguration:
+        MinRetentionDays: 30
+
+  BackupRole:
+    Type: AWS::IAM::Role
+    Condition: ComBackupMensal
+    Properties:
+      RoleName: medbula-backup-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: backup.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores
+
+  BackupPlan:
+    Type: AWS::Backup::BackupPlan
+    Condition: ComBackupMensal
+    Properties:
+      BackupPlan:
+        BackupPlanName: medbula-mensal
+        BackupPlanRule:
+          - RuleName: mensal-12-meses
+            TargetBackupVault: !Ref BackupVault
+            ScheduleExpression: cron(0 8 1 * ? *)
+            StartWindowMinutes: 120
+            CompletionWindowMinutes: 600
+            Lifecycle:
+              DeleteAfterDays: 365
+
+  BackupSelection:
+    Type: AWS::Backup::BackupSelection
+    Condition: ComBackupMensal
+    Properties:
+      BackupPlanId: !Ref BackupPlan
+      BackupSelection:
+        SelectionName: medbula-aurora
+        IamRoleArn: !GetAtt BackupRole.Arn
+        Resources:
+          - !GetAtt DbCluster.DBClusterArn
+
+Outputs:
+  ServerPublicIp:
+    Description: Elastic IP do servidor. Os registros A no Cloudflare apontam para ele, com proxy ligado.
+    Value: !Ref ServerIp
+  ServerInstanceId:
+    Value: !Ref Server
+  DbEndpoint:
+    Description: DB_HOST do backend (endpoint writer do cluster).
+    Value: !GetAtt DbCluster.Endpoint.Address
+  BucketName:
+    Description: S3_BUCKET do backend.
+    Value: !Ref FilesBucket
+  ServerSgId:
+    Value: !Ref ServerSg
+  DbSgId:
+    Value: !Ref DbSg
+  DataKeyArn:
+    Value: !GetAtt DataKey.Arn
+  Segredos:
+    Description: Nomes dos segredos (os valores ficam so no Secrets Manager).
+    Value: !Join
+      - ', '
+      - - med-bula/aurora-master
+        - med-bula/app-key
+        - med-bula/super-admin
+        - !If [CoolifyLocal, med-bula/coolify-root, !Ref 'AWS::NoValue']

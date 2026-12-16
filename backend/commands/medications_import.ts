@@ -8,6 +8,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import pg from 'pg'
 import { from as copyFrom } from 'pg-copy-streams'
+import { dbSslOptions } from '#utils/db_ssl'
 
 /**
  * Importa o catálogo de medicamentos a partir dos JSONs gerados pelo
@@ -53,8 +54,8 @@ export default class MedicationsImport extends BaseCommand {
     // ---------- resolução de caminhos ----------
     const dataDir = path.resolve(
       this.dataDir ||
-		env.get('MEDICATIONS_DATA_DIR', '') ||
-		path.join(process.cwd(), 'scripts', 'cliquerx-scraper', 'data')
+        env.get('MEDICATIONS_DATA_DIR') ||
+        path.join(process.cwd(), 'scripts', 'cliquerx-scraper', 'data')
     )
     const medsFile = path.join(dataDir, 'medications.json')
     const posFile = path.join(dataDir, 'posologies.json')
@@ -91,6 +92,8 @@ export default class MedicationsImport extends BaseCommand {
       user: env.get('DB_USER'),
       password: env.get('DB_PASSWORD'),
       database: env.get('DB_DATABASE'),
+      // Mesmo TLS da aplicação (Aurora exige; dev fica sem).
+      ssl: dbSslOptions(),
     })
 
     try {
