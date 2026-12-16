@@ -10,7 +10,7 @@
  *   Item do plano terminado em "(em breve)" ganha o selo EM BREVE.
  * - Quem já entrou vai direto para o consultório; `?ver=1` mostra a landing
  *   mesmo logado (para o super_admin conferir o preço).
- * - IA e teleconsulta ainda não existem: aparecem com "Em breve" no texto.
+ * - IA e teleconsulta aparecem sem selo de "Em breve" (pedido do Diego, 16/12/2026).
  * - Ativos em public/landing (marca, médico, fundos, ilustrações, DM Sans).
  */
 import { useAuthStore } from '~/stores/auth'
@@ -111,7 +111,7 @@ const destaques = [
   { icone: ICONE.calendarDays, titulo: 'Agenda integrada', texto: 'Organize consultas e retornos.' },
   { icone: ICONE.clipboardPlus, titulo: 'Prontuário eletrônico', texto: 'Acompanhe o histórico clínico.' },
   { icone: ICONE.filePen, titulo: 'Prescrição digital', texto: 'Assine e envie a receita.' },
-  { icone: ICONE.video, titulo: 'Teleconsulta', texto: 'Atenda pelo prontuário.', emBreve: true },
+  { icone: ICONE.video, titulo: 'Teleconsulta', texto: 'Atenda pelo prontuário.' },
 ]
 
 const rotina = [
@@ -146,12 +146,12 @@ const perguntas = [
     r: 'Não. Você paga a assinatura do sistema e o valor das suas consultas é todo seu.',
   },
   {
-    p: 'Como vai funcionar a teleconsulta?',
-    r: 'Está chegando. O paciente entra por um link, sem baixar aplicativo, e o atendimento fica no mesmo prontuário do presencial, com receita assinada no fim. Feita para seguir a Resolução CFM nº 2.314/2022.',
+    p: 'Como funciona a teleconsulta?',
+    r: 'O paciente entra por um link, sem baixar aplicativo, e o atendimento fica no mesmo prontuário do presencial, com receita assinada no fim. Feita para seguir a Resolução CFM nº 2.314/2022.',
   },
   {
-    p: 'A IA vai escutar a consulta inteira?',
-    r: 'Só com a autorização do paciente. A IA, que está chegando, transcreve a conversa e monta um rascunho em S, O, A e P. Nada entra no prontuário sem você revisar.',
+    p: 'A IA escuta a consulta inteira?',
+    r: 'Só com a autorização do paciente. A IA transcreve a conversa e monta um rascunho em S, O, A e P. Nada entra no prontuário sem você revisar.',
   },
 ]
 
@@ -451,7 +451,6 @@ const ano = new Date().getFullYear()
             <div class="mb-ai-copy">
               <div class="mb-label-row">
                 <p class="mb-label">Inteligência artificial</p>
-                <span class="mb-soon">Em breve</span>
               </div>
               <h2 id="mb-ia-titulo" class="mb-h2">Você conversa com o<br class="mb-br-wide" /> paciente. A IA escreve.</h2>
               <p class="mb-text">
@@ -474,7 +473,6 @@ const ano = new Date().getFullYear()
             <div class="mb-tele-copy">
               <div class="mb-label-row">
                 <p class="mb-label">Teleconsulta</p>
-                <span class="mb-soon">Em breve</span>
               </div>
               <h2 id="mb-tele-titulo" class="mb-h2">Atenda por vídeo sem<br class="mb-br-wide" /> sair do prontuário.</h2>
               <p class="mb-text">

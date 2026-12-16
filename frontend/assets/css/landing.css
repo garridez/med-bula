@@ -176,7 +176,7 @@ html:has(.mb-landing) {
 .mb-label {
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	gap: 9px;
 	font-size: 12px;
 	font-weight: 700;
 	letter-spacing: 0.125em;
@@ -184,12 +184,17 @@ html:has(.mb-landing) {
 	text-transform: uppercase;
 	color: var(--mb-red);
 }
+/* ECG (Activity, Lucide) igual ao do hero, pintado pela cor do rótulo.
+   As margens negativas mantêm a altura da linha de 16px. */
 .mb-label::before {
 	content: "";
 	flex: none;
 	width: 22px;
-	height: 2.6px;
+	height: 22px;
+	margin-block: -3px;
 	background: currentColor;
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2'/%3E%3C/svg%3E") center / contain no-repeat;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .mb-label-cyan {
 	color: var(--mb-accent);
@@ -1520,15 +1525,15 @@ html:has(.mb-landing) {
 
 	/* Rótulos, títulos e textos */
 	.mb-label {
-		gap: calc(12 * var(--s));
+		gap: calc(11 * var(--s));
 		font-size: calc(13 * var(--s));
 		letter-spacing: calc(1.63 * var(--s));
 		line-height: calc(16 * var(--s));
 	}
 	.mb-label::before {
-		width: calc(24 * var(--s));
-		height: calc(2.6 * var(--s));
-		transform: translateY(calc(-0.57 * var(--s)));
+		width: calc(25 * var(--s));
+		height: calc(25 * var(--s));
+		margin-block: calc(-4.5 * var(--s));
 	}
 	.mb-label-row {
 		flex-wrap: nowrap;

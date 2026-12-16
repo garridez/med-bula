@@ -151,7 +151,8 @@ const subtitulo = (a: Appointment) =>
       <!-- Lateral -->
       <div class="flex-[1_1_300px] min-w-0 flex flex-col gap-5">
         <section v-if="proximo" class="rounded-[18px] bg-marinho-900 text-white p-5 flex flex-col gap-3.5">
-          <span class="text-[12.5px] font-bold uppercase tracking-[0.08em] text-[#ff8a80]">
+          <span class="flex items-center gap-2 text-[12.5px] font-bold uppercase tracking-[0.08em] text-[#ff8a80]">
+            <IconeEcg class="w-5 h-5 shrink-0" />
             {{ proximo.status === 'in_progress' ? 'Em atendimento' : 'Próximo paciente' }} · {{ formatTimeBR(proximo.scheduledAt) }}
           </span>
           <div class="flex items-center gap-3">

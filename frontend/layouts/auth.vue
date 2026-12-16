@@ -36,7 +36,10 @@ const agendaExemplo = [
     <!-- Vitrine -->
     <div class="hidden lg:flex lg:w-1/2 bg-marinho-900 text-white p-14 flex-col justify-center gap-10">
       <div class="max-w-[520px] space-y-3.5">
-        <p class="text-[13px] font-bold uppercase tracking-[0.08em] text-[#ff8a80]">Para consultórios</p>
+        <p class="flex items-center gap-2.5 text-[13px] font-bold uppercase tracking-[0.08em] text-[#ff8a80]">
+          <IconeEcg class="w-[22px] h-[22px] shrink-0" />
+          Para consultórios
+        </p>
         <h2 class="text-[40px] leading-[1.1] font-extrabold tracking-tight">
           O consultório inteiro numa tela só.
         </h2>
