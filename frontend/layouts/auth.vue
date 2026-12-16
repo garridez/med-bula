@@ -14,7 +14,8 @@ const agendaExemplo = [
   <div class="min-h-screen flex bg-white">
     <!-- Formulário -->
     <div class="flex-1 min-w-0 flex flex-col justify-between gap-12 px-6 py-8 sm:px-12 lg:px-14 lg:py-10">
-      <BulaLogo :height="40" class="self-start" />
+      <!-- vt-marca: a marca "voa" da landing para cá (View Transitions) -->
+      <BulaLogo :height="40" class="self-start vt-marca" />
 
       <div class="w-full max-w-[400px] mx-auto">
         <slot />

@@ -71,3 +71,25 @@
     @apply text-[15px] font-extrabold text-slate-900;
   }
 }
+
+/* Transição landing <-> login (View Transitions). Ligada só nessas duas rotas
+ * por middleware/transicao.global.ts. A marca muda de lugar e de tamanho;
+ * o resto da tela faz um fade curto. */
+.vt-marca {
+  view-transition-name: mb-marca;
+}
+::view-transition-group(mb-marca) {
+  animation-duration: 0.55s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.3s;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

@@ -86,7 +86,6 @@ function itemPlano(f: string) {
 
 // ---------- Ícones Lucide (licença em public/landing/LICENSE-lucide.txt) ----------
 const ICONE = {
-  activity: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
   seta: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
   entrar: '<path d="m10 17 5-5-5-5"/><path d="M15 12H3"/><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>',
   menu: '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
@@ -116,10 +115,11 @@ const destaques = [
 ]
 
 const rotina = [
-  { icone: ICONE.calendarRange, titulo: 'Agenda e recepção', texto: 'Sua secretária organiza os horários com acesso próprio.' },
-  { icone: ICONE.clipboardList, titulo: 'Prontuário do paciente', texto: 'Consulte o histórico e registre a evolução clínica.' },
-  { icone: ICONE.pill, titulo: 'Medicamentos e posologia', texto: 'Pesquise o medicamento enquanto prepara a receita.' },
-  { icone: ICONE.wallet, titulo: 'Financeiro e convênios', texto: 'Confira recebimentos e acompanhe os pagamentos.' },
+  // aviso: o cartão de vidro que aparece sobre a agenda quando a rolagem chega neste item (só desktop)
+  { icone: ICONE.calendarRange, titulo: 'Agenda e recepção', texto: 'Sua secretária organiza os horários com acesso próprio.', aviso: ['Caio L. chegou', 'Recepção · check-in às 09:24'] },
+  { icone: ICONE.clipboardList, titulo: 'Prontuário do paciente', texto: 'Consulte o histórico e registre a evolução clínica.', aviso: ['Prontuário de Rafael A.', 'Evolução salva às 08:52'] },
+  { icone: ICONE.pill, titulo: 'Medicamentos e posologia', texto: 'Pesquise o medicamento enquanto prepara a receita.', aviso: ['Dipirona 500 mg', '1 comprimido a cada 6 horas, se dor'] },
+  { icone: ICONE.wallet, titulo: 'Financeiro e convênios', texto: 'Confira recebimentos e acompanhe os pagamentos.', aviso: ['Pagamento recebido', 'Consulta particular · Pix'] },
 ]
 
 const seguranca = [
@@ -316,16 +316,21 @@ async function enviar() {
 }
 
 const ano = new Date().getFullYear()
+
+// ---------- Movimento (abertura, paralaxe, entrada das seções) ----------
+const raizLanding = ref<HTMLElement | null>(null)
+useMovimento(raizLanding)
+useVidroLiquido(raizLanding)
 </script>
 
 <template>
   <div class="mb-root">
-    <div class="mb-landing">
+    <div ref="raizLanding" class="mb-landing">
       <!-- ================= Cabeçalho ================= -->
       <header class="mb-header">
         <div class="mb-header-row">
           <NuxtLink to="/" class="mb-brand">
-            <img src="/landing/marca.svg" alt="med.bula" width="163" height="36" />
+            <img class="vt-marca" src="/landing/marca.svg" alt="med.bula" width="163" height="36" />
           </NuxtLink>
           <nav class="mb-nav" aria-label="Seções da página">
             <a v-for="n in navegacao" :key="n.href" :href="n.href">{{ n.rotulo }}</a>
@@ -368,7 +373,10 @@ const ano = new Date().getFullYear()
           <div class="mb-hero-frame">
             <div class="mb-hero-copy">
               <p class="mb-kicker">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="ICONE.activity" />
+                <!-- path escrito aqui (e não via ICONE) por causa do pathLength: o ECG se desenha na abertura -->
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path pathLength="1" d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+                </svg>
                 Sistema para consultórios
               </p>
               <h1 id="mb-titulo" class="mb-title">
@@ -399,8 +407,13 @@ const ano = new Date().getFullYear()
                 <source type="image/webp" srcset="/landing/medico.webp" />
                 <img class="mb-doctor" src="/landing/medico.png" width="1122" height="1402" alt="" fetchpriority="high" decoding="async" />
               </picture>
-              <img class="mb-ai" src="/landing/ilustracoes/cartao-ia.svg?v=2" width="200" height="128" alt="" />
-              <img class="mb-signed" src="/landing/ilustracoes/cartao-receita.svg" width="222" height="78" alt="" />
+              <!-- Cartões de vidro: o fundo é CSS (desfoque do que está atrás); o SVG traz só o conteúdo. -->
+              <div class="mb-ai mb-vidro" data-lente="30">
+                <img src="/landing/ilustracoes/cartao-ia-conteudo.svg?v=1" width="200" height="128" alt="" />
+              </div>
+              <div class="mb-signed mb-vidro" data-lente="24">
+                <img src="/landing/ilustracoes/cartao-receita-conteudo.svg?v=1" width="222" height="78" alt="" />
+              </div>
             </div>
           </div>
         </section>
@@ -441,14 +454,26 @@ const ano = new Date().getFullYear()
                 </li>
               </ul>
             </div>
-            <img class="mb-routine-art" src="/landing/ilustracoes/agenda.svg" width="766" height="631" alt="" loading="lazy" decoding="async" />
+            <img class="mb-routine-art" src="/landing/ilustracoes/agenda.svg?v=2" width="766" height="631" alt="" loading="lazy" decoding="async" />
+            <!-- Rotina contada na rolagem (desktop): um aviso por item, trocado por useMovimento -->
+            <div class="mb-roteiro" aria-hidden="true">
+              <div v-for="(r, i) in rotina" :key="r.titulo" class="mb-roteiro-cartao mb-vidro" :data-i="i">
+                <span class="mb-roteiro-icone">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" v-html="r.icone" />
+                </span>
+                <span class="mb-roteiro-textos">
+                  <span class="mb-roteiro-titulo">{{ r.aviso[0] }}</span>
+                  <span class="mb-roteiro-texto">{{ r.aviso[1] }}</span>
+                </span>
+              </div>
+            </div>
           </div>
         </section>
 
         <!-- ================= Inteligência artificial ================= -->
         <section class="mb-ai-section" aria-labelledby="mb-ia-titulo">
           <div class="mb-container mb-ai-grid">
-            <img class="mb-ai-panel" src="/landing/ilustracoes/painel-ia.svg" width="603" height="402" alt="" loading="lazy" decoding="async" />
+            <img class="mb-ai-panel" src="/landing/ilustracoes/painel-ia.svg?v=3" width="603" height="402" alt="" loading="lazy" decoding="async" />
             <div class="mb-ai-copy">
               <div class="mb-label-row">
                 <p class="mb-label">Inteligência artificial</p>
@@ -494,7 +519,7 @@ const ano = new Date().getFullYear()
                   <img src="/landing/teleconsulta.jpg" width="1672" height="940" alt="" loading="lazy" decoding="async" />
                 </picture>
               </div>
-              <img class="mb-call-controls" src="/landing/ilustracoes/controles-video.svg" width="606" height="394" alt="" loading="lazy" decoding="async" />
+              <img class="mb-call-controls" src="/landing/ilustracoes/controles-video.svg?v=2" width="606" height="394" alt="" loading="lazy" decoding="async" />
               <div class="mb-call-thumb">
                 <picture>
                   <source type="image/webp" srcset="/landing/medico.webp" />
@@ -520,7 +545,11 @@ const ano = new Date().getFullYear()
                 <span>Seu perfil médico verificado no portal</span>
               </p>
             </div>
-            <img class="mb-portal-art" src="/landing/ilustracoes/celular.svg" width="532" height="414" alt="" loading="lazy" decoding="async" />
+            <img class="mb-portal-art" src="/landing/ilustracoes/celular.svg?v=2" width="532" height="414" alt="" loading="lazy" decoding="async" />
+            <p class="mb-alcance mb-vidro">
+              <span class="mb-alcance-numero">1 milhão</span>
+              <span class="mb-alcance-texto">de visitas por mês no Bula.com.br</span>
+            </p>
           </div>
         </section>
 

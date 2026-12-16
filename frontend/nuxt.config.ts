@@ -4,6 +4,12 @@ export default defineNuxtConfig({
   modules: ['@nuxtjs/tailwindcss', '@pinia/nuxt'],
   css: ['~/assets/css/main.css'],
   ssr: true,
+  // View Transitions na navegação. Só a passagem landing <-> login anima
+  // (middleware/transicao.global.ts desliga no resto do app); quem pede
+  // "reduzir movimento" não vê transição.
+  experimental: {
+    viewTransition: true,
+  },
   // O login vive no localStorage, que o servidor não enxerga. Renderizar as
   // telas internas no servidor fazia todo acesso direto (F5, link, voltar ao
   // site já logado) cair no /login e depois ser redirecionado no navegador,
