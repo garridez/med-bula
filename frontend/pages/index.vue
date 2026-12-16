@@ -115,7 +115,7 @@ const destaques = [
 ]
 
 const rotina = [
-  // aviso: o cartão de vidro que aparece sobre a agenda quando a rolagem chega neste item (só desktop)
+  // aviso: o cartão de vidro que aparece sobre a agenda quando chega a vez deste item (só desktop)
   { icone: ICONE.calendarRange, titulo: 'Agenda e recepção', texto: 'Sua secretária organiza os horários com acesso próprio.', aviso: ['Caio L. chegou', 'Recepção · check-in às 09:24'] },
   { icone: ICONE.clipboardList, titulo: 'Prontuário do paciente', texto: 'Consulte o histórico e registre a evolução clínica.', aviso: ['Prontuário de Rafael A.', 'Evolução salva às 08:52'] },
   { icone: ICONE.pill, titulo: 'Medicamentos e posologia', texto: 'Pesquise o medicamento enquanto prepara a receita.', aviso: ['Dipirona 500 mg', '1 comprimido a cada 6 horas, se dor'] },
@@ -320,6 +320,7 @@ const ano = new Date().getFullYear()
 // ---------- Movimento (abertura, paralaxe, entrada das seções) ----------
 const raizLanding = ref<HTMLElement | null>(null)
 useMovimento(raizLanding)
+useRotinaCiclo(raizLanding)
 useVidroLiquido(raizLanding)
 </script>
 
@@ -453,9 +454,34 @@ useVidroLiquido(raizLanding)
                   </span>
                 </li>
               </ul>
+              <!-- Barra de progresso líquida da rotina (desktop, com movimento). As formas
+                   são posicionadas por useRotinaCiclo; o filtro "goo" faz as gotas se fundirem. -->
+              <div class="mb-roteiro-barra" aria-hidden="true">
+                <svg viewBox="0 0 300 24" focusable="false">
+                  <defs>
+                    <filter id="mb-gota" x="-8%" y="-80%" width="116%" height="260%" color-interpolation-filters="sRGB">
+                      <feGaussianBlur in="SourceGraphic" stdDeviation="3.2" result="borrado" />
+                      <!-- limiar de alfa: o desfoque vira borda nítida e o que está perto se funde -->
+                      <feColorMatrix in="borrado" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" />
+                    </filter>
+                    <linearGradient id="mb-gota-cor" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="300" y2="0">
+                      <stop offset="0" stop-color="#155ebb" />
+                      <stop offset="1" stop-color="#2b9ff0" />
+                    </linearGradient>
+                  </defs>
+                  <g filter="url(#mb-gota)">
+                    <circle v-for="r in rotina" :key="r.titulo" class="mb-gota-ponto" cx="0" cy="12" r="4.5" />
+                    <!-- o ponto seguinte "estica" na direção da gota quando ela chega perto -->
+                    <circle class="mb-gota-atrai" cx="0" cy="12" r="0" />
+                    <rect class="mb-gota-ponte" x="12" y="8.6" width="0" height="6.8" />
+                    <circle class="mb-gota-cauda" cx="12" cy="12" r="5.6" />
+                    <circle class="mb-gota-cabeca" cx="12" cy="12" r="5.6" />
+                  </g>
+                </svg>
+              </div>
             </div>
             <img class="mb-routine-art" src="/landing/ilustracoes/agenda.svg?v=2" width="766" height="631" alt="" loading="lazy" decoding="async" />
-            <!-- Rotina contada na rolagem (desktop): um aviso por item, trocado por useMovimento -->
+            <!-- Rotina passando sozinha (desktop): um aviso por item, trocado por useRotinaCiclo -->
             <div class="mb-roteiro" aria-hidden="true">
               <div v-for="(r, i) in rotina" :key="r.titulo" class="mb-roteiro-cartao mb-vidro" :data-i="i">
                 <span class="mb-roteiro-icone">

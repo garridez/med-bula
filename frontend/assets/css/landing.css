@@ -2482,25 +2482,15 @@ html:has(.mb-landing) {
 }
 
 /* =====================================================================
- * Rotina contada na rolagem (desktop, com movimento)
- * useMovimento põe .is-roteiro, --roteiro-topo, --roteiro-extra, data-passo
- * e .is-ativo no item. A grade fica presa enquanto a seção rola o "extra";
- * cada quarto do caminho acende um item e troca o aviso sobre a agenda.
+ * Rotina passando sozinha (desktop, com movimento)
+ * useRotinaCiclo põe .is-roteiro, data-passo e .is-ativo no item da vez.
+ * Cada item fica uns segundos em destaque, com o aviso dele sobre a agenda;
+ * a barra de gota embaixo da lista mostra o tempo e o caminho até o próximo.
  * ===================================================================== */
 .mb-roteiro {
 	display: none;
 }
 @media (min-width: 1200px) and (prefers-reduced-motion: no-preference) {
-	/* o "extra" é conteúdo (não padding): o sticky só anda dentro da caixa de conteúdo da seção */
-	.mb-routine.is-roteiro::after {
-		content: "";
-		display: block;
-		height: var(--roteiro-extra, 0px);
-	}
-	.mb-routine.is-roteiro .mb-routine-grid {
-		position: sticky;
-		top: var(--roteiro-topo, 0px);
-	}
 	.mb-routine.is-roteiro .mb-routine-art {
 		grid-column: 2;
 		grid-row: 1;
@@ -2589,10 +2579,52 @@ html:has(.mb-landing) {
 	.mb-routine.is-roteiro .mb-features li:not(.is-ativo) > * {
 		opacity: 0.4;
 	}
+	.mb-routine.is-roteiro .mb-features li {
+		cursor: pointer;
+	}
+	.mb-routine.is-roteiro .mb-features li:not(.is-ativo):hover > * {
+		opacity: 0.75;
+	}
 	.mb-routine.is-roteiro .mb-features li.is-ativo .mb-feature-icon {
 		background: #155ebb;
 		color: #fff;
 		box-shadow: 0 calc(10 * var(--s)) calc(22 * var(--s)) calc(-8 * var(--s)) rgb(21 94 187 / 60%);
+	}
+}
+
+/* ---------- Barra de gota ---------- */
+.mb-roteiro-barra {
+	display: none;
+}
+@media (min-width: 1200px) and (prefers-reduced-motion: no-preference) {
+	.mb-routine.is-roteiro .mb-roteiro-barra {
+		display: block;
+		margin-top: calc(26 * var(--s));
+		/* não muda a altura da seção: a barra é "emprestada" do espaço abaixo da lista */
+		margin-bottom: calc(-52.4 * var(--s));
+		/* primeiro ponto alinhado com o centro dos ícones da lista */
+		margin-left: calc(10.8 * var(--s));
+		width: calc(330 * var(--s));
+	}
+	.mb-roteiro-barra svg {
+		display: block;
+		width: 100%;
+		height: auto;
+		overflow: visible;
+	}
+	.mb-gota-ponto {
+		fill: #c6d6ec;
+		cursor: pointer;
+	}
+	.mb-gota-atrai {
+		fill: #c6d6ec;
+		pointer-events: none;
+	}
+	.mb-gota-ponte,
+	.mb-gota-cauda,
+	.mb-gota-cabeca {
+		fill: url(#mb-gota-cor);
+		pointer-events: none;
 	}
 }
 

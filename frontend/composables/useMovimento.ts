@@ -5,9 +5,7 @@ import type { Ref } from 'vue'
  *
  * - Entrada das seções ao rolar (IntersectionObserver).
  * - Paralaxe do hero pela rolagem e pelo mouse, e das ilustrações das seções.
- * - Rotina contada na rolagem (desktop): a seção de funcionalidades fica presa
- *   na tela, o item ativo avança com a rolagem e um aviso de vidro sobre a
- *   agenda mostra a ação daquele item.
+ * - (A rotina que passa sozinha, com a barra de gota, fica em useRotinaCiclo.)
  * - Brilho que segue o mouse nas áreas escuras (portal e contato).
  * - Cabeçalho translúcido com sombra depois que a página rola (vale também
  *   com "reduzir movimento": não é animação).
@@ -88,8 +86,6 @@ export function useMovimento(raiz: Ref<HTMLElement | null>) {
     const hero = el.querySelector<HTMLElement>('.mb-hero')
     // seções em duas colunas a partir de 1200 px: só aí as ilustrações têm paralaxe
     const mqLargo = window.matchMedia('(min-width: 1200px)')
-    // a rotina só fica em duas colunas (e pode ser contada na rolagem) a partir de 1200 px
-    const mqRoteiro = window.matchMedia('(min-width: 1200px)')
     const mqMouse = window.matchMedia('(hover: hover) and (pointer: fine)')
     let largo = mqLargo.matches
 
@@ -134,48 +130,6 @@ export function useMovimento(raiz: Ref<HTMLElement | null>) {
       paralaxe.push({ n, secao: (n.closest('section') as HTMLElement) ?? n, f })
     }
 
-    // ---------- Rotina contada na rolagem ----------
-    const rotina = el.querySelector<HTMLElement>('.mb-routine')
-    const gradeRotina = rotina?.querySelector<HTMLElement>('.mb-routine-grid') ?? null
-    const itensRotina = rotina ? Array.from(rotina.querySelectorAll<HTMLElement>('.mb-features > li')) : []
-    let roteiro = false
-    let topoRoteiro = 0
-    let extraRoteiro = 1
-    let passo = -1
-
-    function ajustarRoteiro() {
-      if (!rotina || !gradeRotina) return
-      const cab = cabecalho?.offsetHeight ?? 0
-      const alt = gradeRotina.offsetHeight
-      // só prende se a grade couber na tela com folga
-      roteiro = mqRoteiro.matches && alturaTela() >= alt + cab * 0.6
-      rotina.classList.toggle('is-roteiro', roteiro)
-      if (!roteiro) {
-        rotina.style.removeProperty('--roteiro-topo')
-        rotina.style.removeProperty('--roteiro-extra')
-        rotina.removeAttribute('data-passo')
-        itensRotina.forEach((li) => li.classList.remove('is-ativo'))
-        passo = -1
-        return
-      }
-      topoRoteiro = Math.max(cab + 12, Math.round((alturaTela() - alt) / 2 + cab / 2))
-      extraRoteiro = Math.round(alturaTela())
-      rotina.style.setProperty('--roteiro-topo', `${topoRoteiro}px`)
-      rotina.style.setProperty('--roteiro-extra', `${extraRoteiro}px`)
-    }
-
-    function passoRoteiro() {
-      if (!roteiro || !rotina) return
-      const r = rotina.getBoundingClientRect()
-      if (r.bottom < 0 || r.top > alturaTela()) return
-      const p = Math.max(0, Math.min(1, (topoRoteiro - r.top) / extraRoteiro))
-      const novo = Math.min(itensRotina.length - 1, Math.floor(p * itensRotina.length))
-      if (novo === passo) return
-      passo = novo
-      rotina.dataset.passo = String(passo)
-      itensRotina.forEach((li, i) => li.classList.toggle('is-ativo', i === passo))
-    }
-
     // ---------- Paralaxe e cabeçalho ----------
     let alvoX = 0
     let alvoY = 0
@@ -204,14 +158,7 @@ export function useMovimento(raiz: Ref<HTMLElement | null>) {
         hero.style.setProperty('--mb-my', my.toFixed(4))
       }
 
-      passoRoteiro()
-
       for (const p of paralaxe) {
-        // presa na tela durante o roteiro: sem paralaxe
-        if (roteiro && p.n.classList.contains('mb-routine-art')) {
-          p.n.style.removeProperty('--mb-py')
-          continue
-        }
         if (!largo) {
           p.n.style.removeProperty('--mb-py')
           continue
@@ -228,13 +175,9 @@ export function useMovimento(raiz: Ref<HTMLElement | null>) {
     }
 
     const aoRolar = () => agendar()
-    const aoRedimensionar = () => {
-      ajustarRoteiro()
-      agendar()
-    }
+    const aoRedimensionar = () => agendar()
     const aoMudarLargura = () => {
       largo = mqLargo.matches
-      ajustarRoteiro()
       agendar()
     }
     const aoMoverMouse = (e: PointerEvent) => {
@@ -269,10 +212,8 @@ export function useMovimento(raiz: Ref<HTMLElement | null>) {
     window.addEventListener('scroll', aoRolar, { passive: true })
     window.addEventListener('resize', aoRedimensionar, { passive: true })
     mqLargo.addEventListener('change', aoMudarLargura)
-    mqRoteiro.addEventListener('change', aoMudarLargura)
     hero?.addEventListener('pointermove', aoMoverMouse, { passive: true })
     hero?.addEventListener('pointerleave', aoSairMouse, { passive: true })
-    ajustarRoteiro()
     agendar()
 
     desligar = () => {
@@ -280,13 +221,11 @@ export function useMovimento(raiz: Ref<HTMLElement | null>) {
       if (quadro) cancelAnimationFrame(quadro)
       window.removeEventListener('scroll', aoRolar)
       window.removeEventListener('resize', aoRedimensionar)
-      rotina?.classList.remove('is-roteiro')
       escuras.forEach((n) => {
         n.removeEventListener('pointermove', aoMoverLuz)
         n.removeEventListener('pointerleave', aoSairLuz)
       })
       mqLargo.removeEventListener('change', aoMudarLargura)
-      mqRoteiro.removeEventListener('change', aoMudarLargura)
       hero?.removeEventListener('pointermove', aoMoverMouse)
       hero?.removeEventListener('pointerleave', aoSairMouse)
     }
