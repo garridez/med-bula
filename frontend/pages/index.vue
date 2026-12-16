@@ -28,7 +28,8 @@ const titulo = 'med.bula: agenda, prontuário e receita digital para consultóri
 const descricao =
   'Agenda, prontuário eletrônico e prescrição digital em um só lugar. Mais tempo para ouvir seu paciente.'
 /** Imagem de compartilhamento (1200 × 630), feita com as peças do hero. */
-const imagemOg = `${SITE}landing/og-medbula.jpg`
+// ?v= muda quando a imagem muda: o Cloudflare e as redes sociais guardam pela URL.
+const imagemOg = `${SITE}landing/og-medbula.jpg?v=2`
 const imagemOgAlt = 'med.bula: seu consultório, do agendamento à receita assinada.'
 useSeoMeta({
   title: titulo,
@@ -398,7 +399,7 @@ const ano = new Date().getFullYear()
                 <source type="image/webp" srcset="/landing/medico.webp" />
                 <img class="mb-doctor" src="/landing/medico.png" width="1122" height="1402" alt="" fetchpriority="high" decoding="async" />
               </picture>
-              <img class="mb-ai" src="/landing/ilustracoes/cartao-ia.svg" width="200" height="128" alt="" />
+              <img class="mb-ai" src="/landing/ilustracoes/cartao-ia.svg?v=2" width="200" height="128" alt="" />
               <img class="mb-signed" src="/landing/ilustracoes/cartao-receita.svg" width="222" height="78" alt="" />
             </div>
           </div>
