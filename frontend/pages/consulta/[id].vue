@@ -279,7 +279,7 @@ async function emitPrescription() {
     })
     documents.value.unshift(res.data)
     prescriptionItems.value = [emptyPrescriptionItem()]
-    // Drop C — abre modal de assinatura imediatamente com a receita recém-emitida
+    // Drop C, abre modal de assinatura imediatamente com a receita recém-emitida
     openSignature([res.data.id])
   } catch (e: any) {
     error.value = mensagemErro(e, 'Erro ao emitir receita')

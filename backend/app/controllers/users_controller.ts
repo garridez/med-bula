@@ -7,13 +7,13 @@ import {
 } from '#validators/user'
 
 /**
- * Drop 5d — Admin de clínica gerencia usuários.
+ * Drop 5d, Admin de clínica gerencia usuários.
  *
  * Quem pode usar:
  *   - admin: gerencia usuários da própria clínica
  *   - super_admin: gerencia qualquer um
  *   - doctor com plano consultório: pode gerenciar secretárias
- *     (NÃO pode criar outro médico — pra isso vira plano clínica)
+ *     (NÃO pode criar outro médico, pra isso vira plano clínica)
  *
  * O endpoint de cadastro inicial da CLÍNICA inteira fica fora daqui;
  * só super_admin via futura UI no Drop 5e.
@@ -145,7 +145,7 @@ export default class UsersController {
 
   /**
    * DELETE /api/users/:id
-   * Soft delete — marca isActive = false. Mantém integridade referencial.
+   * Soft delete, marca isActive = false. Mantém integridade referencial.
    */
   async destroy({ params, auth, response }: HttpContext) {
     const me = auth.getUserOrFail()

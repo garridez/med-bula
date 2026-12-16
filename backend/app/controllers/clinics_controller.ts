@@ -24,7 +24,7 @@ export default class ClinicsController {
   }
 
   /**
-   * GET /api/clinic/me — retorna dados da clínica do usuário logado.
+   * GET /api/clinic/me, retorna dados da clínica do usuário logado.
    */
   async showMine({ auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
@@ -37,11 +37,11 @@ export default class ClinicsController {
   }
 
   /**
-   * PATCH /api/clinic/me — atualiza dados da clínica.
+   * PATCH /api/clinic/me, atualiza dados da clínica.
    * Permitido pra:
    *   - admin (qualquer plano)
    *   - doctor SE o plano for 'consultorio'
-   * Em plano 'clinica', médico não edita dados clínicos — só o admin.
+   * Em plano 'clinica', médico não edita dados clínicos, só o admin.
    */
   async update({ request, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()

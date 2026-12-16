@@ -29,7 +29,7 @@ export default class Clinic extends BaseModel {
   @column()
   declare primaryColor: string
 
-  // ===== Drop 5e — Assinatura/cobrança da plataforma =====
+  // ===== Drop 5e, Assinatura/cobrança da plataforma =====
   @column()
   declare subscriptionStatus: 'active' | 'past_due' | 'cancelled' | 'trial'
 

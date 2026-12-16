@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * audit-brands.mjs — auditoria LOCAL de marcas comerciais brasileiras.
+ * audit-brands.mjs, auditoria LOCAL de marcas comerciais brasileiras.
  *
  * Lista ~500 marcas conhecidas BR. Pra cada uma, busca em medications.json
  * (substring case-insensitive, sem acento) e reporta:

@@ -1,7 +1,7 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Agenda pública — o que muda em appointments.
+ * Agenda pública, o que muda em appointments.
  *
  * MODALITY NÃO É ORGANIZAÇÃO DE CÓDIGO, É EXIGÊNCIA LEGAL.
  * A Resolução CFM nº 2.314/2022, Art. 13, exige que o prontuário registre que
@@ -17,7 +17,7 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  * o horário volta a ser oferecido sozinho.
  *
  * Por que isso importa: a agenda é a real do consultório. Sem confirmação, ela
- * encheria de marcação fantasma vinda de um site que o médico não controla —
+ * encheria de marcação fantasma vinda de um site que o médico não controla,
  * que é exatamente o medo de quem publica agenda. E sem o índice, a secretária
  * e o portal marcam o mesmo horário na primeira semana.
  *

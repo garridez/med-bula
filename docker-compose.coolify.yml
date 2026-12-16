@@ -1,5 +1,5 @@
 # =====================================================================
-# med.bula — stack de PRODUÇÃO para Coolify (servidor na AWS, us-east-1)
+# med.bula · stack de PRODUÇÃO para Coolify (servidor na AWS, us-east-1)
 #
 # O que roda aqui: só backend e frontend.
 #   - Banco:    Amazon Aurora PostgreSQL (fora do compose, subnet privada).
@@ -25,7 +25,7 @@
 #       SERVICE_URL_FRONTEND  -> https://med.bula.com.br
 #       SERVICE_URL_BACKEND   -> https://api-med.bula.com.br
 #     As URLs internas do app (CORS, NUXT_PUBLIC_API_BASE, redirect do
-#     Vidaas) são derivadas delas — não repita domínio em três lugares.
+#     Vidaas) são derivadas delas, não repita domínio em três lugares.
 #     (api-med, e não api.med: o certificado gratuito do Cloudflare só
 #     cobre um nível de subdomínio de bula.com.br.)
 #
@@ -38,7 +38,7 @@
 
 services:
   # -------------------------------------------------------------------
-  # Backend — AdonisJS v6
+  # Backend · AdonisJS v6
   # -------------------------------------------------------------------
   backend:
     build:
@@ -117,7 +117,7 @@ services:
       start_period: 180s
 
   # -------------------------------------------------------------------
-  # Frontend — Nuxt 3 SSR (Nitro)
+  # Frontend · Nuxt 3 SSR (Nitro)
   # -------------------------------------------------------------------
   frontend:
     build:

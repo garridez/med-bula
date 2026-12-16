@@ -303,7 +303,7 @@ export default class AppointmentsController {
    *
    * Marca o COPAY como recebido (a parte que o paciente paga em mãos).
    * O valor pago pelo convênio é tracked separadamente (futuro Drop 5c).
-   * Não passa dinheiro pelo SaaS — só registra.
+   * Não passa dinheiro pelo SaaS, só registra.
    */
   async markPayment({ params, request, auth, response }: HttpContext) {
     const method = request.input('method') as string

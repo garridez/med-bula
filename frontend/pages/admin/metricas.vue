@@ -38,7 +38,7 @@ const newDelta = computed(() => {
     <div class="max-w-7xl mx-auto">
       <h1 class="page-title mb-1">Métricas globais</h1>
       <p class="text-sm text-slate-500 mb-6">
-        Visão da plataforma — todas as clínicas.
+        Visão da plataforma: todas as clínicas.
       </p>
 
       <div

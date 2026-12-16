@@ -9,7 +9,7 @@ import DoctorInsurance from '#models/doctor_insurance'
 import env from '#start/env'
 
 /**
- * Seeder de DEMONSTRAÇÃO. Idempotente — pode rodar em todo container
+ * Seeder de DEMONSTRAÇÃO. Idempotente, pode rodar em todo container
  * start sem quebrar. Usa firstOrCreate baseado em chaves únicas
  * (email, cpf+clinic).
  *
@@ -40,7 +40,7 @@ export default class extends BaseSeeder {
         isActive: true,
       }
     )
-    // Drop 5e — assinatura. Defensivo, atualiza só se faltando.
+    // Drop 5e, assinatura. Defensivo, atualiza só se faltando.
     if (!(clinic as any).monthlyFee) {
       clinic.merge({
         subscriptionStatus: 'active',
@@ -127,7 +127,7 @@ export default class extends BaseSeeder {
       }
     )
 
-    // 6. Pacientes (chave: clinic_id + cpf — bate com o unique da migration)
+    // 6. Pacientes (chave: clinic_id + cpf, bate com o unique da migration)
     const patient1 = await Patient.firstOrCreate(
       { clinicId: clinic.id, cpf: '999.888.777-66' },
       {
@@ -179,7 +179,7 @@ export default class extends BaseSeeder {
       await patient2.save()
     }
 
-    // 7. Consultas — só cria se ainda não tiver nenhuma na clínica
+    // 7. Consultas, só cria se ainda não tiver nenhuma na clínica
     const apptCount = await Appointment.query()
       .where('clinic_id', clinic.id)
       .count('* as total')
@@ -256,7 +256,7 @@ export default class extends BaseSeeder {
       ])
     }
 
-    // 8. Drop 5d — Clínica multi-médico de exemplo
+    // 8. Drop 5d, Clínica multi-médico de exemplo
     const multiClinic = await Clinic.firstOrCreate(
       { name: 'Clínica Multi Especialidades' },
       {
@@ -362,6 +362,6 @@ export default class extends BaseSeeder {
       ])
     }
 
-    console.log('✅ Seed ok — login: medico@clinica.com.br / senha123')
+    console.log('✅ Seed ok, login: medico@clinica.com.br / senha123')
   }
 }

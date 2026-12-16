@@ -110,7 +110,7 @@ const avisoNascimento = computed(() =>
           class="input"
           :disabled="loading"
         >
-          <option value="">—</option>
+          <option value="">Não informado</option>
           <option value="M">Masculino</option>
           <option value="F">Feminino</option>
           <option value="O">Outro</option>

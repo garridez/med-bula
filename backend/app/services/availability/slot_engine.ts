@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon'
 
 /**
- * Motor de geração de slots — função pura, sem banco.
+ * Motor de geração de slots, função pura, sem banco.
  *
  * Separado do service de propósito: toda a aritmética de agenda (recorrência,
  * fuso, vigência, colisão) é testável sem subir Postgres. Erro de agenda não
@@ -21,7 +21,7 @@ export interface RegraDisponibilidade {
   slotMinutes: number
   price?: number | null
   locationLabel?: string | null
-  /** 'YYYY-MM-DD' — nulo = sem limite. */
+  /** 'YYYY-MM-DD', nulo = sem limite. */
   validFrom?: string | null
   validUntil?: string | null
 }
@@ -48,7 +48,7 @@ export interface ParamsGeracao {
   /** Janela pedida pelo cliente, ISO. */
   from: string
   to: string
-  /** "Agora" — injetado para o teste não depender do relógio. */
+  /** "Agora", injetado para o teste não depender do relógio. */
   agora?: string
   leadTimeMinutes?: number
   horizonDays?: number

@@ -1,7 +1,7 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Drop pré-Medicamentos — habilita extensões e cria função IMMUTABLE de unaccent.
+ * Drop pré-Medicamentos, habilita extensões e cria função IMMUTABLE de unaccent.
  *
  * Por que precisamos disso?
  *   - `unaccent()` nativo do Postgres é STABLE, não IMMUTABLE.
@@ -28,6 +28,6 @@ export default class extends BaseSchema {
 
   async down() {
     this.schema.raw('DROP FUNCTION IF EXISTS immutable_unaccent(text)')
-    // não dropamos as extensões — podem estar em uso por outras coisas
+    // não dropamos as extensões, podem estar em uso por outras coisas
   }
 }

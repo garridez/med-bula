@@ -167,10 +167,10 @@ const pendingCount = computed(
               <span class="badge" :class="typeBadge(doc.type)">{{ typeLabel(doc.type) }}</span>
             </td>
             <td class="px-6 py-3 text-sm font-medium text-slate-900">
-              {{ doc.patient?.fullName || '—' }}
+              {{ doc.patient?.fullName || '-' }}
             </td>
             <td class="px-6 py-3 text-sm text-slate-600">
-              {{ doc.doctor?.fullName || '—' }}
+              {{ doc.doctor?.fullName || '-' }}
             </td>
             <td class="px-6 py-3 text-sm text-slate-600">{{ formatDateTimeBR(doc.createdAt) }}</td>
             <td class="px-6 py-3">

@@ -55,13 +55,13 @@ const DISPENSING_META = {
 }
 
 /**
- * Endpoints PÚBLICOS — sem auth middleware. Há dois fluxos:
+ * Endpoints PÚBLICOS, sem auth middleware. Há dois fluxos:
  *
  *  1) PACIENTE (recebe link via WhatsApp): /api/public/r/:token + OTP
  *     OTP = últimos 4 dígitos do telefone do paciente.
  *
  *  2) FARMÁCIA / LABORATÓRIO / EMPRESA (escaneia QR no PDF): mesmo /api/public/r/:token
- *     mas com query ?baixa=1. Não pede OTP — só CNPJ. CNPJ é registrado pra
+ *     mas com query ?baixa=1. Não pede OTP, só CNPJ. CNPJ é registrado pra
  *     auditoria, e o documento é marcado como entregue/dispensado.
  *
  * Justificativa de não pedir OTP no fluxo 2: a farmácia não tem o telefone
@@ -116,7 +116,7 @@ export default class DocumentDeliveryController {
   }
 
   /**
-   * POST /api/public/r/:token/verify  body: { otp }  — fluxo paciente
+   * POST /api/public/r/:token/verify  body: { otp }, fluxo paciente
    */
   async verify({ params, request, response }: HttpContext) {
     const { otp } = await request.validateUsing(verifyValidator)
@@ -158,7 +158,7 @@ export default class DocumentDeliveryController {
   }
 
   /**
-   * POST /api/public/r/:token/dispense  body: { cnpj, name? }  — fluxo farmácia/lab/empresa
+   * POST /api/public/r/:token/dispense  body: { cnpj, name? }, fluxo farmácia/lab/empresa
    *
    * Sem OTP. CNPJ valida formato + dígitos verificadores. Cria registro de
    * dispensing pra audit trail e retorna URL do PDF (que aceita o
@@ -275,7 +275,7 @@ export default class DocumentDeliveryController {
     const phone = (document.patient?.phone ?? '').replace(/\D/g, '')
     if (phone.length < 4) {
       return response.badRequest({
-        error: 'Paciente sem telefone — não dá pra mandar WhatsApp',
+        error: 'Paciente sem telefone: não dá pra mandar WhatsApp',
       })
     }
 

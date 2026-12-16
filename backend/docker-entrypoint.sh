@@ -1,5 +1,5 @@
 #!/bin/sh
-# docker-entrypoint.sh — boot sequence (local e Coolify)
+# docker-entrypoint.sh · boot sequence (local e Coolify)
 #
 # IMPORTANTE: line endings LF (não CRLF) e sem BOM UTF-8.
 # O Dockerfile já normaliza, mas se editar no Windows converta antes
@@ -26,7 +26,7 @@ fi
 # 1. Espera o banco aceitar conexão TCP.
 #    Dev: o serviço "postgres" do compose. Produção: o endpoint do Aurora
 #    (DB_HOST). Se não responder, quase sempre é security group ou
-#    endpoint errado — o container aborta em vez de subir sem banco.
+#    endpoint errado · o container aborta em vez de subir sem banco.
 # ---------------------------------------------------------------------
 echo "⏳ Aguardando Postgres em ${DB_HOST:-postgres}:${DB_PORT:-5432} (TLS: ${DB_SSL:-false})..."
 i=0
@@ -55,7 +55,7 @@ echo "🔧 Aplicando migrations pendentes..."
 node ace migration:run --force
 
 # ---------------------------------------------------------------------
-# 3. Seed de DEMONSTRAÇÃO — só em dev.
+# 3. Seed de DEMONSTRAÇÃO, só em dev.
 #
 #    O seeder cria usuários com senha fixa (inclusive um super_admin).
 #    Ele mesmo se recusa a rodar sem ALLOW_DEMO_SEED=true, que só o
@@ -63,14 +63,14 @@ node ace migration:run --force
 #    nasce pelo passo 4.
 # ---------------------------------------------------------------------
 if [ "${RUN_SEED:-false}" = "true" ]; then
-  echo "🌱 RUN_SEED=true — rodando seed de demonstração..."
+  echo "🌱 RUN_SEED=true, rodando seed de demonstração..."
   # Sem --force: o db:seed do Lucid 21 não tem essa flag (com ela o
   # comando morria com "Unknown flag" e o seed nunca rodava).
   node ace db:seed || {
-    echo "⚠️  Seed não rodou (em produção isso é o esperado) — seguindo o boot."
+    echo "⚠️  Seed não rodou (em produção isso é o esperado), seguindo o boot."
   }
 else
-  echo "⏭️  RUN_SEED != true — pulando seed."
+  echo "⏭️  RUN_SEED != true, pulando seed."
 fi
 
 # ---------------------------------------------------------------------
@@ -82,7 +82,7 @@ fi
 if [ -n "${SUPER_ADMIN_EMAIL:-}" ] && [ -n "${SUPER_ADMIN_PASSWORD:-}" ]; then
   echo "👤 Garantindo o super_admin ${SUPER_ADMIN_EMAIL}..."
   node ace bootstrap:admin || {
-    echo "⚠️  bootstrap:admin falhou (veja a mensagem acima) — seguindo o boot sem criar o usuário."
+    echo "⚠️  bootstrap:admin falhou (veja a mensagem acima), seguindo o boot sem criar o usuário."
   }
 fi
 
@@ -95,18 +95,18 @@ echo "💊 Importando catálogo de medicamentos (skip se hash bater)..."
 node ace medications:import --by=auto || {
   # Se o import falhar, AVISA mas não bloqueia o boot.
   # O app ainda funciona com o catálogo da última importação válida.
-  echo "⚠️  Import de medicamentos falhou — seguindo com catálogo atual."
+  echo "⚠️  Import de medicamentos falhou, seguindo com catálogo atual."
 }
 
 # ---------------------------------------------------------------------
 # 6. Arquivos no S3: grava, lê e apaga um objeto de teste. Só avisa.
-#    Se falhar aqui, upload de imagem/anexo vai falhar também — e o
+#    Se falhar aqui, upload de imagem/anexo vai falhar também, e o
 #    motivo (papel da instância, bucket, região) aparece neste log.
 # ---------------------------------------------------------------------
 if [ "${STORAGE_DRIVER:-local}" = "s3" ]; then
   echo "🗄️  Conferindo o bucket ${S3_BUCKET:-?}..."
   node ace storage:check || {
-    echo "⚠️  storage:check falhou — o app sobe, mas upload/download de arquivo não vai funcionar."
+    echo "⚠️  storage:check falhou, o app sobe, mas upload/download de arquivo não vai funcionar."
   }
 fi
 

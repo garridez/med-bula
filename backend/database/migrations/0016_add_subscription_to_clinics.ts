@@ -1,7 +1,7 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Drop 5e — Estado de assinatura (cobrança da plataforma).
+ * Drop 5e, Estado de assinatura (cobrança da plataforma).
  *
  * - subscription_status: ciclo de vida da assinatura.
  * - monthly_fee: quanto a clínica paga pra plataforma POR MÊS. Esse valor

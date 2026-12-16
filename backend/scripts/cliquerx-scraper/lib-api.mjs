@@ -1,5 +1,5 @@
 /**
- * lib-api.mjs — wrapper compartilhado pra falar com a Cliquerx.
+ * lib-api.mjs, wrapper compartilhado pra falar com a Cliquerx.
  * Replica fielmente os headers do browser, faz retry com backoff e
  * trata 401/403/429/5xx com mensagens claras.
  */
@@ -41,7 +41,7 @@ export async function getJson(url, attempt = 0) {
   try {
     res = await fetch(url, { headers: HEADERS })
   } catch (netErr) {
-    // erro de rede — sempre retry
+    // erro de rede, sempre retry
     if (attempt >= MAX_RETRIES) throw netErr
     const wait = 500 * 2 ** attempt + Math.random() * 300
     console.warn(`  ⚠️  rede (${netErr.message}), retry ${attempt + 1}/${MAX_RETRIES} em ${Math.round(wait)}ms`)
@@ -50,10 +50,10 @@ export async function getJson(url, attempt = 0) {
   }
 
   if (res.status === 401) {
-    throw new Error(`401 não autorizado — Bearer expirado? Cheque o .env.`)
+    throw new Error(`401 não autorizado, Bearer expirado? Cheque o .env.`)
   }
   if (res.status === 403) {
-    throw new Error(`403 proibido — bloqueio/cloudflare? URL: ${url}`)
+    throw new Error(`403 proibido, bloqueio/cloudflare? URL: ${url}`)
   }
   if (res.status === 429) {
     if (attempt >= MAX_RETRIES) throw new Error(`429 rate-limit estourado em ${url}`)

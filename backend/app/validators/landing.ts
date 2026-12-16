@@ -3,7 +3,7 @@ import { campoTelefone } from '#validators/campos'
 
 const texto = (max: number) => vine.string().trim().maxLength(max).optional().nullable()
 
-/** POST /api/public/leads — formulário "Quero conhecer" da landing. */
+/** POST /api/public/leads, formulário "Quero conhecer" da landing. */
 export const leadValidator = vine.compile(
   vine.object({
     name: vine.string().trim().minLength(2).maxLength(120),
@@ -24,7 +24,7 @@ export const leadStatusValidator = vine.compile(
   })
 )
 
-/** POST/PATCH /api/admin/plans — o formulário manda o plano inteiro. */
+/** POST/PATCH /api/admin/plans, o formulário manda o plano inteiro. */
 export const planValidator = vine.compile(
   vine.object({
     name: vine.string().trim().minLength(2).maxLength(80),

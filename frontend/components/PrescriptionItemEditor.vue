@@ -63,7 +63,7 @@ const showPosologyDropdown = ref(false)
 const freeTextValue = ref(props.modelValue.freeText ?? '')
 const posologyFocused = ref(false)
 
-// Form local — espelho do modelValue, emite up on every change
+// Form local, espelho do modelValue, emite up on every change
 const local = reactive<PrescriptionItem>({ ...props.modelValue })
 local.prescriptionType ??= 'simples'
 local.usageType ??= 'nao_informada'
@@ -425,7 +425,7 @@ const categoryColors: Record<string, string> = {
                     >
                       <span v-if="p.population">{{ p.population }}</span>
                       <span v-if="p.ageRange">· {{ p.ageRange }}</span>
-                      <span v-if="p.indication">— {{ p.indication }}</span>
+                      <span v-if="p.indication">· {{ p.indication }}</span>
                     </div>
                     <p class="text-xs text-slate-700 whitespace-pre-wrap">
                       {{ p.content }}
@@ -445,7 +445,7 @@ const categoryColors: Record<string, string> = {
                   "
                   class="mt-1 text-[11px] text-slate-400 italic"
                 >
-                  Sem sugestões de posologia — digite manualmente.
+                  Sem sugestões de posologia. Digite manualmente.
                 </p>
               </div>
             </div>

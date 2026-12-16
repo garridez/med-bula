@@ -48,7 +48,7 @@ const prescriptionItemSchema = vine.object({
     .optional(),
   usageQuantity: vine.number().min(0).optional().nullable(),
 
-  // Legados — aceita pra retrocompat, ignorado em criações novas
+  // Legados, aceita pra retrocompat, ignorado em criações novas
   name: vine.string().trim().maxLength(200).optional().nullable(),
   dose: vine.string().trim().maxLength(100).optional().nullable(),
   route: vine.string().trim().maxLength(40).optional().nullable(),

@@ -44,9 +44,9 @@ const weekLabel = computed(() => {
   const fmt = (d: Date, opts: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat('pt-BR', opts).format(d)
   if (start.getMonth() === end.getMonth()) {
-    return `${fmt(start, { day: '2-digit' })} – ${fmt(end, { day: '2-digit', month: 'long', year: 'numeric' })}`
+    return `${fmt(start, { day: '2-digit' })} a ${fmt(end, { day: '2-digit', month: 'long', year: 'numeric' })}`
   }
-  return `${fmt(start, { day: '2-digit', month: 'short' })} – ${fmt(end, { day: '2-digit', month: 'short', year: 'numeric' })}`
+  return `${fmt(start, { day: '2-digit', month: 'short' })} a ${fmt(end, { day: '2-digit', month: 'short', year: 'numeric' })}`
 })
 
 async function load() {

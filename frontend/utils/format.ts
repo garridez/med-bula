@@ -1,5 +1,5 @@
 /**
- * Helpers de formatação BR — datas, telefone, CPF, dinheiro.
+ * Helpers de formatação BR: datas, telefone, CPF, dinheiro.
  */
 import { aplicarMascara } from './mascaras'
 

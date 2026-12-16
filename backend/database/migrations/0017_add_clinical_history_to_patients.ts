@@ -1,7 +1,7 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Drop P — Dados clínicos do paciente independentes de consulta.
+ * Drop P, Dados clínicos do paciente independentes de consulta.
  *
  * Cards editáveis na página do paciente:
  *  - clinical_history     Antec. clínicos (HAS, DM2, asma, ...)
@@ -11,7 +11,7 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  *  - allergies            Alergias (penicilina, dipirona, ...)
  *  - medications_in_use   Medicamentos em uso (losartana 50mg 1x/dia, ...)
  *
- * Tudo TEXT free-form. Estrutura semelhante ao notes do SOAP — o médico
+ * Tudo TEXT free-form. Estrutura semelhante ao notes do SOAP, o médico
  * digita livremente, sem rigidez de schema.
  *
  * - diagnoses (JSONB): lista de CID-10 registrados ao longo do tempo.

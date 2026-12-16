@@ -1,5 +1,5 @@
 # =====================================================================
-# Backend — AdonisJS v6
+# Backend · AdonisJS v6
 # =====================================================================
 
 # ---------------- Build stage ----------------
@@ -7,7 +7,7 @@ FROM node:22-alpine AS builder
 
 WORKDIR /app
 
-# Install deps (incl. dev — needed for build)
+# Install deps (incl. dev, needed for build)
 COPY package*.json ./
 # Strip UTF-8 BOM se algum editor Windows salvou o arquivo com bom.
 # Node.js recusa parsear JSON com BOM e cospe "Invalid package config".

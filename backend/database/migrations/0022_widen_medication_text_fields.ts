@@ -16,7 +16,7 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  */
 export default class extends BaseSchema {
   async up() {
-    // 1. drop índice (se existir — defensivo)
+    // 1. drop índice (se existir, defensivo)
     this.schema.raw('DROP INDEX IF EXISTS medications_search_text_index')
 
     // 2. drop coluna gerada

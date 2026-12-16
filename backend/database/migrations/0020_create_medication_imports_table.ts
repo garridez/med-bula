@@ -3,7 +3,7 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
 /**
  * Rastreia importações do catálogo de medicamentos. O ace command
  * `medications:import` consulta a última linha pra ver se os hashes dos
- * arquivos JSON bateram — se sim, pula a importação.
+ * arquivos JSON bateram, se sim, pula a importação.
  *
  * Idempotência sem custo de truncate+copy a cada boot.
  */

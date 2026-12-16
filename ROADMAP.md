@@ -1,15 +1,15 @@
-# Roadmap — med.bula.com.br
+# Roadmap · med.bula.com.br
 
 Estado em 09/09/2026. Ordem por risco, não por vontade.
 Regra que organiza tudo abaixo: **P0 é o que separa "deployado" de
-"pode receber paciente real".** Prontuário é dado sensível — um vazamento
+"pode receber paciente real".** Prontuário é dado sensível, um vazamento
 aqui não é bug, é incidente de LGPD.
 
 Legenda de esforço: 🟢 < 1h · 🟡 meio dia · 🔴 vários dias
 
 ---
 
-## P0 — Bloqueia produção
+## P0 · Bloqueia produção
 
 Nada disso é feature. É o que impede o sistema de ser irresponsável.
 
@@ -35,7 +35,7 @@ Antes de commitar, decidir se agendamento público entra no primeiro deploy
 ou fica numa branch. Migration pela metade em produção é dor de cabeça
 garantida.
 
-### 0.2 Neutralizar a migration 0010 🟢 — ✅ feito em 15/12/2026
+### 0.2 Neutralizar a migration 0010 🟢 · ✅ feito em 15/12/2026
 
 `0010_update_doctor_to_gustavo.ts` grava nome e CPF reais em **qualquer**
 deploy novo, produção inclusive. Migration não é lugar de dado de pessoa.
@@ -44,20 +44,20 @@ Fazer: transformar o `up()` em no-op (mantendo o arquivo, já que ele
 provavelmente já rodou em bancos existentes) e mover o dado para o seeder,
 condicionado a `NODE_ENV !== 'production'`.
 
-### 0.3 Matar a senha `senha123` em produção 🟡 — ✅ em parte (15/12/2026)
+### 0.3 Matar a senha `senha123` em produção 🟡 · ✅ em parte (15/12/2026)
 
 > Feito: `node ace bootstrap:admin` (sem fallback, senha do Secrets Manager) e
 > seeder travado por `ALLOW_DEMO_SEED`. **Falta:** `must_change_password` no
 > primeiro login.
 
-O seeder cria quatro usuários com senha fixa — incluindo
+O seeder cria quatro usuários com senha fixa, incluindo
 `super@bula.com.br`, que enxerga **todas** as clínicas. Com `RUN_SEED=true`
 no primeiro deploy do Coolify, isso vira uma porta aberta na internet.
 
 Fazer:
 
 - Comando `node ace bootstrap:admin`, lendo `SUPER_ADMIN_EMAIL` e
-  `SUPER_ADMIN_PASSWORD` do ambiente, sem fallback — falha se faltar.
+  `SUPER_ADMIN_PASSWORD` do ambiente, sem fallback, falha se faltar.
 - Seeder de demonstração passa a abortar se `NODE_ENV === 'production'`.
 - Forçar troca de senha no primeiro login (`must_change_password` em
   `users`).
@@ -75,26 +75,26 @@ Fazer:
 - 5 tentativas por token+IP a cada 15 min; 20 por token/dia.
 - `document.otp_attempts` + bloqueio do token após N falhas, com o médico
   vendo isso na tela do documento.
-- Logar tentativa falha com IP — já existe precedente de auditoria em
+- Logar tentativa falha com IP, já existe precedente de auditoria em
   `document_dispensings`.
 
 Vale considerar OTP de 6 dígitos aleatórios com validade curta, em vez dos
 4 últimos do telefone. O telefone do paciente não é segredo.
 
-### 0.5 Backup do Postgres 🟡 — ✅ no desenho (15/12/2026), falta o restore de teste
+### 0.5 Backup do Postgres 🟡 · ✅ no desenho (15/12/2026), falta o restore de teste
 
 > O banco de produção passa a ser o Aurora (PITR de 35 dias + backup mensal
 > de 12 meses no AWS Backup, `infra/aws/medbula.yml`). O texto abaixo vale só
 > para quem rodar com o Postgres do compose.
 
-O Postgres é um serviço dentro do compose, não um Database do Coolify —
+O Postgres é um serviço dentro do compose, não um Database do Coolify,
 **não entra** no agendador de backup automático. Hoje: um `docker compose
 down -v` acidental apaga prontuário.
 
 Fazer: cron de `pg_dump` para storage externo (R2/S3), retenção de 30 dias,
-e — a parte que todo mundo pula — **um restore de teste** antes de confiar.
+e, a parte que todo mundo pula, **um restore de teste** antes de confiar.
 
-### 0.6 Segredos novos e revisão de env 🟢 — ✅ feito em 15/12/2026
+### 0.6 Segredos novos e revisão de env 🟢 · ✅ feito em 15/12/2026
 
 > `APP_KEY`, senha do banco e senha inicial do super_admin são geradas no
 > Secrets Manager e lidas no boot (`backend/bin/load_secrets.ts`). Nada disso
@@ -109,23 +109,23 @@ e — a parte que todo mundo pula — **um restore de teste** antes de confiar.
 Manual, uma vez, no ambiente real: login → paciente → agenda → consulta →
 SOAP → receita → assinatura Vidaas → link do documento → OTP → baixa por
 CNPJ. É o único jeito de saber se o `VIDAAS_REDIRECT_URI` bate com o
-cadastro na Soluti — e essa peça só funciona em HTTPS público.
+cadastro na Soluti, e essa peça só funciona em HTTPS público.
 
 ---
 
-## P1 — Sem isso, o produto não se sustenta comercialmente
+## P1 · Sem isso, o produto não se sustenta comercialmente
 
 ### 1.1 WhatsApp de verdade 🔴
 
 `whatsapp_service.ts` é 100% mock: todo provider cai no
 `WhatsAppMockProvider`, que só imprime no log. Ou seja, **nenhuma** mensagem
-sai hoje — nem entrega de documento, nem lembrete. Os itens 2 e 13 do
+sai hoje, nem entrega de documento, nem lembrete. Os itens 2 e 13 do
 escopo dependem disso.
 
 A interface (`send`, templates `document_delivery` / `appointment_reminder`
 / `pix_advance`) já está desenhada; falta o provider real e os templates
 aprovados na Meta. O `duke-whatsapp-sender` já resolveu essa parte da Cloud
-API — dá para reaproveitar o aprendizado de parâmetros nomeados vs
+API, dá para reaproveitar o aprendizado de parâmetros nomeados vs
 posicionais em template.
 
 ### 1.2 Agendador 🟡
@@ -136,7 +136,7 @@ A coluna `reminder_sent` em `appointments` já existe esperando.
 
 ### 1.3 Efí: mensalidade e Pix antecipado 🔴
 
-`clinics` tem `subscription_status`, `monthly_fee`, `next_billing_at` — e
+`clinics` tem `subscription_status`, `monthly_fee`, `next_billing_at`, e
 nada os movimenta. `appointments` tem `pix_txid` sem ninguém preenchendo.
 Itens 2 e 9 do escopo.
 
@@ -153,7 +153,7 @@ em base64 na linha. Cada documento assinado engorda a tabela e **todo
 backup**. Com volume real isso fica caro e lento rápido.
 
 Fazer: R2/S3, guardando só a chave e o SHA256 no banco. Migração dos
-existentes é simples enquanto são poucos — depois, não.
+existentes é simples enquanto são poucos, depois, não.
 
 ### 1.5 Testes dos caminhos que machucam 🔴
 
@@ -170,7 +170,7 @@ Sem Sentry, sem alerta. Hoje, se a assinatura quebrar no
 
 ---
 
-## P2 — Completar o escopo prometido
+## P2 · Completar o escopo prometido
 
 - **LGPD além do P0**: log de auditoria de quem abriu qual prontuário,
   política de retenção, termo de consentimento do paciente, e resposta a
@@ -183,11 +183,11 @@ Sem Sentry, sem alerta. Hoje, se a assinatura quebrar no
 - **Maquineta** USB/Bluetooth/serial na agenda da secretária (item 8).
 - **IA de resumo do prontuário** (item 5).
 - **Migrations com prefixo duplicado**: existem dois `0017`. Funciona por
-  ordem alfabética, mas é frágil — renomear enquanto o histórico é curto.
+  ordem alfabética, mas é frágil, renomear enquanto o histórico é curto.
 
 ---
 
-## P3 — V2, depois do produto estar de pé
+## P3 · V2, depois do produto estar de pé
 
 - Gravação da consulta com transcrição e sugestão de conduta (item 6).
 - Multi-clínica completo e super-admin com impersonação madura.

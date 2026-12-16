@@ -135,7 +135,7 @@ const hasRecord = (rec: HistoryAppointment['record']) =>
               </span>
             </div>
             <div class="text-[11px] text-slate-500 mt-0.5 truncate">
-              {{ a.doctor?.fullName ?? '—' }}
+              {{ a.doctor?.fullName ?? '-' }}
               <span v-if="a.insurance" class="text-slate-400">
                 · {{ a.insurance.name }}
               </span>
@@ -186,7 +186,7 @@ const hasRecord = (rec: HistoryAppointment['record']) =>
             <div v-if="hasRecord(a.record)">
               <div v-if="a.record?.subjective" class="mb-1.5">
                 <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-0.5">
-                  S — Subjetivo
+                  S · Subjetivo
                 </div>
                 <p class="text-slate-700 whitespace-pre-wrap">
                   {{ a.record.subjective }}
@@ -194,7 +194,7 @@ const hasRecord = (rec: HistoryAppointment['record']) =>
               </div>
               <div v-if="a.record?.objective" class="mb-1.5">
                 <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-0.5">
-                  O — Objetivo
+                  O · Objetivo
                 </div>
                 <p class="text-slate-700 whitespace-pre-wrap">
                   {{ a.record.objective }}
@@ -202,7 +202,7 @@ const hasRecord = (rec: HistoryAppointment['record']) =>
               </div>
               <div v-if="a.record?.assessment" class="mb-1.5">
                 <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-0.5">
-                  A — Avaliação
+                  A · Avaliação
                 </div>
                 <p class="text-slate-700 whitespace-pre-wrap">
                   {{ a.record.assessment }}
@@ -210,7 +210,7 @@ const hasRecord = (rec: HistoryAppointment['record']) =>
               </div>
               <div v-if="a.record?.plan">
                 <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-0.5">
-                  P — Plano
+                  P · Plano
                 </div>
                 <p class="text-slate-700 whitespace-pre-wrap">{{ a.record.plan }}</p>
               </div>

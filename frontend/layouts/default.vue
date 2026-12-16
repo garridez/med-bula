@@ -130,7 +130,7 @@ const linkClass = (path: string) => [
       :class="recolhido ? 'w-[76px] px-2.5' : 'w-[248px] px-3.5'"
       aria-label="Menu principal"
     >
-      <NuxtLink to="/" class="flex" :class="recolhido ? 'justify-center' : 'px-2'" aria-label="med.bula — início">
+      <NuxtLink to="/" class="flex" :class="recolhido ? 'justify-center' : 'px-2'" aria-label="Início do med.bula">
         <BulaLogo v-if="!recolhido" :height="34" />
         <BulaLogo v-else variant="symbol" :height="34" />
       </NuxtLink>

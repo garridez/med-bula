@@ -9,7 +9,7 @@ set -e
 
 echo ""
 echo "================================================"
-echo "  med.bula backend — starting"
+echo "  med.bula backend, starting"
 echo "================================================"
 
 echo "🔄 Running migrations..."
@@ -17,7 +17,7 @@ node ace migration:run --force
 
 if [ "${RUN_SEED:-true}" = "true" ]; then
   echo "🌱 Running seeders (idempotent)..."
-  node ace db:seed || echo "⚠️  Seed step ended with non-zero — continuing."
+  node ace db:seed || echo "⚠️  Seed step ended with non-zero, continuing."
 else
   echo "⏭  RUN_SEED=false, skipping seed."
 fi

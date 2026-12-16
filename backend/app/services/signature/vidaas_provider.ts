@@ -11,7 +11,7 @@ import type {
 } from '#services/signature/signature_provider'
 
 /**
- * Vidaas (Soluti) — assinatura ICP-Brasil em nuvem.
+ * Vidaas (Soluti), assinatura ICP-Brasil em nuvem.
  *
  * Documentação base usada:
  *   - Authorize: GET {VIDAAS_BASE_URL}/v0/oauth/authorize  (PKCE S256)
@@ -28,7 +28,7 @@ export default class VidaasProvider implements SignatureProvider {
     type: 'cloud_a3',
     /**
      * "Disponível" = tem credenciais OAuth básicas. O REDIRECT_URI é
-     * verificado em runtime, no momento de autorizar — pra dar erro
+     * verificado em runtime, no momento de autorizar, pra dar erro
      * específico que aponta exatamente o que falta.
      */
     get available() {

@@ -25,7 +25,7 @@ export interface Patient {
   zipcode: string | null
   notes: string | null
   extra: Record<string, unknown> | null
-  // Drop P — Dados clínicos independentes de consulta
+  // Drop P, Dados clínicos independentes de consulta
   clinicalHistory: string | null
   surgicalHistory: string | null
   familyHistory: string | null

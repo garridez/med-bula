@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * deep-fill.mjs — pente fino pós-validate.
+ * deep-fill.mjs, pente fino pós-validate.
  *
  * Lê validation-report.json, pega os nomes que bateram cap (returned >= 40)
- * — sinal de que a API tem MAIS resultados escondidos — e refina cada query
+ * sinal de que a API tem MAIS resultados escondidos, e refina cada query
  * com concentrações + formas farmacêuticas.
  *
  * Exemplo: rosuvastatina retornou 44 (cap). Vamos fazer:
@@ -110,7 +110,7 @@ async function main() {
 
   let stop = false
   process.on('SIGINT', async () => {
-    console.log('\n⏸️  SIGINT — salvando...')
+    console.log('\n⏸️  SIGINT, salvando...')
     stop = true
     await Promise.all([saveJson(MEDS_FILE, meds), saveJson(POS_FILE, pos)])
     process.exit(0)
@@ -228,7 +228,7 @@ async function main() {
   console.log('')
   console.log(`Top 10 princípios ativos que mais renderam:`)
   for (const t of topGains.slice(0, 10)) {
-    console.log(`  ${t.filled.toString().padStart(3)} novos — ${t.name}`)
+    console.log(`  ${t.filled.toString().padStart(3)} novos, ${t.name}`)
   }
   console.log(`\n📄 Relatório completo: ${DEEP_REPORT_FILE}`)
   console.log(`\n🎯 Próximo passo: npm run import`)

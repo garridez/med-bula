@@ -54,7 +54,7 @@ export default class extends BaseSchema {
       ) STORED
     `)
 
-    // Índice GIN com trigrama — busca aproximada rápida (ILIKE e similarity).
+    // Índice GIN com trigrama, busca aproximada rápida (ILIKE e similarity).
     this.schema.raw(`
       CREATE INDEX medications_search_trgm_idx
       ON medications USING gin (search_text gin_trgm_ops)

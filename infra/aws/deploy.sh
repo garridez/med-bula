@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-# med.bula — cria ou atualiza o stack "medbula" (CloudFormation).
+# med.bula · cria ou atualiza o stack "medbula" (CloudFormation).
 #
 # Onde rodar: AWS CloudShell em us-east-1 (ou qualquer AWS CLI v2 já
 # autenticada na conta 724270902595), na pasta que tem medbula.yml.

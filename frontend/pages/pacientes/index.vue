@@ -223,13 +223,13 @@ async function remove(p: Patient) {
                 </div>
               </NuxtLink>
             </td>
-            <td class="px-6 py-3 text-sm text-slate-600">{{ maskCPF(p.cpf) || '—' }}</td>
-            <td class="px-6 py-3 text-sm text-slate-600">{{ maskPhone(p.phone) || '—' }}</td>
+            <td class="px-6 py-3 text-sm text-slate-600">{{ maskCPF(p.cpf) || '-' }}</td>
+            <td class="px-6 py-3 text-sm text-slate-600">{{ maskPhone(p.phone) || '-' }}</td>
             <td class="px-6 py-3 text-sm text-slate-600">
               <span v-if="ageFromBirthDate(p.birthDate)">
                 {{ ageFromBirthDate(p.birthDate) }} anos
               </span>
-              <span v-else class="text-slate-400">—</span>
+              <span v-else class="text-slate-400">-</span>
             </td>
             <td class="px-6 py-3 text-right whitespace-nowrap">
               <button

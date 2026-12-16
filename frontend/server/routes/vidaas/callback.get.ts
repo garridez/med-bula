@@ -10,7 +10,7 @@
  *
  * Quando você cadastrar `http://localhost:3333/api/signature/callback` na
  * Soluti, pode trocar VIDAAS_REDIRECT_URI no .env e essa rota deixa de
- * ser necessária — mas pode continuar existindo sem prejuízo.
+ * ser necessária, mas pode continuar existindo sem prejuízo.
  */
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()

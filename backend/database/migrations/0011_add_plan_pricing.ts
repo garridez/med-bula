@@ -1,7 +1,7 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Drop 5a — Estrutura básica de plano + preço.
+ * Drop 5a, Estrutura básica de plano + preço.
  *
  * - clinics.plan: 'consultorio' (1 médico, médico atua como admin) ou
  *   'clinica' (multi-médico, com role admin separado). Default consultorio.
@@ -9,7 +9,7 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  * - users.consultation_price: preço default da consulta (decimal BRL).
  *   Em consultório, o próprio médico configura. Em clínica, o admin configura.
  *
- * appointments.price já existe — vem pré-preenchida do médico no agendamento
+ * appointments.price já existe, vem pré-preenchida do médico no agendamento
  * mas pode ser editada (ex: amigos, particular, etc.).
  */
 export default class extends BaseSchema {

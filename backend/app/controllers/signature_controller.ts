@@ -75,7 +75,7 @@ export default class SignatureController {
     const { authorizeUrl, codeVerifier, state } = authResult
 
     // Persiste sessão. O state UUID gerado dentro do provider é usado como
-    // PK da sessão — assim o callback consegue achar pelo state que volta na URL.
+    // PK da sessão, assim o callback consegue achar pelo state que volta na URL.
     const session = await SignatureSession.create({
       id: state,
       userId: user.id,
@@ -107,7 +107,7 @@ export default class SignatureController {
 
   /**
    * GET /api/signature/sessions/:id
-   * Polling — frontend chama de 2 em 2s pra ver se o médico já autenticou.
+   * Polling, frontend chama de 2 em 2s pra ver se o médico já autenticou.
    */
   async getSession({ params, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
@@ -139,7 +139,7 @@ export default class SignatureController {
    * GET /api/signature/callback?code=...&state=...
    *
    * Chamado pelo browser do celular do médico após autenticar no Vidaas.
-   * Esse endpoint é PÚBLICO (não tem auth middleware) — por isso a única
+   * Esse endpoint é PÚBLICO (não tem auth middleware), por isso a única
    * forma de garantir é o `state` UUID + tempo de expiração curto.
    *
    * Faz a troca code→token, salva, e devolve uma página de sucesso.
@@ -194,7 +194,7 @@ export default class SignatureController {
       session.status = 'authenticated'
       await session.save()
 
-      // Dispara assinatura em background — frontend (no desktop) vai ver
+      // Dispara assinatura em background, frontend (no desktop) vai ver
       // o status mudar pra 'signing' → 'signed' via polling.
       this.executeSignatureAsync(session.id).catch((e) => {
         console.error('[signature] async signing failed', e)
@@ -202,7 +202,7 @@ export default class SignatureController {
 
       return this.callbackHtml(
         response,
-        'Autenticação concluída! Volte ao computador — a assinatura está em andamento.',
+        'Autenticação concluída! Volte ao computador: a assinatura está em andamento.',
         true
       )
     } catch (e: any) {
@@ -274,7 +274,7 @@ export default class SignatureController {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Assinatura — med.bula</title>
+  <title>Assinatura · med.bula</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
            margin: 0; min-height: 100vh; display: flex; align-items: center;

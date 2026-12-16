@@ -55,7 +55,7 @@ export default class StorageCheck extends BaseCommand {
       )
     } catch (error: any) {
       this.logger.error(
-        `storage FALHOU no passo "${passo}" (${driver.name}): ${error?.name ?? 'Erro'} — ${error?.message}`
+        `storage FALHOU no passo "${passo}" (${driver.name}): ${error?.name ?? 'Erro'}, ${error?.message}`
       )
       if (driver.name === 's3') {
         this.logger.error(

@@ -47,7 +47,7 @@ function ext(valor: string): string {
 }
 
 /**
- * Layout do bucket. Tudo começa por clinics/{id}/ — o isolamento por
+ * Layout do bucket. Tudo começa por clinics/{id}/, o isolamento por
  * clínica aparece na chave, e dá para escrever política ou regra de
  * retenção por prefixo. O nome do arquivo é sempre um UUID.
  */

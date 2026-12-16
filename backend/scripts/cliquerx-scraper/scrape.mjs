@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * scrape.mjs — scrape adaptativo do catálogo Cliquerx.
+ * scrape.mjs, scrape adaptativo do catálogo Cliquerx.
  *
  * Algoritmo (BFS por prefixo):
  *   1. fila inicial = ['a'..'z']
@@ -97,7 +97,7 @@ async function loadPos() {
 
 async function processPrefix(prefix, knownIds, newProducts, depth, expandQueue) {
   if (depth > MAX_DEPTH) {
-    console.log(`   ⏭️  ${prefix} — profundidade máxima atingida, parando aqui`)
+    console.log(`   ⏭️  ${prefix}, profundidade máxima atingida, parando aqui`)
     return { count: 0, newCount: 0, shouldExpand: false }
   }
 
@@ -118,7 +118,7 @@ async function processPrefix(prefix, knownIds, newProducts, depth, expandQueue) 
   }
 
   // O cap da API varia entre ~40 e ~44 dependendo da query (descoberto no probe).
-  // Expandimos quando count >= PAGE_LIMIT (default 40) — pode dar expansões
+  // Expandimos quando count >= PAGE_LIMIT (default 40), pode dar expansões
   // ligeiramente desnecessárias, mas garante cobertura total.
   const shouldExpand = items.length >= PAGE_LIMIT && depth < MAX_DEPTH && newCount > 0
 
@@ -223,7 +223,7 @@ async function main() {
   // se a fila esvazia mas alguém ainda está processando (pode adicionar filhos),
   // o worker espera. Quando todos terminam e a fila está vazia, finaliza.
   let activeWorkers = 0
-  const expandQueue = state.queue // ref direta — workers fazem push aqui
+  const expandQueue = state.queue // ref direta, workers fazem push aqui
 
   async function worker(id) {
     while (!stopRequested) {

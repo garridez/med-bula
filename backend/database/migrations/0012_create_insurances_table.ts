@@ -1,7 +1,7 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Drop 5b — Convênios.
+ * Drop 5b, Convênios.
  * Cada clínica tem sua lista de convênios (Unimed, Bradesco Saúde, etc.).
  * Os preços por médico ficam em `doctor_insurances`.
  */

@@ -9,7 +9,7 @@ import { campoCpf, campoTelefone, campoUf, campoCrm } from '#validators/campos'
  *   signatureProvider, splitType, splitValue.
  *
  * Não força os campos de médico no schema porque dá pra criar uma
- * secretária — quem valida isso é o controller, baseado no `role`.
+ * secretária, quem valida isso é o controller, baseado no `role`.
  */
 export const createUserValidator = vine.compile(
   vine.object({

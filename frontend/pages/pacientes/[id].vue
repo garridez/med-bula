@@ -120,7 +120,7 @@ const totalDocs = computed(
     docCounts.value.medical_certificate
 )
 
-// Save callbacks (one per field — fixa ref pra evitar gambis no template)
+// Save callbacks (one per field, fixa ref pra evitar gambis no template)
 async function saveClinicalHistory(v: string | null) {
   return savePatientField('clinicalHistory' as any, v)
 }
@@ -412,7 +412,7 @@ const tabs = computed(() => {
               em {{ daysFromNow(nextAppointment.scheduledAt) }} dia(s)
             </div>
             <div v-else class="mt-1 text-base font-semibold text-slate-400">
-              —
+              -
             </div>
             <div
               v-if="nextAppointment"
@@ -435,7 +435,7 @@ const tabs = computed(() => {
               há {{ Math.abs(daysFromNow(lastAppointment.scheduledAt)) }} dia(s)
             </div>
             <div v-else class="mt-1 text-base font-semibold text-slate-400">
-              —
+              -
             </div>
             <div
               v-if="lastAppointment"

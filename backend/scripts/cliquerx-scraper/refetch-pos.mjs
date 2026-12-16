@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * refetch-pos.mjs — recupera posologias que ficaram pra trás durante o scrape.
+ * refetch-pos.mjs, recupera posologias que ficaram pra trás durante o scrape.
  *
  * Identifica meds SEM posologia (que não estão em posByMedId) e filtra os que
  * fazem sentido ter posologia (exclui radiofármacos, contrastes, suplementos,
- * etc — categorias que normalmente não têm dosagem clínica).
+ * etc, categorias que normalmente não têm dosagem clínica).
  *
  * Pra cada um, faz UMA tentativa de fetchPosology. Se vier vazia, marca como
  * "checado" em data/.no-pos-meds.json pra não retentar no futuro.
@@ -121,7 +121,7 @@ async function main() {
 
   let stop = false
   process.on('SIGINT', async () => {
-    console.log('\n⏸️  SIGINT — salvando...')
+    console.log('\n⏸️  SIGINT, salvando...')
     stop = true
     await Promise.all([
       saveJson(POS_FILE, pos),
@@ -166,7 +166,7 @@ async function main() {
 
         const dt = Date.now() - t0
         const tag = list.length === 0
-          ? '— sem pos'
+          ? 'sem pos'
           : `+${list.length} pos`
         if (processed % 25 === 0 || list.length > 2) {
           console.log(

@@ -22,7 +22,7 @@ const corsConfig = defineConfig({
     if (!origin) return false
     const normalized = origin.replace(/\/+$/, '')
     if (allowedOrigins.includes(normalized)) return true
-    // Em dev libera qualquer localhost/127.0.0.1 — útil pra Postman, IPs alternativos, etc.
+    // Em dev libera qualquer localhost/127.0.0.1, útil pra Postman, IPs alternativos, etc.
     if (isDev && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized)) {
       return true
     }

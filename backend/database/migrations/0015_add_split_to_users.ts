@@ -1,7 +1,7 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Drop 5d — Retenção/repasse por médico.
+ * Drop 5d, Retenção/repasse por médico.
  *
  * - split_type: 'percentual' (% que fica com a clínica) ou
  *   'absoluto' (R$ fixo que fica com a clínica). Null = sem split

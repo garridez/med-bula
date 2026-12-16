@@ -118,7 +118,7 @@ async function impersonate(userId: number, userName: string) {
       ...res.user,
       clinic: res.user.clinic ?? null,
     }
-    // Persiste manualmente (store.persist é private — fazemos manual)
+    // Persiste manualmente (store.persist é private, fazemos manual)
     localStorage.setItem(
       'mb_auth',
       JSON.stringify({ token: res.token, user: auth.user })
@@ -144,7 +144,7 @@ const fmtDate = (iso: string | null) =>
         month: '2-digit',
         year: '2-digit',
       })
-    : '—'
+    : '-'
 </script>
 
 <template>

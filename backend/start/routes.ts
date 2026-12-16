@@ -24,7 +24,7 @@ const LeadsController = () => import('#controllers/leads_controller')
 router.get('/', async () => ({ ok: true, app: 'med-bula', version: '0.5.0a' }))
 
 // ==========================================================================
-// PUBLIC — sem auth.
+// PUBLIC, sem auth.
 // ==========================================================================
 router.get('/api/public/r/:token', [DocumentDeliveryController, 'preview'])
 router.post('/api/public/r/:token/verify', [DocumentDeliveryController, 'verify'])
@@ -104,7 +104,7 @@ router
           .use(middleware.role(['super_admin']))
 
         // ---- Catálogo de medicamentos (autocomplete de prescrição) ----
-        // Secretária NÃO acessa — só quem prescreve.
+        // Secretária NÃO acessa, só quem prescreve.
         router
           .group(() => {
             router.get('/medications/search', [
@@ -153,7 +153,7 @@ router
         router.post('/patients', [PatientsController, 'store'])
         router.patch('/patients/:id', [PatientsController, 'update'])
         router.delete('/patients/:id', [PatientsController, 'destroy'])
-        // Histórico clínico — médico/admin only (secretária não vê SOAP)
+        // Histórico clínico, médico/admin only (secretária não vê SOAP)
         router
           .get('/patients/:id/history', [PatientsController, 'history'])
           .use(middleware.role(['doctor', 'admin', 'super_admin']))
@@ -173,7 +173,7 @@ router
           'clearPayment',
         ])
 
-        // ---- Prontuário (SÓ médico/admin — secretária BLOQUEADA) ----
+        // ---- Prontuário (SÓ médico/admin, secretária BLOQUEADA) ----
         router
           .group(() => {
             router.get('/medical-records', [MedicalRecordsController, 'index'])
@@ -182,7 +182,7 @@ router
           })
           .use(middleware.role(['doctor', 'admin', 'super_admin']))
 
-        // ---- Documentos (SÓ médico/admin — secretária BLOQUEADA) ----
+        // ---- Documentos (SÓ médico/admin, secretária BLOQUEADA) ----
         router
           .group(() => {
             router.get('/documents', [DocumentsController, 'index'])
@@ -197,7 +197,7 @@ router
           })
           .use(middleware.role(['doctor', 'admin', 'super_admin']))
 
-        // ---- Assinatura (SÓ médico — secretária e admin BLOQUEADA) ----
+        // ---- Assinatura (SÓ médico, secretária e admin BLOQUEADA) ----
         router
           .group(() => {
             router.get('/signature/providers', [SignatureController, 'providers'])

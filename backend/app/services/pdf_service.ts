@@ -33,14 +33,14 @@ const PAGE_LEFT = 50
 const PAGE_RIGHT = 545
 const CONTENT_WIDTH = PAGE_RIGHT - PAGE_LEFT
 
-// Coordenadas fixas do footer — layout sempre amarrado nessas linhas pra
+// Coordenadas fixas do footer, layout sempre amarrado nessas linhas pra
 // nunca ter desalinhamento mesmo se o conteúdo crescer.
 const FOOTER_TOP_Y = 680 // início da faixa cinza com info do médico
 const FOOTER_STRIP_HEIGHT = 55
 const SIGNATURE_LINE_Y = FOOTER_TOP_Y + FOOTER_STRIP_HEIGHT + 8 // 743
 const AD_STRIP_Y = 775 // faixa rosa (puxada pra dar lugar à verde acima)
 const AD_STRIP_HEIGHT = 22
-const ITEMS_MAX_Y = FOOTER_TOP_Y - 8 // 672 — a partir daqui addPage
+const ITEMS_MAX_Y = FOOTER_TOP_Y - 8 // 672, a partir daqui addPage
 
 export default class PdfService {
   async generate(ctx: PdfContext): Promise<Buffer> {
@@ -202,7 +202,7 @@ export default class PdfService {
     return new PDFDocument({
       size: 'A4',
       margins: { top: 40, bottom: 20, left: PAGE_LEFT, right: 50 },
-      info: { Title: 'med.bula — Documento médico', Author: 'med.bula' },
+      info: { Title: 'med.bula · Documento médico', Author: 'med.bula' },
     })
   }
 
@@ -464,7 +464,7 @@ export default class PdfService {
       .fill()
       .restore()
 
-    // Info do médico — esquerda
+    // Info do médico, esquerda
     const infoX = PAGE_LEFT + 10
     const infoTop = FOOTER_TOP_Y + 8
     let iy = infoTop
@@ -487,7 +487,7 @@ export default class PdfService {
     writeInfo('Médico(a)', medicoLine)
     writeInfo('Especialidade', ctx.doctor.specialty ?? null)
 
-    // QR code à direita — verticalmente centralizado na faixa
+    // QR code à direita, verticalmente centralizado na faixa
     if (ctx.publicUrl) {
       try {
         const qrDataUrl = await QRCode.toDataURL(ctx.publicUrl, {
@@ -523,7 +523,7 @@ export default class PdfService {
       }
     }
 
-    // Linha de assinatura digital — sempre mostra o assinante (iClinicRx style).
+    // Linha de assinatura digital, sempre mostra o assinante (iClinicRx style).
     // Se a assinatura Vidaas concluir, o PDF reader (Adobe, gov.br/assina) detecta
     // a assinatura cryptográfica embutida; senão, só fica o texto sem o crypto.
     const crmPart = ctx.doctor.crm
@@ -536,7 +536,7 @@ export default class PdfService {
       align: 'center',
     })
 
-    // Faixa verde — banner "Assinado digitalmente na plataforma med.bula".
+    // Faixa verde, banner "Assinado digitalmente na plataforma med.bula".
     // Símbolo de check desenhado em vetor (sem fonte custom).
     const GREEN_Y = AD_STRIP_Y - 22
     const GREEN_HEIGHT = 18
@@ -566,7 +566,7 @@ export default class PdfService {
       { width: CONTENT_WIDTH - 30 }
     )
 
-    // Faixa de propaganda bula.com.br — texto único sem split
+    // Faixa de propaganda bula.com.br, texto único sem split
     doc
       .save()
       .fillColor(COLOR_AD_BG)

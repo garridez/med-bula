@@ -106,7 +106,7 @@ const subtitulo = (a: Appointment) =>
     <div class="grid gap-3.5 grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
       <div v-for="k in kpis" :key="k.label" class="card p-[18px] flex flex-col gap-1.5">
         <span class="text-[13px] font-semibold text-slate-600">{{ k.label }}</span>
-        <span class="text-[30px] leading-none font-extrabold tracking-tight" :class="k.cls">{{ carregando ? '—' : k.valor }}</span>
+        <span class="text-[30px] leading-none font-extrabold tracking-tight" :class="k.cls">{{ carregando ? '…' : k.valor }}</span>
       </div>
     </div>
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * import.mjs — popula o Postgres a partir dos JSONs gerados pelo scrape.
+ * import.mjs, popula o Postgres a partir dos JSONs gerados pelo scrape.
  *
  * Estratégia: COPY FROM STDIN em formato CSV. Bem mais rápido que INSERT em batch.
  *
@@ -44,7 +44,7 @@ function csvLine(values) {
   return values.map(csvEscape).join(',') + '\n'
 }
 
-// preço vem como string "19,78" — converte pra numeric do Postgres
+// preço vem como string "19,78", converte pra numeric do Postgres
 function parsePrice(v) {
   if (v == null || v === '') return null
   if (typeof v === 'number') return v.toFixed(2)
@@ -83,7 +83,7 @@ async function copyMedications(client, meds) {
   const now = new Date().toISOString()
   async function* gen() {
     for (const m of meds) {
-      // campaign vem como objeto/null — serializa como JSON
+      // campaign vem como objeto/null, serializa como JSON
       const campaign = m.campaign != null ? JSON.stringify(m.campaign) : null
       yield csvLine([
         m.id,
@@ -160,7 +160,7 @@ async function main() {
   const ids = new Set(meds.map(m => m.id))
   const orphan = pos.filter(p => !ids.has(p.medicationId))
   if (orphan.length) {
-    console.warn(`⚠️  ${orphan.length} posologias sem medicamento correspondente — vão ser descartadas.`)
+    console.warn(`⚠️  ${orphan.length} posologias sem medicamento correspondente, vão ser descartadas.`)
   }
   const posClean = pos.filter(p => ids.has(p.medicationId))
 
@@ -199,7 +199,7 @@ async function main() {
     console.log(`   medication_posologies: ${r2.rows[0].count}`)
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {})
-    console.error('\n❌ Erro no import — ROLLBACK feito:', e)
+    console.error('\n❌ Erro no import, ROLLBACK feito:', e)
     process.exit(1)
   } finally {
     await client.end()

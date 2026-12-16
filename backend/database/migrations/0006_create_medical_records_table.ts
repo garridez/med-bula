@@ -43,7 +43,7 @@ export default class extends BaseSchema {
       table.text('notes').nullable() // bloco livre
 
       table.json('vitals').nullable() // PA, FC, FR, Temp, SpO2 etc.
-      table.json('ai_summary').nullable() // v2 — resumo IA
+      table.json('ai_summary').nullable() // v2, resumo IA
 
       table.timestamp('created_at').notNullable()
       table.timestamp('updated_at').nullable()

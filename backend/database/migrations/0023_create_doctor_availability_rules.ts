@@ -1,7 +1,7 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Agenda pública — regra recorrente de atendimento.
+ * Agenda pública, regra recorrente de atendimento.
  *
  * O que não existia: `appointments` guarda o que JÁ foi marcado, não o que o
  * médico se dispõe a atender. A tela de agenda é uma leitura dos compromissos.
@@ -14,7 +14,7 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  * gerador de slots subtrai os appointments existentes.
  *
  * Escopo: só modalidades que ocupam horário. Assíncrona e sob demanda não têm
- * hora marcada — vivem em tele_requests.
+ * hora marcada, vivem em tele_requests.
  */
 export default class extends BaseSchema {
   protected tableName = 'doctor_availability_rules'

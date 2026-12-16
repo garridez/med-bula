@@ -84,7 +84,7 @@ export default class Patient extends BaseModel {
   @column()
   declare notes: string | null
 
-  // Drop P — Dados clínicos independentes de consulta
+  // Drop P, Dados clínicos independentes de consulta
   @column({ columnName: 'clinical_history' })
   declare clinicalHistory: string | null
 
@@ -142,7 +142,7 @@ export default class Patient extends BaseModel {
   @hasMany(() => MedicalRecord)
   declare medicalRecords: HasMany<typeof MedicalRecord>
 
-  /** Last 4 digits of phone — used as OTP for the patient delivery flow */
+  /** Last 4 digits of phone, used as OTP for the patient delivery flow */
   get phoneOtp(): string | null {
     if (!this.phone) return null
     const digits = this.phone.replace(/\D/g, '')

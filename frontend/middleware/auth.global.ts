@@ -12,7 +12,7 @@ type AuthStore = ReturnType<typeof useAuthStore>
  * Lógica:
  *   - /consulta, /documentos: só quem tem permissão clínica (não secretária)
  *   - /convenios, /financeiro: gestor da clínica (admin OU médico
- *     consultório). Médico em plano clínica NÃO vê — admin que cuida.
+ *     consultório). Médico em plano clínica NÃO vê, admin que cuida.
  *   - /medicos: admin de clínica (multi-médico). Consultório não tem.
  *   - /secretarias: admin OU médico consultório (gerencia próprias).
  *   - /admin/*: super_admin.

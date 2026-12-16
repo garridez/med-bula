@@ -5,7 +5,7 @@ conversa que a originou.
 
 ---
 
-## 0. Status — atualizado em 08/09/2026
+## 0. Status · atualizado em 08/09/2026
 
 ### Feito e commitável
 
@@ -20,13 +20,13 @@ Toda a base do Drop A que não depende de decisão pendente:
 | `app/models/doctor_availability_rule.ts` | Model |
 | `app/models/doctor_availability_block.ts` | Model |
 | `app/models/doctor_public_profile.ts` | Model, com getter `modalities` |
-| `app/services/availability/slot_engine.ts` | **Motor puro** — recorrência, fuso, vigência, colisão. Sem banco. |
+| `app/services/availability/slot_engine.ts` | **Motor puro**: recorrência, fuso, vigência, colisão. Sem banco. |
 | `app/services/availability_service.ts` | Busca no banco e delega ao motor |
-| `scripts/testar_slots.ts` | 34 asserções, `npx tsx scripts/testar_slots.ts` — passando |
+| `scripts/testar_slots.ts` | 34 asserções, `npx tsx scripts/testar_slots.ts`, passando |
 
 ### A fazer para fechar o Drop A
 
-1. **`npm run typecheck`** — o código acima foi escrito lendo o schema, sem
+1. **`npm run typecheck`**: o código acima foi escrito lendo o schema, sem
    executar o projeto. Rodar antes de qualquer migration.
 2. **Controller de booking.** Dentro de uma transação: revalidar o slot com
    `AvailabilityService.horarioDisponivel`, criar/vincular `patient` (chave:
@@ -36,20 +36,20 @@ Toda a base do Drop A que não depende de decisão pendente:
    `appointments_slot_unico` → **409**, não 500.
 3. **Rotas públicas** conforme §7.2, com HMAC (§7.1) nas escritas e
    `Cache-Control: no-store` em tudo.
-4. **Job de expiração de hold** — a cada minuto, `pending_confirmation` com
+4. **Job de expiração de hold**: a cada minuto, `pending_confirmation` com
    `hold_expires_at < now` vira `expired`.
 5. **Tela de disponibilidade** no painel, acessível ao papel `secretary`.
 6. **Seed/comando** para criar o `doctor_public_profile` de um médico e emitir
    o `public_token`.
-7. **Deploy** — o `DEPLOY.md` já existe e nunca foi executado.
+7. **Deploy**: o `DEPLOY.md` já existe e nunca foi executado.
 
 ### Depois
 
-- **Drop B** — pareamento e bloco de agenda no perfil do bula, WhatsApp de
+- **Drop B**: pareamento e bloco de agenda no perfil do bula, WhatsApp de
   confirmação, piloto presencial com o médico parceiro.
-- **Drop C** — `tele_agendada`. Depende da PJ inscrita no CRM com RT; o médico
+- **Drop C**: `tele_agendada`. Depende da PJ inscrita no CRM com RT; o médico
   parceiro do med.bula será o RT.
-- **Drop D** — `tele_assincrona` primeiro, `tele_on_demand` depois. Migrations
+- **Drop D**: `tele_assincrona` primeiro, `tele_on_demand` depois. Migrations
   0027 e 0028 ainda não escritas.
 
 ### Gotchas já descobertos (não redescobrir)
@@ -59,7 +59,7 @@ Toda a base do Drop A que não depende de decisão pendente:
   conversão é `dt.weekday % 7`.
 - O `.enum()` do Knex em Postgres gera CHECK constraint, não tipo nativo:
   acrescentar valor exige dropar e recriar a constraint (feito na 0025).
-- Intervalos são meio-abertos `[ini, fim)` — encostar não é sobrepor, senão
+- Intervalos são meio-abertos `[ini, fim)`, encostar não é sobrepor, senão
   slots consecutivos se anulariam. Há teste para isso.
 - `pending_confirmation` precisa estar em `STATUS_QUE_OCUPAM`
   (`availability_service.ts`). É o que faz a reserva bloquear o horário.
@@ -75,7 +75,7 @@ Toda a base do Drop A que não depende de decisão pendente:
 O **bula.com.br** é um portal de bulas com ~500 mil visualizações/mês e um
 diretório de médicos vindo do CNES, com perfis que o próprio médico reivindica
 (OTP + moderação). O perfil já registra visitas e cliques de revelação de
-telefone — ou seja, **a intenção de contato já é medida**, mas ela morre num
+telefone, ou seja, **a intenção de contato já é medida**, mas ela morre num
 número revelado. Ninguém sabe se virou consulta.
 
 O **med.bula** é o sistema de gestão do consultório: pacientes, agenda,
@@ -92,13 +92,13 @@ Três consequências de projeto que caem daí, e que valem mais que qualquer
 detalhe de implementação abaixo:
 
 1. **O paciente do portal entra no mesmo prontuário.** Não há módulo paralelo.
-   Quem veio do bula é paciente do médico, com histórico — e por isso pode
+   Quem veio do bula é paciente do médico, com histórico, e por isso pode
    virar paciente recorrente de consultório.
 2. **Concorrência é real e constante.** A secretária está marcando enquanto o
    site mostra horário. Colisão não é caso raro de teste: é operação normal.
    Ver §5.3 e §7.3.
 3. **Publicar a agenda é opção do médico.** Muitos não vão querer. O perfil
-   precisa funcionar bem nos dois modos — ver §3.
+   precisa funcionar bem nos dois modos, ver §3.
 
 ### A lógica de negócio, em uma frase
 
@@ -134,10 +134,10 @@ telemedicina** e não depende de nenhuma exigência do CFM sobre plataformas.
 
 `doctor_public_profiles.display_mode`:
 
-- **`contato`** (padrão) — o perfil mostra apenas botão de WhatsApp e telefone,
+- **`contato`** (padrão), o perfil mostra apenas botão de WhatsApp e telefone,
   como hoje. Nenhuma integração de agenda. O médico que não quer expor horário
   continua tendo valor no diretório.
-- **`agenda`** — o perfil mostra horários livres e aceita marcação.
+- **`agenda`**: o perfil mostra horários livres e aceita marcação.
 
 O padrão é `contato`. Publicar agenda é opt-in explícito, e reversível a
 qualquer momento pelo próprio médico. Desligar `display_mode` **não cancela**
@@ -150,21 +150,21 @@ marcações já confirmadas.
 Levantados sobre a Resolução CFM nº 2.314/2022 e a Lei 14.510/2022. **Confirmar
 com advogado de direito médico antes de ligar qualquer modalidade `tele_*`.**
 
-- **Art. 2º** — telemedicina pode ser síncrona **ou assíncrona**. O modelo
+- **Art. 2º**: telemedicina pode ser síncrona **ou assíncrona**. O modelo
   assíncrono não é zona cinzenta.
-- **Art. 17** — empresa que presta serviço de telemedicina precisa de sede no
+- **Art. 17**: empresa que presta serviço de telemedicina precisa de sede no
   Brasil, **inscrição no CRM e responsável técnico médico**. Se o med.bula
   hospeda a teleconsulta, é prestador e cai aqui. Bloqueia as três `tele_*`;
   **não bloqueia `presencial`**.
-- **Art. 13** — prescrição a distância exige assinatura ICP-Brasil (VIDaaS, já
+- **Art. 13**: prescrição a distância exige assinatura ICP-Brasil (VIDaaS, já
   implementado) e **registro no prontuário de que foi por telemedicina**. É daí
   que vem a coluna `modality` da §5.3: requisito legal, não organização.
-- **Art. 6º §2º** — doença crônica exige presencial a cada 180 dias. Vira o
+- **Art. 6º §2º**: doença crônica exige presencial a cada 180 dias. Vira o
   alerta da §10.3. Casar paciente com médico da mesma cidade transforma essa
   exigência em vantagem: o presencial semestral acontece no consultório dele.
-- **Art. 4º** — o médico decide se aceita atender por telemedicina. Recusar
+- **Art. 4º**: o médico decide se aceita atender por telemedicina. Recusar
   precisa ser caminho de primeira classe, sem penalidade.
-- **CFM 2.333/2023** — vedada terapia hormonal com fim estético, ganho de massa
+- **CFM 2.333/2023**: vedada terapia hormonal com fim estético, ganho de massa
   ou desempenho esportivo. O tráfego do portal tem volume em testosterona; não
   pode existir funil para isso.
 
@@ -237,9 +237,9 @@ index (hold_expires_at)
 **Novos status.** O enum atual é `scheduled, confirmed, in_progress, completed,
 cancelled, no_show`. Acrescentar:
 
-- `pending_confirmation` — reserva feita pelo portal, aguardando o paciente
+- `pending_confirmation`: reserva feita pelo portal, aguardando o paciente
   confirmar no WhatsApp (§7.3).
-- `expired` — reserva que não foi confirmada a tempo.
+- `expired`: reserva que não foi confirmada a tempo.
 
 `expired` existe separado de `cancelled` porque a taxa de não-confirmação é
 métrica de produto: ela diz se o fluxo do WhatsApp está funcionando.
@@ -248,7 +248,7 @@ métrica de produto: ela diz se o fluxo do WhatsApp está funcionando.
 > nativo. A migration precisa dropar e recriar a constraint, não só alterar a
 > coluna.
 
-**Trava contra dupla marcação** — na mesma migration:
+**Trava contra dupla marcação**: na mesma migration:
 
 ```sql
 CREATE UNIQUE INDEX appointments_slot_unico
@@ -257,12 +257,12 @@ CREATE UNIQUE INDEX appointments_slot_unico
 ```
 
 Índice parcial. Ele é o que faz a reserva funcionar: enquanto o appointment
-está em `pending_confirmation`, **ele ocupa o slot de verdade** — não existe
+está em `pending_confirmation`, **ele ocupa o slot de verdade**, não existe
 tabela separada de hold, o próprio appointment é o hold. Ao expirar, vira
 `expired` e o slot volta sozinho.
 
 Sem esse índice, a secretária e o site marcam o mesmo horário na primeira
-semana, e o médico perde a confiança no canal — que é o único ativo que não dá
+semana, e o médico perde a confiança no canal, que é o único ativo que não dá
 para recomprar.
 
 ### 5.4 `0026_create_doctor_public_profiles`
@@ -297,7 +297,7 @@ médico gera outro e os links antigos morrem sem afetar a conta.
 
 ### 5.5 `0027_create_tele_requests`
 
-Fila das modalidades sob demanda — serve `tele_assincrona` e `tele_on_demand`,
+Fila das modalidades sob demanda, serve `tele_assincrona` e `tele_on_demand`,
 que diferem apenas em SLA e exigência de presença.
 
 ```
@@ -333,7 +333,7 @@ index (offered_to_doctor_id, status)
 index (offer_expires_at) where status = 'offered'
 ```
 
-`complaint` e `questionnaire` são **dado de saúde** — categoria sensível na
+`complaint` e `questionnaire` são **dado de saúde**, categoria sensível na
 LGPD. Ver §10.4.
 
 ### 5.6 `0028_create_doctor_presence`
@@ -349,7 +349,7 @@ updated_at
 ```
 
 Presença é sempre **explícita e com validade**. Médico que esqueceu o toggle
-ligado não pode continuar recebendo oferta — daí `online_until`.
+ligado não pode continuar recebendo oferta, daí `online_until`.
 
 ---
 
@@ -367,7 +367,7 @@ slots(doctorId, from, to, modality) -> Slot[]
 3. Fatia a faixa em blocos de `slot_minutes`.
 4. **Subtrai** `doctor_availability_blocks` que interceptem.
 5. **Subtrai** `appointments` do médico com status fora de
-   (`cancelled`, `expired`, `no_show`) que colidam — comparar intervalo usando
+   (`cancelled`, `expired`, `no_show`) que colidam, comparar intervalo usando
    `duration_minutes`, não só o início. Aqui entram tanto as marcações da
    secretária quanto as reservas em `pending_confirmation`.
 6. Descarta o passado e o que estiver dentro de `lead_time_minutes`.
@@ -410,7 +410,7 @@ GET  /api/public/teleconsulta/requests/:id
 POST /api/public/teleconsulta/requests/:id/cancel
 ```
 
-**`GET .../doctor`** — só o que já é público no perfil, mais o modo:
+**`GET .../doctor`**: só o que já é público no perfil, mais o modo:
 
 ```json
 { "name": "...", "specialty": "...", "crm": "...", "crm_uf": "SP",
@@ -422,7 +422,7 @@ POST /api/public/teleconsulta/requests/:id/cancel
 Com `display_mode: "contato"`, `modalities` vem vazio e o bula renderiza só os
 botões de WhatsApp e telefone.
 
-**`GET .../slots`** — janela máxima de 60 dias por requisição:
+**`GET .../slots`**: janela máxima de 60 dias por requisição:
 
 ```json
 { "slots": [
@@ -431,7 +431,7 @@ botões de WhatsApp e telefone.
 ] }
 ```
 
-**`POST .../appointments`** — cria a **reserva**, não a consulta confirmada:
+**`POST .../appointments`**: cria a **reserva**, não a consulta confirmada:
 
 ```json
 { "starts_at": "2026-09-15T14:00:00-03:00", "modality": "presencial",
@@ -447,7 +447,7 @@ Resposta `201`:
 ```
 
 Resposta `409`: slot tomado entre a leitura e o POST. **É comportamento
-esperado, não erro a esconder** — o front recarrega e mostra os horários
+esperado, não erro a esconder**, o front recarrega e mostra os horários
 atualizados.
 
 ### 7.3 O fluxo de confirmação
@@ -537,23 +537,23 @@ pending/offered ──> expired  (esgotou tentativas ou tempo total)
 
 ---
 
-## 9. Lado do bula (Laravel) — o contrato
+## 9. Lado do bula (Laravel) · o contrato
 
 Não faz parte deste repositório, mas define a integração:
 
-1. **Pareamento** — o médico gera um código no med.bula e cola no painel do
+1. **Pareamento**: o médico gera um código no med.bula e cola no painel do
    perfil no bula; o bula guarda `public_token` em `medico_perfis`. O portal já
    tem OTP de reivindicação, o gesto é o mesmo.
-2. **Bloco de agenda no perfil** — carregado por htmx com
+2. **Bloco de agenda no perfil**: carregado por htmx com
    `hx-trigger="revealed once"`, igual à sidebar de ofertas. **Não pode ir no
    HTML renderizado**: a página é cacheada na borda por 600s, e slot vencido é
    pior que slot nenhum.
-3. **Modo `contato`** — sem chamada de agenda, só os botões de WhatsApp e
+3. **Modo `contato`**: sem chamada de agenda, só os botões de WhatsApp e
    telefone que já existem, com o clique registrado em `medico_visitas`.
-4. **Proxy server-side** — o bula chama a API do med.bula pelo backend, nunca
+4. **Proxy server-side**: o bula chama a API do med.bula pelo backend, nunca
    pelo navegador, para o `BULA_SHARED_SECRET` não vazar e para cachear slots
    por 60s no Redis.
-5. **WhatsApp de confirmação** — o bula já roda WhatsApp Cloud API v22 em
+5. **WhatsApp de confirmação**: o bula já roda WhatsApp Cloud API v22 em
    produção. A confirmação usa essa infra e chama o endpoint `confirm`.
 
 ---
@@ -582,7 +582,7 @@ confirmação explícita do médico.
 
 `complaint` e `questionnaire` são dado de saúde. Portanto:
 
-- nunca retornados por endpoint público de leitura — `GET .../requests/:id`
+- nunca retornados por endpoint público de leitura, `GET .../requests/:id`
   devolve só `status`, jamais a queixa;
 - acesso restrito ao médico que aceitou e ao admin da clínica;
 - consentimento explícito e destacado no formulário do lado do bula;
@@ -591,13 +591,13 @@ confirmação explícita do médico.
 ### 10.5 Nunca vazar paciente
 
 O endpoint público de slots não pode revelar, nem por diferença, quem está
-marcado. Devolver apenas horários livres — nunca ocupados com rótulo.
+marcado. Devolver apenas horários livres, nunca ocupados com rótulo.
 
 ---
 
 ## 11. Ordem de implementação
 
-**Drop A — agenda presencial** (sem nenhuma trava regulatória)
+**Drop A: agenda presencial** (sem nenhuma trava regulatória)
 1. Migrations 0023, 0024, 0025, 0026
 2. `availability_service` + testes de expansão, bloqueio e colisão
 3. Tela de disponibilidade no painel (acessível ao papel `secretary`)
@@ -606,16 +606,16 @@ marcado. Devolver apenas horários livres — nunca ocupados com rótulo.
 6. Job de expiração de hold
 7. Deploy (o `DEPLOY.md` já existe)
 
-**Drop B — perfil do bula**
+**Drop B: perfil do bula**
 8. Pareamento e bloco de agenda no perfil, nos dois modos
 9. WhatsApp de confirmação e endpoint `confirm`
 10. Piloto com o médico parceiro, presencial, agenda real
 
-**Drop C — teleconsulta agendada** (depende de PJ com CRM + RT)
+**Drop C: teleconsulta agendada** (depende de PJ com CRM + RT)
 11. Modalidade `tele_agendada` nas regras e no booking
 12. Registro do Art. 13 e alerta dos 180 dias
 
-**Drop D — sob demanda**
+**Drop D: sob demanda**
 13. Migrations 0027, 0028
 14. `tele_assincrona` primeiro (SLA de horas, sem presença)
 15. `tele_on_demand` depois (presença, timeout de 90s)
@@ -635,7 +635,7 @@ Marcadas para não travarem o Drop A:
   Sugestão: avaliar a partir do Drop B, junto do Drop 6 (PIX antecipado) já
   previsto no roadmap. A confirmação por WhatsApp já corta parte do no-show;
   medir antes de adicionar atrito de pagamento.
-- **Preço da teleconsulta** — quem define, médico ou plataforma. Sugestão: o
+- **Preço da teleconsulta**: quem define, médico ou plataforma. Sugestão: o
   médico, com faixa sugerida.
 - **Take rate.** Cobrar percentual sobre consulta levanta discussão de
   mercantilização e fee-splitting perante o CFM. Recomendação: **não** ter take

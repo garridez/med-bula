@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * validate.mjs — valida cobertura do scrape e preenche lacunas.
+ * validate.mjs, valida cobertura do scrape e preenche lacunas.
  *
  * Pra cada nome da validation-list.json:
  *   1. Faz q=nome no Cliquerx
@@ -113,7 +113,7 @@ async function main() {
   // proteção contra Ctrl+C
   let stop = false
   process.on('SIGINT', async () => {
-    console.log('\n⏸️  SIGINT — salvando o que tem e saindo...')
+    console.log('\n⏸️  SIGINT, salvando o que tem e saindo...')
     stop = true
     await persistAll()
     process.exit(0)

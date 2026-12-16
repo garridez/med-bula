@@ -1,7 +1,7 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Drop 5b — Junção médico × convênio com o preço acordado.
+ * Drop 5b, Junção médico × convênio com o preço acordado.
  * Cada médico cadastra seus próprios convênios e valores. Em consultório
  * o próprio médico cadastra; em clínica, o admin cadastra para cada médico.
  */

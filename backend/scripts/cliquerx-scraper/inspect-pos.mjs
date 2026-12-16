@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * inspect-pos.mjs — diagnóstico de cobertura de posologias.
+ * inspect-pos.mjs, diagnóstico de cobertura de posologias.
  *
  * Não faz requisições. Só analisa medications.json + posologies.json
  * e mostra:
@@ -103,7 +103,7 @@ async function main() {
   }
   console.log('')
 
-  // ---------- 4. SUSPEITOS — prescritíveis sem posologia ----------
+  // ---------- 4. SUSPEITOS, prescritíveis sem posologia ----------
   // medicamentos com prescriptionType "Simples", "Azul", "Branca" etc DEVERIAM ter posologia.
   const PRESCRITIVEL = new Set(['Simples', 'Azul', 'Amarela', 'Branca', 'Antibiótico - 2 vias', 'Notificação'])
   const suspects = meds.filter(m => {
@@ -111,12 +111,12 @@ async function main() {
     return PRESCRITIVEL.has(t) && !posByMed.has(m.id)
   })
 
-  console.log(`🚨 SUSPEITOS — prescritíveis SEM posologia: ${suspects.length}`)
+  console.log(`🚨 SUSPEITOS, prescritíveis SEM posologia: ${suspects.length}`)
   if (suspects.length > 0) {
     const sample = suspects.slice(0, 25)
     console.log(`   Exemplos (primeiros ${sample.length}):`)
     for (const m of sample) {
-      console.log(`     • [${m.prescriptionType.padEnd(20)}] ${m.title} — ${m.laboratoryName || '?'}`)
+      console.log(`     • [${m.prescriptionType.padEnd(20)}] ${m.title}, ${m.laboratoryName || '?'}`)
     }
     if (suspects.length > sample.length) {
       console.log(`     ... (+${suspects.length - sample.length})`)

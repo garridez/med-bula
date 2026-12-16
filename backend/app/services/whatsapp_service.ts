@@ -14,7 +14,7 @@ export interface WhatsAppResult {
 }
 
 /**
- * Provider mock — só loga no console + retorna ID fake.
+ * Provider mock, só loga no console + retorna ID fake.
  * Drop 6 troca por impl real (Z-API / Twilio / Meta Cloud API).
  */
 class WhatsAppMockProvider {
@@ -57,7 +57,7 @@ class WhatsAppMockProvider {
           `Acesse aqui: ${vars.url}`,
           ``,
           `Pra abrir, digite os 4 últimos dígitos do seu telefone.`,
-          `— med.bula`,
+          `med.bula`,
         ].join('\n')
       case 'appointment_reminder':
         return [
@@ -82,7 +82,7 @@ const mock = new WhatsAppMockProvider()
 export const whatsapp = {
   send(msg: WhatsAppMessage): Promise<WhatsAppResult> {
     const provider = env.get('WHATSAPP_PROVIDER', 'mock')
-    // No futuro, switch por provider — por hora todos caem no mock
+    // No futuro, switch por provider, por hora todos caem no mock
     void provider
     return mock.send(msg)
   },

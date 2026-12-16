@@ -159,7 +159,7 @@ export default class DocumentsController {
   }
 
   /**
-   * DELETE /api/documents/:id  (cancela documento — não pode reverter)
+   * DELETE /api/documents/:id  (cancela documento, não pode reverter)
    */
   async destroy({ params, auth, response }: HttpContext) {
     const query = Document.query().where('id', String(params.id))

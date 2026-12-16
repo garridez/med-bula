@@ -3,7 +3,7 @@ import db from '@adonisjs/lucid/services/db'
 import Medication from '#models/medication'
 
 /**
- * Drop C — Autocomplete de prescrição.
+ * Drop C, Autocomplete de prescrição.
  *
  * Endpoints:
  *  - GET /api/medications/search?q=...&limit=10
@@ -97,7 +97,7 @@ export default class MedicationsController {
 
   /**
    * Posologias com fallback automático: se o medicamento alvo não tem
-   * posologias diretas (bug conhecido da Cliquerx — só armazena pra UMA
+   * posologias diretas (bug conhecido da Cliquerx, só armazena pra UMA
    * apresentação por princípio ativo), busca posologias de OUTRO med com
    * mesmo `description` (princípio ativo), preferindo Referência.
    *

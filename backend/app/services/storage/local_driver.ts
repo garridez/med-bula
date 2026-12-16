@@ -8,7 +8,7 @@ import {
 } from '#services/storage/storage_driver'
 
 /**
- * Disco local — SÓ desenvolvimento.
+ * Disco local, SÓ desenvolvimento.
  *
  * Em produção o container é descartável: arquivo gravado aqui some no
  * próximo deploy. Produção usa STORAGE_DRIVER=s3.

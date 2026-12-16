@@ -1,9 +1,9 @@
 /**
  * CNPJ numérico e alfanumérico (IN RFB 2.229/2024, emitido desde 31/07/2026).
  *
- * Formato: 12 posições de 0–9 ou A–Z (raiz + ordem) e 2 dígitos verificadores
+ * Formato: 12 posições de 0 a 9 ou A a Z (raiz + ordem) e 2 dígitos verificadores
  * numéricos. O DV continua sendo módulo 11; cada caractere vale o código ASCII
- * menos 48 (então '0'–'9' valem 0–9 e 'A'–'Z' valem 17–42). Para CNPJ só de
+ * menos 48 (então '0' a '9' valem 0 a 9 e 'A' a 'Z' valem 17 a 42). Para CNPJ só de
  * números o resultado é idêntico ao cálculo antigo.
  *
  * Valida a sintaxe. NÃO consulta a Receita Federal.

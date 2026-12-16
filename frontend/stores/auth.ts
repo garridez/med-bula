@@ -60,7 +60,7 @@ export const useAuthStore = defineStore('auth', {
     isClinica: (s) => s.user?.clinic?.plan === 'clinica',
     /**
      * "Admin da clínica" no sentido operacional: quem manda dentro de
-     * UMA clínica específica. Super_admin NÃO entra aqui — ele opera a
+     * UMA clínica específica. Super_admin NÃO entra aqui, ele opera a
      * plataforma toda de fora, e quando quer atuar dentro de uma clínica
      * usa "Personificar" pra entrar como algum usuário dela.
      */

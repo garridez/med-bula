@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * probe.mjs — sondagem da API antes do scrape pra valer.
+ * probe.mjs, sondagem da API antes do scrape pra valer.
  *
  * Roda 5 queries diferentes e imprime:
  *   - status, tamanho, count
@@ -120,7 +120,7 @@ async function probe(p) {
       const it = Array.isArray(b) ? b : b?.data ?? []
       const firstId = it[0]?.id
       const sameFirst = firstId === items[0]?.id
-      console.log(`  ${param} -> ${it.length} itens, primeiro=${firstId?.slice(0, 8)} ${sameFirst ? '(IGUAL — sem paginação)' : '(DIFERENTE — paginação funciona!)'}`)
+      console.log(`  ${param} -> ${it.length} itens, primeiro=${firstId?.slice(0, 8)} ${sameFirst ? '(IGUAL, sem paginação)' : '(DIFERENTE, paginação funciona!)'}`)
     }
   }
 

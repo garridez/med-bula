@@ -61,7 +61,7 @@ export default <Partial<Config>>{
       animation: {
         'fade-in': 'fadeIn 240ms ease-out',
         'slide-up': 'slideUp 320ms cubic-bezier(0.16, 1, 0.3, 1)',
-        // pulso cardíaco "lub-dub" — usado nos anéis do fundo da auth
+        // pulso cardíaco "lub-dub", usado nos anéis do fundo da auth
         'heart-pulse': 'heartPulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
         // pulso bem suave da própria logo (pulse opcional via prop)
         'badge-pulse': 'badgePulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite',

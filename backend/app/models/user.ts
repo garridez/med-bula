@@ -60,7 +60,7 @@ export default class User extends compose(BaseModel, AuthFinder) {
   @column()
   declare signatureProvider: string | null
 
-  /** Drop 5d — split de retenção da clínica */
+  /** Drop 5d, split de retenção da clínica */
   @column()
   declare splitType: 'percentual' | 'absoluto' | null
 

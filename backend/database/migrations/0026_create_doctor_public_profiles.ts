@@ -1,7 +1,7 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Agenda pública — pareamento com o perfil do bula.com.br e preferências.
+ * Agenda pública, pareamento com o perfil do bula.com.br e preferências.
  *
  * O portal tem um diretório de médicos vindo do CNES, com perfis que o próprio
  * médico reivindica. Esta tabela é o que liga a conta do med.bula àquele
@@ -10,7 +10,7 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
  * DOIS MODOS, E O PADRÃO É O FECHADO.
  * `display_mode = 'contato'` mantém o perfil como é hoje: botão de WhatsApp e
  * telefone, sem expor horário nenhum. Publicar agenda é opt-in explícito e
- * reversível — e desligar não cancela nada que já foi confirmado.
+ * reversível, e desligar não cancela nada que já foi confirmado.
  *
  * `public_token` é opaco e rotacionável: é ele que aparece na URL pública, e
  * se vazar o médico gera outro sem que a conta seja afetada.

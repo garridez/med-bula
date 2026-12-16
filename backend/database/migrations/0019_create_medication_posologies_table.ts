@@ -3,11 +3,11 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
 /**
  * Posologias (instruções de uso) do Cliquerx.
  *
- * Cada medicamento pode ter VÁRIAS posologias — uma por população (Adultos,
+ * Cada medicamento pode ter VÁRIAS posologias, uma por população (Adultos,
  * Crianças, Idosos) e/ou por indicação (Dor, Febre, etc.). Por isso é 1:N.
  *
  * Quando o médico for prescrever, o autocomplete sugere as posologias
- * disponíveis e — se o paciente tiver peso/idade — a gente pode filtrar
+ * disponíveis e, se o paciente tiver peso/idade, a gente pode filtrar
  * a mais adequada (V2: regra de match por idade/peso).
  */
 export default class extends BaseSchema {
@@ -37,7 +37,7 @@ export default class extends BaseSchema {
       // "Adultos" | "Crianças" | "Idosos" | "Adultos, Crianças, Adolescentes"...
       table.string('population', 100).nullable()
 
-      // "Acima de 12 anos" | "0-2 anos" | etc. — descoberto via probe.
+      // "Acima de 12 anos" | "0-2 anos" | etc., descoberto via probe.
       // Útil V2 pra match automático com idade do paciente.
       table.string('age_range', 100).nullable()
 

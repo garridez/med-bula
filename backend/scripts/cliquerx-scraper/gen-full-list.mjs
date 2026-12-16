@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * gen-full-list.mjs — gera uma lista MASSIVA de queries pra abrangência total.
+ * gen-full-list.mjs, gera uma lista MASSIVA de queries pra abrangência total.
  *
  * Camadas:
  *   A) Dose pura × unidade × (com/sem espaço)

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 
 /**
- * PKCE (Proof Key for Code Exchange) — RFC 7636.
+ * PKCE (Proof Key for Code Exchange), RFC 7636.
  * Vidaas exige PKCE com S256 no fluxo OAuth.
  */
 export function makePkce(): { codeVerifier: string; codeChallenge: string } {

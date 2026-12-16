@@ -101,7 +101,7 @@ function openEdit(u: ManagedUser) {
             >
               <td class="px-4 py-3 font-medium text-slate-900">{{ u.fullName }}</td>
               <td class="px-4 py-3 text-slate-600">{{ u.email }}</td>
-              <td class="px-4 py-3 text-slate-600">{{ u.phone || '—' }}</td>
+              <td class="px-4 py-3 text-slate-600">{{ u.phone || '-' }}</td>
               <td class="px-4 py-3">
                 <span
                   class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border"

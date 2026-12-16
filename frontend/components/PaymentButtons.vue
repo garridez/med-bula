@@ -115,7 +115,7 @@ async function clear() {
       </button>
     </div>
 
-    <!-- Estado: não pago — mostra os 4 botões -->
+    <!-- Estado: não pago, mostra os 4 botões -->
     <div v-else>
       <div v-if="!compact" class="text-xs font-medium text-slate-500 uppercase tracking-wider mb-2">
         Marcar pagamento

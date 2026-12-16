@@ -35,7 +35,7 @@ export interface AuthorizationResult {
 export interface SignParams {
   accessToken: string
   documentId: string
-  /** Nome de arquivo do PDF — Vidaas pede como "alias". */
+  /** Nome de arquivo do PDF, Vidaas pede como "alias". */
   alias: string
   /** PDF original em base64 (sem assinatura). */
   pdfBase64: string

@@ -21,7 +21,7 @@ import {
  * Credencial: nenhuma chave no ambiente. O SDK usa a cadeia padrão, que
  * no servidor de produção resolve para o papel (IAM role) da instância
  * EC2, lido do IMDS. Dentro de container isso exige hop limit 2 no
- * metadata da instância — o template em infra/aws já configura.
+ * metadata da instância, o template em infra/aws já configura.
  *
  * Criptografia: é o padrão do bucket (SSE-KMS). O código não escolhe chave.
  */

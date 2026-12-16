@@ -3,12 +3,12 @@ import { BaseSchema } from '@adonisjs/lucid/schema'
 /**
  * Landing pública (16/12/2026): catálogo de planos e pedidos de contato.
  *
- * plans — o que a landing mostra em "Preço", editado pelo super_admin em
+ * plans, o que a landing mostra em "Preço", editado pelo super_admin em
  * /admin/planos. Este catálogo NÃO cobra ninguém: a mensalidade de cada
  * clínica continua em clinics.monthly_fee, gravada na contratação. Mudar o
  * preço aqui não muda o de quem já assina. Preço em centavos (inteiro).
  *
- * leads — quem pediu contato pela landing. Dado pessoal (LGPD): só o que o
+ * leads, quem pediu contato pela landing. Dado pessoal (LGPD): só o que o
  * formulário pede, mais a versão do texto de consentimento aceito. O IP não é
  * guardado; só um hash com o APP_KEY, para limitar envios repetidos.
  */

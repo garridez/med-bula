@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * search.mjs — busca local nos dados scraped.
+ * search.mjs, busca local nos dados scraped.
  *
  * Procura por substring (case-insensitive, sem acento) em title,
- * description e laboratoryName. Não chama a API — só lê os JSONs locais.
+ * description e laboratoryName. Não chama a API, só lê os JSONs locais.
  *
  * Uso:
  *   npm run search -- "novalgina"
@@ -58,7 +58,7 @@ async function main() {
     console.log(`Encontrados: ${matches.length} medicamentos`)
 
     if (matches.length === 0) {
-      console.log(`❌ NADA — esse termo não aparece em title/description/lab.`)
+      console.log(`❌ NADA, esse termo não aparece em title/description/lab.`)
       continue
     }
 
@@ -74,7 +74,7 @@ async function main() {
     console.log(`\nPrimeiros 15:`)
     for (const m of matches.slice(0, 15)) {
       const posCount = posByMed.get(m.id) || 0
-      const tag = posCount > 0 ? `✓${posCount}p` : '—'
+      const tag = posCount > 0 ? `✓${posCount}p` : '-'
       console.log(`  [${tag.padStart(4)}] ${(m.title || '').padEnd(45)} | ${m.category?.padEnd(15) || '?'} | ${m.laboratoryName || '?'}`)
     }
     if (matches.length > 15) {

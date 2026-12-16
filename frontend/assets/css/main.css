@@ -22,8 +22,8 @@
 }
 
 @layer components {
-  /* Padrão visual de dez/2026 (mockups no canvas "med.bula — nova
-     identidade e telas"): cantos 12–16px, alvo de toque de 44px,
+  /* Padrão visual de dez/2026 (mockups no canvas "med.bula, nova
+     identidade e telas"): cantos 12 a 16px, alvo de toque de 44px,
      bordas em vez de sombra, vermelho só para ação. */
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 min-h-[44px]

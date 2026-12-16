@@ -72,7 +72,7 @@ export default class LeadsController {
     return { data: await q }
   }
 
-  /** PATCH /api/admin/leads/:id — só o status. */
+  /** PATCH /api/admin/leads/:id, só o status. */
   async update({ params, request }: HttpContext) {
     const lead = await Lead.findOrFail(params.id)
     const { status } = await request.validateUsing(leadStatusValidator)
@@ -81,7 +81,7 @@ export default class LeadsController {
     return { data: lead }
   }
 
-  /** DELETE /api/admin/leads/:id — apaga de vez (LGPD). */
+  /** DELETE /api/admin/leads/:id, apaga de vez (LGPD). */
   async destroy({ params }: HttpContext) {
     const lead = await Lead.findOrFail(params.id)
     await lead.delete()

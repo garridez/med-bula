@@ -25,7 +25,7 @@ const baseSchema = {
   notes: vine.string().trim().optional().nullable(),
   extra: vine.record(vine.any()).optional().nullable(),
 
-  // Drop P — Dados clínicos independentes de consulta
+  // Drop P, Dados clínicos independentes de consulta
   clinicalHistory: vine.string().trim().maxLength(5000).optional().nullable(),
   surgicalHistory: vine.string().trim().maxLength(5000).optional().nullable(),
   familyHistory: vine.string().trim().maxLength(5000).optional().nullable(),

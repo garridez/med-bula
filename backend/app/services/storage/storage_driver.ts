@@ -17,7 +17,7 @@ export interface PutOptions {
 export interface StoredObject {
   key: string
   size: number
-  /** SHA-256 em hexadecimal — guarde no banco para provar integridade. */
+  /** SHA-256 em hexadecimal, guarde no banco para provar integridade. */
   sha256: string
 }
 

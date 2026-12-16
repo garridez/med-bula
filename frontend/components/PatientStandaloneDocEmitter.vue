@@ -175,7 +175,7 @@ async function emitCertificate() {
     </div>
 
     <p class="text-xs text-slate-500">
-      Documento avulso — não vinculado a uma consulta específica. O paciente
+      Documento avulso, não vinculado a uma consulta específica. O paciente
       poderá baixar via WhatsApp/QR como qualquer outro.
     </p>
 

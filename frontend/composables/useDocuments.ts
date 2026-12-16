@@ -100,7 +100,7 @@ export function useDocuments() {
    * Abre o PDF do documento numa nova aba.
    *
    * Como o endpoint exige Authorization Bearer, não dá pra usar um <a href>
-   * direto — a nova aba não envia headers. A solução é baixar via fetch
+   * direto, a nova aba não envia headers. A solução é baixar via fetch
    * autenticado, criar um Blob URL, abrir em nova aba e revogar depois.
    */
   async function openPdf(id: string) {
@@ -115,7 +115,7 @@ export function useDocuments() {
     const blob = await res.blob()
     const blobUrl = URL.createObjectURL(blob)
     window.open(blobUrl, '_blank')
-    // Revoga depois de 1 minuto pra liberar memória — tempo suficiente pra
+    // Revoga depois de 1 minuto pra liberar memória, tempo suficiente pra
     // a nova aba carregar o PDF.
     setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
   }

@@ -160,7 +160,7 @@ async function submitCreate() {
 }
 
 const fmtBRL = (v: number | null) =>
-  v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  v == null ? '-' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const fmtDate = (iso: string | null) =>
   iso
     ? new Date(iso).toLocaleDateString('pt-BR', {
@@ -168,7 +168,7 @@ const fmtDate = (iso: string | null) =>
         month: '2-digit',
         year: '2-digit',
       })
-    : '—'
+    : '-'
 
 const statusLabels: Record<string, string> = {
   active: 'Ativa',

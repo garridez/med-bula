@@ -107,10 +107,10 @@ const corStatus: Record<LeadStatus, string> = {
               </td>
               <td class="px-5 py-3.5">
                 <a v-if="l.email" :href="`mailto:${l.email}`" class="text-slate-700 hover:underline">{{ l.email }}</a>
-                <span v-else class="text-slate-400">—</span>
+                <span v-else class="text-slate-400">-</span>
               </td>
               <td class="px-5 py-3.5 text-slate-700">
-                {{ [l.specialty, l.city].filter(Boolean).join(' · ') || '—' }}
+                {{ [l.specialty, l.city].filter(Boolean).join(' · ') || '-' }}
               </td>
               <td class="px-5 py-3.5">
                 <select

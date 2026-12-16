@@ -10,15 +10,15 @@ import {
 } from '#validators/insurance'
 
 /**
- * Drop 5b — Convênios + preço por médico.
+ * Drop 5b, Convênios + preço por médico.
  *
  * Quem pode editar:
- *   - admin (qualquer plano) — gerencia todos os convênios da clínica
- *   - doctor com plano consultório — atua como gestor da própria clínica
+ *   - admin (qualquer plano), gerencia todos os convênios da clínica
+ *   - doctor com plano consultório, atua como gestor da própria clínica
  *
  * Quem só lê:
- *   - doctor em plano clínica — vê convênios próprios, não cria/apaga
- *   - secretary — só lê pra preencher no agendamento
+ *   - doctor em plano clínica, vê convênios próprios, não cria/apaga
+ *   - secretary, só lê pra preencher no agendamento
  */
 export default class InsurancesController {
   /**
@@ -210,7 +210,7 @@ export default class InsurancesController {
 
   /**
    * DELETE /api/doctor-insurances/:id
-   * Remove (hard delete — não tem appointment dependendo disso, pois o
+   * Remove (hard delete, não tem appointment dependendo disso, pois o
    * appointment guarda só insurance_id, não doctor_insurance_id).
    */
   async destroyDoctorInsurance({ params, auth, response }: HttpContext) {

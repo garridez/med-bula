@@ -4,7 +4,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import Appointment from '#models/appointment'
 
 /**
- * Drop 5c — Relatórios financeiros.
+ * Drop 5c, Relatórios financeiros.
  *
  * Lógica de "receita":
  *  - Total faturado: soma de `price` de consultas com paymentStatus = 'paid'.
@@ -22,7 +22,7 @@ export default class ReportsController {
       return response.badRequest({ error: 'Usuário sem clínica' })
     }
 
-    // Médico em plano clínica não acessa o financeiro — admin que cuida.
+    // Médico em plano clínica não acessa o financeiro, admin que cuida.
     if (user.role === 'doctor') {
       const clinic = await user.related('clinic').query().first()
       if (clinic?.plan !== 'consultorio') {
@@ -47,7 +47,7 @@ export default class ReportsController {
       return response.badRequest({ error: 'Período inválido' })
     }
 
-    // Período anterior do mesmo tamanho — comparação delta
+    // Período anterior do mesmo tamanho, comparação delta
     const days = Math.max(1, Math.round(to.diff(from, 'days').days))
     const prevTo = from.minus({ seconds: 1 })
     const prevFrom = prevTo.minus({ days })

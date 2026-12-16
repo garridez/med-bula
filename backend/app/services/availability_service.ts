@@ -64,7 +64,7 @@ export default class AvailabilityService {
   /**
    * O horário ainda está livre? Chamar DENTRO da transação de criação.
    *
-   * A resposta do GET /slots não vale no instante do POST — a secretária pode
+   * A resposta do GET /slots não vale no instante do POST, a secretária pode
    * ter marcado no meio. Esta checagem é a primeira linha de defesa e devolve
    * um 409 limpo; o índice único parcial em appointments é a segunda.
    */

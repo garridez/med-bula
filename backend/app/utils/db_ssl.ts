@@ -11,7 +11,7 @@ import env from '#start/env'
  *
  * As CAs da RDS são privadas da AWS: não estão na lista do Node. Por
  * isso o bundle. Nunca "resolver" erro de certificado com
- * rejectUnauthorized:false — isso desliga a verificação e deixa a
+ * rejectUnauthorized:false, isso desliga a verificação e deixa a
  * conexão do prontuário aberta a interceptação.
  */
 export type DbSsl = false | { ca?: string; rejectUnauthorized: true }

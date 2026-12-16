@@ -1,7 +1,7 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Agenda pública — exceções à regra recorrente.
+ * Agenda pública, exceções à regra recorrente.
  *
  * Férias, feriado, congresso, "quinta que vem não atendo". Subtrai da janela
  * gerada por doctor_availability_rules.

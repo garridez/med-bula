@@ -7,7 +7,7 @@ import {
 
 export default class ProfileController {
   /**
-   * GET /api/profile/me — retorna dados do usuário logado com extensão
+   * GET /api/profile/me, retorna dados do usuário logado com extensão
    * (preço da consulta, endereço, CPF mesmo que mascarado, plano da clínica).
    */
   async me({ auth }: HttpContext) {
@@ -42,7 +42,7 @@ export default class ProfileController {
   }
 
   /**
-   * PATCH /api/profile/me — médico atualiza próprio perfil.
+   * PATCH /api/profile/me, médico atualiza próprio perfil.
    * Secretárias não podem editar consultationPrice nem dados clínicos.
    */
   async update({ request, auth }: HttpContext) {
@@ -59,7 +59,7 @@ export default class ProfileController {
     }
 
     // Médico em clínica (não consultório) também não edita o próprio preço
-    // — o admin da clínica que define. Em consultório, o médico configura.
+    // o admin da clínica que define. Em consultório, o médico configura.
     if (user.role === 'doctor') {
       await user.load('clinic')
       if (user.clinic?.plan === 'clinica') {
@@ -73,7 +73,7 @@ export default class ProfileController {
   }
 
   /**
-   * POST /api/profile/password — troca de senha.
+   * POST /api/profile/password, troca de senha.
    */
   async changePassword({ request, auth, response }: HttpContext) {
     const { currentPassword, newPassword } =

@@ -9,7 +9,7 @@ import env from '#start/env'
  * fallback nem senha padrão: se faltar alguma, falha.
  *
  * Idempotente: se o e-mail já existe como super_admin, não altera nada
- * (nem a senha) — então pode ficar no entrypoint. Em produção a senha
+ * (nem a senha), então pode ficar no entrypoint. Em produção a senha
  * inicial vem do segredo med-bula/super-admin; troque no primeiro login.
  *
  *   node ace bootstrap:admin
@@ -52,8 +52,8 @@ export default class BootstrapAdmin extends BaseCommand {
     if (existente) {
       if (existente.role !== 'super_admin') {
         this.logger.error(
-          `${email} já existe com o papel "${existente.role}". Nada foi alterado — ` +
-            'escolha outro e-mail para o super_admin.'
+          `${email} já existe com o papel "${existente.role}". Nada foi alterado. ` +
+            'Escolha outro e-mail para o super_admin.'
         )
         this.exitCode = 1
         return

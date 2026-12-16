@@ -12,7 +12,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  /** Clicou num slot vazio — passa data ISO do horário clicado */
+  /** Clicou num slot vazio, passa data ISO do horário clicado */
   slotClick: [iso: string]
   /** Clicou numa consulta existente */
   appointmentClick: [appointment: Appointment]
@@ -67,7 +67,7 @@ interface PositionedAppointment {
   appt: Appointment
   top: number
   height: number
-  /** Coluna lateral (0..totalColumns-1) — usado pra dividir overlaps lado-a-lado */
+  /** Coluna lateral (0..totalColumns-1), usado pra dividir overlaps lado-a-lado */
   column: number
   /** Quantas colunas o cluster de sobreposição ocupa */
   totalColumns: number
@@ -203,7 +203,7 @@ const totalGridHeight = computed(
   () => (endHour.value - startHour.value + 1) * PX_PER_HOUR
 )
 
-// Linha "agora" — só aparece se hoje estiver na semana
+// Linha "agora", só aparece se hoje estiver na semana
 const nowLineTop = computed(() => {
   const now = new Date()
   if (now.getHours() < startHour.value || now.getHours() > endHour.value)
@@ -323,7 +323,7 @@ const nowLineTop = computed(() => {
             {{ formatTime(pa.appt.scheduledAt) }}
           </div>
           <div class="text-xs font-medium truncate leading-tight">
-            {{ pa.appt.patient?.fullName || '—' }}
+            {{ pa.appt.patient?.fullName || '-' }}
           </div>
           <div
             v-if="pa.height >= 48"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 4-digit OTP input — usado pelo paciente pra acessar receita via WhatsApp.
+ * 4-digit OTP input, usado pelo paciente pra acessar receita via WhatsApp.
  * Os 4 dígitos = últimos 4 do telefone cadastrado.
  *
  * v(emit('complete', code)) dispara quando os 4 são preenchidos.

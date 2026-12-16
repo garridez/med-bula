@@ -593,7 +593,7 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
             <div>
               <label class="label">Sexo</label>
               <select v-model="novoPaciente.gender" class="input" :disabled="loading">
-                <option value="">—</option>
+                <option value="">Não informado</option>
                 <option value="M">Masculino</option>
                 <option value="F">Feminino</option>
                 <option value="O">Outro</option>
@@ -639,7 +639,7 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
       <div>
         <label class="label">Médico *</label>
         <select v-model.number="form.doctorId" class="input" :disabled="loading">
-          <option :value="0">—</option>
+          <option :value="0">Selecione</option>
           <option v-for="d in doctors" :key="d.id" :value="d.id">
             {{ d.fullName }}
           </option>

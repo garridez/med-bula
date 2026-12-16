@@ -40,7 +40,7 @@ function openEdit(u: ManagedUser) {
 }
 
 const fmtBRL = (v: number | null) =>
-  v == null ? '—' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  v == null ? '-' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
 function splitLabel(u: ManagedUser): string {
   if (!u.splitType || u.splitValue == null) return '100% médico'
@@ -115,9 +115,9 @@ function splitLabel(u: ManagedUser): string {
                 <div class="text-xs font-normal text-slate-500">{{ d.email }}</div>
               </td>
               <td class="px-4 py-3 text-slate-600 whitespace-nowrap">
-                {{ d.crm ? `${d.crm}/${d.crmUf}` : '—' }}
+                {{ d.crm ? `${d.crm}/${d.crmUf}` : '-' }}
               </td>
-              <td class="px-4 py-3 text-slate-600">{{ d.specialty || '—' }}</td>
+              <td class="px-4 py-3 text-slate-600">{{ d.specialty || '-' }}</td>
               <td class="px-4 py-3 text-slate-900 whitespace-nowrap">
                 {{ fmtBRL(d.consultationPrice) }}
               </td>

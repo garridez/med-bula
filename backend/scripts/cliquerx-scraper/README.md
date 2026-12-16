@@ -2,7 +2,7 @@
 
 Scraper do catálogo de medicamentos do Cliquerx → Postgres do med.bula.com.br.
 
-Estratégia: **BFS adaptativo por prefixo**. Não baixa tudo de uma vez — começa
+Estratégia: **BFS adaptativo por prefixo**. Não baixa tudo de uma vez, começa
 com `q=a`, `q=b`, ..., e só expande pra 2 letras quando a query bater no limite
 da API. Isso minimiza o número de requests (~500-2000 ao invés de 17k).
 
@@ -24,19 +24,19 @@ cp .env.example .env
 ## Fluxo
 
 ```bash
-# 1. PROBE — descobre limite, paginação, formato da resposta
+# 1. PROBE · descobre limite, paginação, formato da resposta
 npm run probe
 
-# 2. SCRAPE — baixa tudo (resumível, salva incrementalmente em data/)
+# 2. SCRAPE · baixa tudo (resumível, salva incrementalmente em data/)
 npm run scrape
 
 # 3. Acompanha
 npm run stats
 
-# 4. VALIDATE — checa cobertura com lista de DCBs+marcas e preenche lacunas
+# 4. VALIDATE · checa cobertura com lista de DCBs+marcas e preenche lacunas
 npm run validate
 
-# 5. IMPORT — popula o Postgres via COPY (rápido)
+# 5. IMPORT · popula o Postgres via COPY (rápido)
 npm run import
 ```
 
@@ -72,11 +72,11 @@ O scraper salva state a cada 20 prefixos processados. **Ctrl+C salva e sai limpo
 | `SCRAPER_FETCH_POSOLOGIES` | true | Busca posologias junto |
 
 ⚠️ **Ajuste `SCRAPER_PAGE_LIMIT` depois de rodar o probe.** O default 50 é
-chute — o probe vai te dizer o número real.
+chute, o probe vai te dizer o número real.
 
 ## Estrutura dos JSONs
 
-`data/medications.json` — array de objetos do Cliquerx, dedupados pelo `id`:
+`data/medications.json`: array de objetos do Cliquerx, dedupados pelo `id`:
 
 ```json
 [
@@ -98,7 +98,7 @@ chute — o probe vai te dizer o número real.
 ]
 ```
 
-`data/posologies.json` — array com `medicationId` adicionado:
+`data/posologies.json`: array com `medicationId` adicionado:
 
 ```json
 [
@@ -117,7 +117,7 @@ chute — o probe vai te dizer o número real.
 ## Busca no banco depois do import
 
 ```sql
--- Busca aproximada (tolerante a erros) — usa o índice GIN trgm
+-- Busca aproximada (tolerante a erros), usa o índice GIN trgm
 SELECT id, title, laboratory_name
 FROM medications
 WHERE search_text ILIKE '%' || lower(immutable_unaccent('paractm')) || '%'
@@ -143,7 +143,7 @@ WHERE p.population = 'Adultos'
 
 - **Bearer token expira em ~2 anos** (decodificando o JWT, `exp=1778709488`).
   Se for re-scraper depois disso, vai precisar de um novo.
-- O catálogo é **público entre todas as clínicas** — não tem `clinic_id`.
+- O catálogo é **público entre todas as clínicas**, não tem `clinic_id`.
 - A API rejeita user-agents que não pareçam browser. **Não mexa nos headers
   do `lib-api.mjs`** sem motivo.
 - Rate limit: se tomar 429 muitas vezes, baixe `SCRAPER_CONCURRENCY` e suba

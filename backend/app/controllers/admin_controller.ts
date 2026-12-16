@@ -10,7 +10,7 @@ import {
 } from '#validators/admin'
 
 /**
- * Drop 5e — Painel do super_admin (dono do SaaS).
+ * Drop 5e, Painel do super_admin (dono do SaaS).
  *
  * Permissão: TODAS as rotas exigem role=super_admin (gate no router).
  *
@@ -284,7 +284,7 @@ export default class AdminController {
       .count('* as total')
       .first()
 
-    // Churn — clínicas canceladas no mês
+    // Churn, clínicas canceladas no mês
     const churnThisMonth = await Clinic.query()
       .where('subscription_status', 'cancelled')
       .where('updated_at', '>=', thisMonthStart.toJSDate() as any)

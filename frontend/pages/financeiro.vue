@@ -179,7 +179,7 @@ const statusBadge = (s: string) => {
     return { label: 'Pendente', cls: 'bg-amber-50 text-amber-700 border-amber-200' }
   if (s === 'refunded')
     return { label: 'Estornado', cls: 'bg-red-50 text-red-700 border-red-200' }
-  return { label: '—', cls: 'bg-slate-50 text-slate-600 border-slate-200' }
+  return { label: '-', cls: 'bg-slate-50 text-slate-600 border-slate-200' }
 }
 </script>
 
@@ -470,26 +470,26 @@ const statusBadge = (s: string) => {
                     <span class="text-slate-400">{{ fmtTime(p.scheduledAt) }}</span>
                   </td>
                   <td class="px-4 py-2.5 text-slate-900 font-medium">
-                    {{ p.patient?.fullName ?? '—' }}
+                    {{ p.patient?.fullName ?? '-' }}
                   </td>
                   <td class="px-4 py-2.5 text-slate-600">
                     {{ p.insurance?.name ?? 'Particular' }}
                   </td>
                   <td class="px-4 py-2.5 text-slate-900 whitespace-nowrap">
-                    {{ p.price != null ? fmtBRL(Number(p.price)) : '—' }}
+                    {{ p.price != null ? fmtBRL(Number(p.price)) : '-' }}
                   </td>
                   <td class="px-4 py-2.5 text-slate-700 whitespace-nowrap">
                     {{
                       p.copayAmount != null
                         ? fmtBRL(Number(p.copayAmount))
-                        : '—'
+                        : '-'
                     }}
                   </td>
                   <td class="px-4 py-2.5 text-slate-600">
                     {{
                       p.paymentMethod
                         ? methodLabels[p.paymentMethod] ?? p.paymentMethod
-                        : '—'
+                        : '-'
                     }}
                   </td>
                   <td class="px-4 py-2.5">

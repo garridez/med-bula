@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * clean-queue.mjs — limpa prefixos profundos da fila do scrape.
+ * clean-queue.mjs, limpa prefixos profundos da fila do scrape.
  *
  * Use quando a heurística antiga (sem checar newCount) enfileirou milhares
  * de prefixos de d>=4 que claramente são lixo (mesma fuzzy-match repetida).

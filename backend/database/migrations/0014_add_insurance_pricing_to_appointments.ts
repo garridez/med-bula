@@ -1,14 +1,14 @@
 import { BaseSchema } from '@adonisjs/lucid/schema'
 
 /**
- * Drop 5b — Pricing por agendamento.
+ * Drop 5b, Pricing por agendamento.
  *
  * - insurance_id: NULL = particular; senão FK pro convênio escolhido.
  * - copay_amount: suplemento em dinheiro do paciente quando convênio.
  *   Pra particular, igual ao price (paciente paga tudo). Pra convênio,
  *   default 0 ou valor que o paciente complementa.
  *
- * NOTA: appointments.price já existe desde a 0005 — não precisa adicionar.
+ * NOTA: appointments.price já existe desde a 0005, não precisa adicionar.
  */
 export default class extends BaseSchema {
   async up() {

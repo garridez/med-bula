@@ -1,4 +1,4 @@
-# med.bula.com.br — Drop 1
+# med.bula.com.br · Drop 1
 
 Sistema de gestão de consultório. **Drop 1 = base completa do projeto** rodando em containers: Postgres + AdonisJS v6 + Nuxt 3 SSR sobem com **um único comando**.
 
@@ -11,7 +11,7 @@ Sistema de gestão de consultório. **Drop 1 = base completa do projeto** rodand
 
 ---
 
-## Subir local — um comando
+## Subir local · um comando
 
 ```bash
 cp .env.example .env
@@ -26,7 +26,7 @@ E pronto:
 | Backend   | http://localhost:3333      |
 | Postgres  | `localhost:5432` (med/med) |
 
-O backend roda **migrations + seed automaticamente** no entrypoint (idempotente — pode reiniciar à vontade). Logs em tempo real:
+O backend roda **migrations + seed automaticamente** no entrypoint (idempotente, pode reiniciar à vontade). Logs em tempo real:
 
 ```bash
 docker compose logs -f backend
@@ -114,7 +114,7 @@ assinatura fica desligada e o resto funciona.
 2. `migration:run`;
 3. seed de demonstração: **não roda em produção** (precisa de `ALLOW_DEMO_SEED=true`, que só o compose de dev define);
 4. `bootstrap:admin`: cria o super_admin de `SUPER_ADMIN_EMAIL` com a senha do segredo `med-bula/super-admin` (se já existe, não mexe);
-5. `medications:import`: 23.834 medicamentos e 28.741 posologias (30–60 s na primeira vez; depois pula pelo hash);
+5. `medications:import`: 23.834 medicamentos e 28.741 posologias (30 a 60 s na primeira vez; depois pula pelo hash);
 6. `storage:check`: grava, lê e apaga um objeto de teste no S3.
 
 Primeiro login: `SUPER_ADMIN_EMAIL` + a senha do segredo
@@ -177,10 +177,10 @@ med-bula/
 
 ## Roles e permissões
 
-- **`super_admin`** — acesso global (v2 expande pra multi-clínica)
-- **`admin`** — gestor da clínica
-- **`doctor`** — médico, pacientes próprios + prontuário + documentos
-- **`secretary`** — agenda + pacientes + cobrança (configurável pelo médico, sem prontuário)
+- **`super_admin`**: acesso global (v2 expande pra multi-clínica)
+- **`admin`**: gestor da clínica
+- **`doctor`**: médico, pacientes próprios + prontuário + documentos
+- **`secretary`**: agenda + pacientes + cobrança (configurável pelo médico, sem prontuário)
 
 ## Comandos úteis
 

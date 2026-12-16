@@ -27,7 +27,7 @@ export default class MedicationsImport extends BaseCommand {
   static description = 'Importa o catálogo de medicamentos dos JSONs do scraper Cliquerx'
 
   static options: CommandOptions = {
-    // Não precisa do app inicializado completo — usamos pg direto + env.
+    // Não precisa do app inicializado completo, usamos pg direto + env.
     startApp: false,
   }
 
@@ -185,7 +185,7 @@ export default class MedicationsImport extends BaseCommand {
       )
     } catch (e: any) {
       await client.query('ROLLBACK').catch(() => {})
-      this.logger.error(`❌ Import falhou — ROLLBACK: ${e.message}`)
+      this.logger.error(`❌ Import falhou, ROLLBACK: ${e.message}`)
       this.logger.error(e.stack ?? '')
       this.exitCode = 1
     } finally {

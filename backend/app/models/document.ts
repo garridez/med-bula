@@ -30,10 +30,10 @@ export type UsageType =
   | 'unidades'
 
 /**
- * Drop C — Item de prescrição com autocomplete.
+ * Drop C, Item de prescrição com autocomplete.
  *
- * Modo 1 — medicamento do catálogo: medicationId + medicationTitle + posology
- * Modo 2 — texto livre: freeText
+ * Modo 1, medicamento do catálogo: medicationId + medicationTitle + posology
+ * Modo 2, texto livre: freeText
  *
  * Campos legados mantidos como optional pra renderizar receitas antigas.
  */
@@ -90,7 +90,7 @@ export default class Document extends BaseModel {
   /**
    * Gera UUID em JS antes do insert. Necessário porque selfAssignPrimaryKey=true
    * faz o Lucid não ler de volta o gen_random_uuid() do Postgres, e o modelo
-   * fica com id undefined — quebrando qualquer .save() subsequente.
+   * fica com id undefined, quebrando qualquer .save() subsequente.
    */
   @beforeCreate()
   static assignUuid(model: Document) {

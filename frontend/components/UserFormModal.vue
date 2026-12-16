@@ -393,7 +393,7 @@ async function resetPassword() {
               <label class="label">
                 Valor
                 <span v-if="form.splitType === 'percentual'" class="text-slate-400">
-                  (0–100)
+                  (0 a 100)
                 </span>
                 <span v-else-if="form.splitType === 'absoluto'" class="text-slate-400">
                   (R$)

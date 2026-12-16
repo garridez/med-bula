@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * BulaLogo — marca do med.bula (dez/2026).
+ * BulaLogo, marca do med.bula (dez/2026).
  *
  * Usa os SVGs de public/:
  *   medbula-logo.svg         símbolo do bula + "med.bula" em azul-marinho
