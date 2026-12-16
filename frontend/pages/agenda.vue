@@ -17,6 +17,8 @@ const loading = ref(false)
 
 // Modal
 const modalOpen = ref(false)
+const route = useRoute()
+const router = useRouter()
 const editingAppointment = ref<Appointment | null>(null)
 const initialSlot = ref<{ date: string; doctorId?: number } | null>(null)
 
@@ -91,6 +93,11 @@ watch([weekStart, filterDoctorId], load, { immediate: false })
 onMounted(async () => {
   await loadDoctors()
   await load()
+  // "Nova consulta" da barra superior abre o modal (?nova=1)
+  if (route.query.nova) {
+    openCreate()
+    router.replace({ query: { ...route.query, nova: undefined } })
+  }
 })
 
 function openCreate(slotIso?: string) {
@@ -131,8 +138,8 @@ const todayCount = computed(() => {
     <!-- Header -->
     <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
       <div>
-        <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Agenda</h1>
-        <p class="text-sm text-slate-500 mt-0.5 capitalize">
+        <h1 class="page-title">Agenda</h1>
+        <p class="text-sm text-slate-500 mt-0.5">
           {{ weekLabel }} · {{ appointments.length }} consultas ·
           {{ todayCount }} hoje
         </p>

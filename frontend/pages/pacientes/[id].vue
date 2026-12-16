@@ -3,8 +3,11 @@ import { usePatients, type Patient, type PatientDiagnosis } from '~/composables/
 import { useAppointments } from '~/composables/useAppointments'
 import { useDocuments } from '~/composables/useDocuments'
 import { useAuthStore } from '~/stores/auth'
+import { maskCPF, maskPhone } from '~/utils/format'
 
 definePageMeta({ layout: 'default' })
+
+const SEXO: Record<string, string> = { M: 'Masculino', F: 'Feminino', O: 'Outro' }
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -64,7 +67,7 @@ async function load() {
       console.warn('Falha ao carregar documentos:', e)
     }
   } catch (e: any) {
-    error.value = e?.data?.error || e?.message || 'Erro ao carregar paciente'
+    error.value = mensagemErro(e, 'Erro ao carregar paciente')
     console.error('Erro Patient360:', e)
   } finally {
     loading.value = false
@@ -234,7 +237,7 @@ async function openDoc(doc: DocLite) {
   try {
     await docsApi.openPdf(doc.id)
   } catch (e: any) {
-    error.value = e?.message || 'Erro ao abrir PDF'
+    error.value = mensagemErro(e, 'Erro ao abrir PDF')
   }
 }
 
@@ -306,7 +309,7 @@ const tabs = computed(() => {
       <template v-else-if="patient">
         <!-- Header -->
         <div
-          class="mt-3 bg-white rounded-xl border border-slate-200 p-6 flex items-start gap-5"
+          class="mt-3 bg-white rounded-2xl border border-slate-200 p-6 flex items-start gap-5"
         >
           <div
             class="w-16 h-16 rounded-full bg-bula-50 text-bula-700 flex items-center justify-center text-xl font-bold flex-shrink-0"
@@ -314,7 +317,7 @@ const tabs = computed(() => {
             {{ initialsOf(patient.fullName) }}
           </div>
           <div class="flex-1 min-w-0">
-            <h1 class="text-2xl font-bold text-slate-900">
+            <h1 class="page-title">
               {{ patient.fullName }}
             </h1>
             <div
@@ -323,13 +326,13 @@ const tabs = computed(() => {
               <span v-if="patient.birthDate">
                 {{ ageOf(patient.birthDate) }} anos
               </span>
-              <span v-if="patient.gender">· {{ patient.gender }}</span>
-              <span v-if="patient.cpf">· CPF {{ patient.cpf }}</span>
+              <span v-if="patient.gender">· {{ SEXO[patient.gender] ?? patient.gender }}</span>
+              <span v-if="patient.cpf">· CPF {{ maskCPF(patient.cpf) }}</span>
             </div>
             <div
               class="mt-2 text-xs text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1"
             >
-              <span v-if="patient.phone">📞 {{ patient.phone }}</span>
+              <span v-if="patient.phone">📞 {{ maskPhone(patient.phone) }}</span>
               <span v-if="patient.email">✉ {{ patient.email }}</span>
               <span v-if="patient.address || patient.city">
                 📍
@@ -382,7 +385,7 @@ const tabs = computed(() => {
 
         <!-- KPIs -->
         <div class="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4">
             <div
               class="text-[10px] uppercase tracking-wide text-slate-500 font-semibold"
             >
@@ -396,7 +399,7 @@ const tabs = computed(() => {
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4">
             <div
               class="text-[10px] uppercase tracking-wide text-slate-500 font-semibold"
             >
@@ -419,7 +422,7 @@ const tabs = computed(() => {
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4">
             <div
               class="text-[10px] uppercase tracking-wide text-slate-500 font-semibold"
             >
@@ -442,7 +445,7 @@ const tabs = computed(() => {
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 p-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4">
             <div
               class="text-[10px] uppercase tracking-wide text-slate-500 font-semibold"
             >
@@ -572,7 +575,7 @@ const tabs = computed(() => {
           </div>
           <div
             v-else
-            class="bg-white rounded-xl border border-slate-200 overflow-hidden"
+            class="bg-white rounded-2xl border border-slate-200 overflow-hidden"
           >
             <table class="w-full text-sm">
               <thead class="bg-slate-50 border-b border-slate-200">

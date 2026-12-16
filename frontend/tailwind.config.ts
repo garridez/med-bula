@@ -11,22 +11,37 @@ export default <Partial<Config>>{
   theme: {
     extend: {
       colors: {
+        // Vermelho de AÇÃO (botões, links, ativo). O vermelho da marca
+        // (#E53935) fica no símbolo e no ponto da logo (SVGs em public/):
+        // ele não passa 4,5:1 com texto branco, o 500 daqui passa.
         bula: {
-          50: '#fdecec',
-          100: '#fbd6d4',
-          200: '#f5aaa7',
-          300: '#ee7d79',
-          400: '#e85751',
-          500: '#e53935', // primary
-          600: '#cc2e2a',
-          700: '#a82220',
-          800: '#871a18',
-          900: '#671311',
+          50: '#fff1f0',
+          100: '#fde3e1',
+          200: '#f9c2be',
+          300: '#f29590',
+          400: '#e8625b',
+          500: '#c62828', // primary (ação)
+          600: '#a82222',
+          700: '#a11f1f',
+          800: '#7a1616',
+          900: '#5c1010',
           950: '#3d0807',
+        },
+        // Vermelho da marca, só para detalhes decorativos.
+        marca: '#e53935',
+        // Azul-marinho da logo: nome, áreas escuras.
+        marinho: {
+          50: '#e8edf8',
+          100: '#c3cde0',
+          600: '#23397a',
+          700: '#13295e',
+          800: '#0f2556',
+          900: '#0b1f4b',
         },
       },
       fontFamily: {
         sans: [
+          'Plus Jakarta Sans',
           'Inter',
           'ui-sans-serif',
           'system-ui',

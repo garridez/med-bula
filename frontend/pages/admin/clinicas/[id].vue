@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { useAdmin, type AdminClinicWithUsers } from '~/composables/useAdmin'
 import { useAuthStore } from '~/stores/auth'
+import { numeroOuNulo, telefoneValido, cnpjValido } from '~/utils/mascaras'
+import { mensagemErro } from '~/utils/erros'
+import { maskCNPJ } from '~/utils/format'
 
 definePageMeta({ layout: 'default' })
 
@@ -19,7 +22,7 @@ const editForm = reactive({
   phone: '',
   address: '',
   plan: 'consultorio' as 'consultorio' | 'clinica',
-  monthlyFee: '' as string | number,
+  monthlyFee: null as number | null,
   subscriptionStatus: 'active' as 'active' | 'past_due' | 'cancelled' | 'trial',
   isActive: true,
 })
@@ -35,11 +38,11 @@ async function load() {
     editForm.phone = res.data.phone ?? ''
     editForm.address = res.data.address ?? ''
     editForm.plan = res.data.plan
-    editForm.monthlyFee = res.data.monthlyFee ?? ''
+    editForm.monthlyFee = numeroOuNulo(res.data.monthlyFee)
     editForm.subscriptionStatus = res.data.subscriptionStatus
     editForm.isActive = res.data.isActive
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao carregar'
+    error.value = mensagemErro(e, 'Erro ao carregar')
   } finally {
     loading.value = false
   }
@@ -48,8 +51,20 @@ onMounted(load)
 
 async function save() {
   if (!clinic.value) return
-  saving.value = true
   error.value = ''
+  if (editForm.name.trim().length < 2) {
+    error.value = 'Informe o nome da clínica'
+    return
+  }
+  if (editForm.cnpj && !cnpjValido(editForm.cnpj)) {
+    error.value = 'CNPJ inválido: confira os 14 caracteres'
+    return
+  }
+  if (editForm.phone && !telefoneValido(editForm.phone)) {
+    error.value = 'Telefone inválido: use DDD + número'
+    return
+  }
+  saving.value = true
   try {
     await adminApi.updateClinic(clinic.value.id, {
       name: editForm.name,
@@ -57,13 +72,13 @@ async function save() {
       phone: editForm.phone || null,
       address: editForm.address || null,
       plan: editForm.plan,
-      monthlyFee: editForm.monthlyFee !== '' ? Number(editForm.monthlyFee) : null,
+      monthlyFee: numeroOuNulo(editForm.monthlyFee),
       subscriptionStatus: editForm.subscriptionStatus,
       isActive: editForm.isActive,
     })
     await load()
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao salvar'
+    error.value = mensagemErro(e, 'Erro ao salvar')
   } finally {
     saving.value = false
   }
@@ -82,7 +97,7 @@ async function destroy() {
     await adminApi.destroyClinic(clinic.value.id)
     await navigateTo('/admin/clinicas')
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao cancelar'
+    error.value = mensagemErro(e, 'Erro ao cancelar')
   } finally {
     saving.value = false
   }
@@ -113,7 +128,7 @@ async function impersonate(userId: number, userName: string) {
     // Force reload pra garantir reactivity correta
     window.location.reload()
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao personificar'
+    error.value = mensagemErro(e, 'Erro ao personificar')
   }
 }
 
@@ -154,27 +169,39 @@ const fmtDate = (iso: string | null) =>
         {{ error }}
       </div>
       <template v-else-if="clinic">
-        <h1 class="text-2xl font-bold text-slate-900 mb-1">{{ clinic.name }}</h1>
+        <h1 class="page-title mb-1">{{ clinic.name }}</h1>
         <p class="text-sm text-slate-500 mb-6">
-          {{ clinic.cnpj || 'sem CNPJ' }} ·
+          {{ clinic.cnpj ? maskCNPJ(clinic.cnpj) : 'sem CNPJ' }} ·
           {{ clinic.plan === 'consultorio' ? 'Consultório' : 'Clínica' }}
         </p>
 
         <!-- Edit form -->
-        <div class="bg-white rounded-xl border border-slate-200 p-6 mb-6">
+        <div class="bg-white rounded-2xl border border-slate-200 p-6 mb-6">
           <h2 class="text-sm font-semibold text-slate-900 mb-4">Dados</h2>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="label">Nome</label>
-              <input v-model="editForm.name" type="text" class="input" />
+              <input v-model="editForm.name" type="text" maxlength="150" class="input" />
             </div>
             <div>
               <label class="label">CNPJ</label>
-              <input v-model="editForm.cnpj" type="text" class="input" />
+              <input
+                v-model="editForm.cnpj"
+                v-mask="'cnpj'"
+                type="text"
+                placeholder="00.000.000/0000-00"
+                class="input uppercase"
+              />
             </div>
             <div>
               <label class="label">Telefone</label>
-              <input v-model="editForm.phone" type="text" class="input" />
+              <input
+                v-model="editForm.phone"
+                v-mask="'telefone'"
+                type="tel"
+                placeholder="(00) 0000-0000"
+                class="input"
+              />
             </div>
             <div>
               <label class="label">Plano</label>
@@ -185,14 +212,16 @@ const fmtDate = (iso: string | null) =>
             </div>
             <div class="sm:col-span-2">
               <label class="label">Endereço</label>
-              <input v-model="editForm.address" type="text" class="input" />
+              <input v-model="editForm.address" type="text" maxlength="300" class="input" />
             </div>
             <div>
               <label class="label">Mensalidade (R$)</label>
-              <input
+              <CampoNumero
                 v-model="editForm.monthlyFee"
-                type="number"
-                step="0.01"
+                :casas="2"
+                :inteiros="6"
+                moeda
+                placeholder="0,00"
                 class="input"
               />
             </div>
@@ -225,7 +254,7 @@ const fmtDate = (iso: string | null) =>
         </div>
 
         <!-- Users -->
-        <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div class="px-5 py-3 border-b border-slate-100">
             <h2 class="text-sm font-semibold text-slate-900">
               Usuários ({{ clinic.users.length }})

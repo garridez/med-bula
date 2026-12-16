@@ -84,7 +84,7 @@ onMounted(() => {
             >
               <div class="flex-1 min-w-0">
                 <slot name="header">
-                  <h2 v-if="title" class="text-lg font-semibold text-slate-900">
+                  <h2 v-if="title" class="text-lg font-extrabold text-slate-900">
                     {{ title }}
                   </h2>
                   <p v-if="subtitle" class="text-sm text-slate-500 mt-0.5">

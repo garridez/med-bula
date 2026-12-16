@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth'
 import { useProfile, type ProfileData, type ClinicSettings } from '~/composables/useProfile'
-import { formatBRL } from '~/utils/format'
+import { formatBRL, maskCPF } from '~/utils/format'
+import { mensagemErro } from '~/utils/erros'
 
 const auth = useAuthStore()
 const profileApi = useProfile()
@@ -39,7 +40,7 @@ async function load() {
       clinic.value = cRes.data
     }
   } catch (e: any) {
-    profileMsg.value = { type: 'err', text: e?.message || 'Erro ao carregar' }
+    profileMsg.value = { type: 'err', text: mensagemErro(e, 'Erro ao carregar') }
   } finally {
     loading.value = false
   }
@@ -77,7 +78,7 @@ async function saveProfile() {
   } catch (e: any) {
     profileMsg.value = {
       type: 'err',
-      text: e?.data?.errors?.[0]?.message || e?.data?.error || e?.message || 'Erro',
+      text: mensagemErro(e),
     }
   } finally {
     savingProfile.value = false
@@ -106,7 +107,7 @@ async function saveClinic() {
   } catch (e: any) {
     clinicMsg.value = {
       type: 'err',
-      text: e?.data?.error || e?.message || 'Erro',
+      text: mensagemErro(e),
     }
   } finally {
     savingClinic.value = false
@@ -133,7 +134,7 @@ async function changePassword() {
   } catch (e: any) {
     passwordMsg.value = {
       type: 'err',
-      text: e?.data?.error || e?.message || 'Erro',
+      text: mensagemErro(e),
     }
   } finally {
     savingPassword.value = false
@@ -146,7 +147,7 @@ onMounted(load)
 <template>
   <div class="p-6 max-w-4xl mx-auto animate-fade-in">
     <div class="mb-6">
-      <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Configurações</h1>
+      <h1 class="page-title">Configurações</h1>
       <p class="text-sm text-slate-500 mt-0.5">
         Seu perfil, dados profissionais e senha.
       </p>
@@ -162,7 +163,7 @@ onMounted(load)
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label class="label">Nome completo</label>
-            <input v-model="profile.fullName" type="text" class="input" />
+            <input v-model="profile.fullName" type="text" maxlength="150" class="input" />
           </div>
           <div>
             <label class="label">E-mail (login)</label>
@@ -171,7 +172,7 @@ onMounted(load)
           <div>
             <label class="label">CPF</label>
             <input
-              :value="profile.cpf"
+              :value="maskCPF(profile.cpf)"
               type="text"
               class="input bg-slate-50 font-mono"
               disabled
@@ -187,37 +188,49 @@ onMounted(load)
           </div>
           <div>
             <label class="label">Telefone</label>
-            <input v-model="profile.phone" type="tel" class="input" />
+            <input
+              v-model="profile.phone"
+              v-mask="'telefone'"
+              type="tel"
+              placeholder="(00) 00000-0000"
+              class="input"
+            />
           </div>
           <div class="md:col-span-2">
             <label class="label">Endereço</label>
-            <input v-model="profile.address" type="text" class="input" placeholder="Rua, número, bairro, cidade/UF" />
+            <input
+              v-model="profile.address"
+              type="text"
+              maxlength="300"
+              class="input"
+              placeholder="Rua, número, bairro, cidade/UF"
+            />
           </div>
 
           <template v-if="showProfessionalFields">
             <div>
               <label class="label">CRM</label>
-              <input v-model="profile.crm" type="text" class="input" />
+              <input v-model="profile.crm" v-mask="'crm'" type="text" class="input" />
             </div>
             <div>
               <label class="label">UF</label>
-              <input v-model="profile.crmUf" type="text" maxlength="2" class="input uppercase" />
+              <input v-model="profile.crmUf" v-mask="'uf'" type="text" class="input uppercase" />
             </div>
             <div class="md:col-span-2">
               <label class="label">Especialidade</label>
-              <input v-model="profile.specialty" type="text" class="input" />
+              <input v-model="profile.specialty" type="text" maxlength="120" class="input" />
             </div>
           </template>
 
           <div v-if="canEditOwnPrice && showProfessionalFields" class="md:col-span-2">
             <label class="label">Preço da consulta (R$)</label>
-            <input
-              v-model.number="profile.consultationPrice"
-              type="number"
-              step="0.01"
-              min="0"
+            <CampoNumero
+              v-model="profile.consultationPrice"
+              :casas="2"
+              :inteiros="5"
+              moeda
               class="input"
-              placeholder="250.00"
+              placeholder="250,00"
             />
             <p class="text-xs text-slate-500 mt-1">
               Esse valor vem pré-preenchido nas novas consultas (a secretária pode
@@ -257,19 +270,31 @@ onMounted(load)
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div class="md:col-span-2">
             <label class="label">Nome / Razão social</label>
-            <input v-model="clinic.name" type="text" class="input" />
+            <input v-model="clinic.name" type="text" maxlength="150" class="input" />
           </div>
           <div>
             <label class="label">CNPJ</label>
-            <input v-model="clinic.cnpj" type="text" class="input" />
+            <input
+              v-model="clinic.cnpj"
+              v-mask="'cnpj'"
+              type="text"
+              placeholder="00.000.000/0000-00"
+              class="input uppercase"
+            />
           </div>
           <div>
             <label class="label">Telefone</label>
-            <input v-model="clinic.phone" type="text" class="input" />
+            <input
+              v-model="clinic.phone"
+              v-mask="'telefone'"
+              type="tel"
+              placeholder="(00) 0000-0000"
+              class="input"
+            />
           </div>
           <div class="md:col-span-2">
             <label class="label">Endereço</label>
-            <input v-model="clinic.address" type="text" class="input" />
+            <input v-model="clinic.address" type="text" maxlength="300" class="input" />
           </div>
         </div>
 
@@ -298,11 +323,11 @@ onMounted(load)
           </div>
           <div>
             <label class="label">Nova senha</label>
-            <input v-model="passwordForm.newPassword" type="password" class="input" autocomplete="new-password" />
+            <input v-model="passwordForm.newPassword" type="password" maxlength="100" class="input" autocomplete="new-password" />
           </div>
           <div>
             <label class="label">Confirmar</label>
-            <input v-model="passwordForm.confirm" type="password" class="input" autocomplete="new-password" />
+            <input v-model="passwordForm.confirm" type="password" maxlength="100" class="input" autocomplete="new-password" />
           </div>
         </div>
 

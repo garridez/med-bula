@@ -1,18 +1,14 @@
 import vine from '@vinejs/vine'
+import { campoTelefone, campoUf, campoCrm, campoCnpj } from '#validators/campos'
 
 /** Atualização do próprio perfil — campos que o médico/secretária pode editar. */
 export const updateProfileValidator = vine.compile(
   vine.object({
     fullName: vine.string().trim().minLength(2).maxLength(150).optional(),
-    phone: vine.string().trim().maxLength(30).optional().nullable(),
+    phone: campoTelefone(),
     address: vine.string().trim().maxLength(300).optional().nullable(),
-    crm: vine.string().trim().maxLength(20).optional().nullable(),
-    crmUf: vine
-      .string()
-      .trim()
-      .regex(/^[A-Z]{2}$/i)
-      .optional()
-      .nullable(),
+    crm: campoCrm(),
+    crmUf: campoUf(),
     specialty: vine.string().trim().maxLength(120).optional().nullable(),
     /** Preço default da consulta — só doctor/admin edita; secretária não. */
     consultationPrice: vine.number().min(0).max(99999).optional().nullable(),
@@ -32,8 +28,8 @@ export const changePasswordValidator = vine.compile(
 export const updateClinicValidator = vine.compile(
   vine.object({
     name: vine.string().trim().minLength(2).maxLength(150).optional(),
-    cnpj: vine.string().trim().maxLength(20).optional().nullable(),
-    phone: vine.string().trim().maxLength(30).optional().nullable(),
+    cnpj: campoCnpj(),
+    phone: campoTelefone(),
     address: vine.string().trim().maxLength(300).optional().nullable(),
   })
 )

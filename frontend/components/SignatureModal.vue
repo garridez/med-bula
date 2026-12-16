@@ -52,7 +52,7 @@ async function loadProviders() {
         ? props.defaultProvider
         : providers.value[0]?.id ?? ''
   } catch (e: any) {
-    error.value = e?.message || 'Erro ao listar provedores'
+    error.value = mensagemErro(e, 'Erro ao listar provedores')
   }
 }
 
@@ -91,7 +91,7 @@ async function startSession() {
     openVidaasPopup(res.data.authorizeUrl)
     startPolling()
   } catch (e: any) {
-    error.value = e?.data?.error || e?.message || 'Erro ao iniciar sessão'
+    error.value = mensagemErro(e, 'Erro ao iniciar sessão')
   } finally {
     loading.value = false
   }

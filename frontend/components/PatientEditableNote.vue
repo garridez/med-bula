@@ -53,7 +53,7 @@ async function commit() {
     emit('update:modelValue', newValue)
     editing.value = false
   } catch (e: any) {
-    error.value = e?.data?.error || e?.message || 'Erro ao salvar'
+    error.value = mensagemErro(e, 'Erro ao salvar')
   } finally {
     saving.value = false
   }
@@ -93,6 +93,7 @@ function cancel() {
       <textarea
         ref="textareaRef"
         v-model="localValue"
+        maxlength="5000"
         @keydown.esc.prevent="cancel"
         @keydown.ctrl.enter.prevent="commit"
         @keydown.meta.enter.prevent="commit"

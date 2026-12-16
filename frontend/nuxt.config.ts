@@ -4,6 +4,17 @@ export default defineNuxtConfig({
   modules: ['@nuxtjs/tailwindcss', '@pinia/nuxt'],
   css: ['~/assets/css/main.css'],
   ssr: true,
+  // O login vive no localStorage, que o servidor não enxerga. Renderizar as
+  // telas internas no servidor fazia todo acesso direto (F5, link, voltar ao
+  // site já logado) cair no /login e depois ser redirecionado no navegador,
+  // o que quebrava a hidratação e perdia a página pedida. Telas logadas viram
+  // SPA; /r/* (verificação pública de documento) e / (landing, que o Google
+  // indexa) continuam com SSR.
+  routeRules: {
+    '/**': { ssr: false },
+    '/': { ssr: true },
+    '/r/**': { ssr: true },
+  },
   runtimeConfig: {
     /** URL interna pra Nuxt server falar com o backend (dentro da network do Docker). */
     backendInternalUrl:
@@ -26,7 +37,16 @@ export default defineNuxtConfig({
           content: 'Sistema de gestão de consultório médico',
         },
       ],
-      link: [{ rel: 'icon', type: 'image/png', href: '/favicon.png' }],
+      link: [
+        { rel: 'icon', type: 'image/svg+xml', href: '/medbula-simbolo.svg' },
+        { rel: 'icon', type: 'image/png', href: '/favicon.png' },
+        { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
+        { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },
+        {
+          rel: 'stylesheet',
+          href: 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap',
+        },
+      ],
     },
   },
   tailwindcss: {

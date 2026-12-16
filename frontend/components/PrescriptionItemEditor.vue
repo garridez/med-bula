@@ -390,6 +390,7 @@ const categoryColors: Record<string, string> = {
                 </div>
                 <textarea
                   :value="local.posology ?? ''"
+                  maxlength="1000"
                   @input="onPosologyInput"
                   @focus="posologyFocused = true"
                   @blur="posologyFocused = false"
@@ -454,6 +455,7 @@ const categoryColors: Record<string, string> = {
           <template v-else>
             <textarea
               v-model="freeTextValue"
+              maxlength="500"
               @input="onFreeTextInput"
               placeholder="Texto livre da prescrição…"
               rows="3"

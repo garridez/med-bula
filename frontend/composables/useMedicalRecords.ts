@@ -2,12 +2,12 @@ import { useApi } from '~/composables/useApi'
 
 export interface Vitals {
   bp?: string
-  hr?: number
-  rr?: number
-  temp?: number
-  spo2?: number
-  weight?: number
-  height?: number
+  hr?: number | null
+  rr?: number | null
+  temp?: number | null
+  spo2?: number | null
+  weight?: number | null
+  height?: number | null
 }
 
 export interface MedicalRecord {

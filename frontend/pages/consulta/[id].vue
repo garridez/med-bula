@@ -90,7 +90,7 @@ async function openPdf(doc: Document) {
   try {
     await docsApi.openPdf(doc.id)
   } catch (e: any) {
-    error.value = e?.message || 'Erro ao abrir PDF'
+    error.value = mensagemErro(e, 'Erro ao abrir PDF')
   }
 }
 
@@ -148,7 +148,7 @@ const examItems = ref<ExamItem[]>([{ name: '', notes: '' }])
 // ---- Certificate form state ----
 const certificate = reactive({
   reason: '',
-  daysOff: 1,
+  daysOff: 1 as number | null,
   cid: '',
   notes: '',
 })
@@ -183,7 +183,7 @@ async function loadAll() {
       (d: any) => d.appointmentId === appointmentId.value
     )
   } catch (e: any) {
-    error.value = e?.message || 'Erro ao carregar consulta'
+    error.value = mensagemErro(e, 'Erro ao carregar consulta')
   } finally {
     loading.value = false
   }
@@ -224,7 +224,7 @@ async function saveRecord() {
     recordSaved.value = true
     setTimeout(() => (recordSaved.value = true), 100)
   } catch (e: any) {
-    error.value = e?.data?.errors?.[0]?.message || e?.message || 'Erro ao salvar prontuário'
+    error.value = mensagemErro(e, 'Erro ao salvar prontuário')
   } finally {
     saving.value = false
   }
@@ -282,7 +282,7 @@ async function emitPrescription() {
     // Drop C — abre modal de assinatura imediatamente com a receita recém-emitida
     openSignature([res.data.id])
   } catch (e: any) {
-    error.value = e?.data?.errors?.[0]?.message || e?.message || 'Erro ao emitir receita'
+    error.value = mensagemErro(e, 'Erro ao emitir receita')
   } finally {
     saving.value = false
   }
@@ -308,7 +308,7 @@ async function emitExam() {
     documents.value.unshift(res.data)
     examItems.value = [{ name: '', notes: '' }]
   } catch (e: any) {
-    error.value = e?.data?.errors?.[0]?.message || e?.message || 'Erro ao emitir pedido de exame'
+    error.value = mensagemErro(e, 'Erro ao emitir pedido de exame')
   } finally {
     saving.value = false
   }
@@ -318,6 +318,10 @@ async function emitCertificate() {
   if (!appointment.value) return
   if (!certificate.reason.trim()) {
     error.value = 'Informe o motivo do atestado'
+    return
+  }
+  if (certificate.daysOff === null) {
+    error.value = 'Informe os dias de afastamento (0 para só comparecimento)'
     return
   }
   saving.value = true
@@ -341,7 +345,7 @@ async function emitCertificate() {
     certificate.cid = ''
     certificate.notes = ''
   } catch (e: any) {
-    error.value = e?.data?.errors?.[0]?.message || e?.message || 'Erro ao emitir atestado'
+    error.value = mensagemErro(e, 'Erro ao emitir atestado')
   } finally {
     saving.value = false
   }
@@ -353,7 +357,7 @@ async function cancelDocument(doc: Document) {
     await docsApi.cancel(doc.id)
     documents.value = documents.value.filter((d) => d.id !== doc.id)
   } catch (e: any) {
-    alert(e?.message || 'Erro ao cancelar')
+    alert(mensagemErro(e, 'Erro ao cancelar'))
   }
 }
 
@@ -367,7 +371,7 @@ async function finish() {
     await apptsApi.update(appointment.value.id, { status: 'completed' })
     await navigateTo('/agenda')
   } catch (e: any) {
-    error.value = e?.message || 'Erro ao finalizar'
+    error.value = mensagemErro(e, 'Erro ao finalizar')
     saving.value = false
   }
 }
@@ -426,130 +430,97 @@ definePageMeta({ layout: false })
   </div>
 
   <div v-else class="flex flex-col h-screen">
-    <!-- Top bar -->
-    <header class="bg-white border-b border-slate-200 px-6 py-3 flex items-center gap-4 shrink-0">
+    <!-- Cabeçalho do paciente (dez/2026) -->
+    <header class="bg-white border-b border-slate-200 px-5 py-3.5 flex flex-wrap items-center gap-4 shrink-0">
+      <BulaLogo variant="symbol" :height="30" class="hidden sm:block" />
       <NuxtLink
-        to="/agenda"
-        class="p-2 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+        to="/inicio"
+        class="w-11 h-11 rounded-2xl border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center justify-center"
+        aria-label="Voltar para o início"
       >
-        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-        </svg>
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
       </NuxtLink>
-
-      <div class="flex-1 min-w-0">
-        <div class="flex items-center gap-2">
-          <h1 class="text-base font-semibold text-slate-900 truncate">
-            Consulta · {{ appointment.patient?.fullName }}
-          </h1>
-          <span class="badge bg-bula-50 text-bula-700 ring-1 ring-bula-200">
-            <span class="w-1.5 h-1.5 rounded-full bg-bula-500 animate-pulse" />
-            Em andamento · {{ elapsedTime }}
-          </span>
-        </div>
-        <p class="text-xs text-slate-500">
-          {{ formatDateTimeBR(appointment.scheduledAt) }} ·
-          {{ appointment.doctor?.fullName }}
-          <span v-if="appointment.reason"> · {{ appointment.reason }}</span>
-        </p>
+      <div class="w-12 h-12 rounded-full bg-bula-100 text-bula-700 font-extrabold flex items-center justify-center shrink-0">
+        {{ initials(appointment.patient?.fullName) }}
       </div>
 
-      <div class="flex items-center gap-2">
-        <span
-          v-if="recordSaved"
-          class="text-xs text-emerald-600 flex items-center gap-1"
-        >
-          <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20">
-            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
-          </svg>
-          Salvo
+      <div class="flex-1 min-w-[220px] flex flex-col gap-1.5">
+        <div class="flex flex-wrap items-baseline gap-x-2.5">
+          <NuxtLink :to="`/pacientes/${appointment.patientId}`" class="text-[22px] font-extrabold tracking-tight text-slate-900 hover:text-bula-700 truncate">
+            {{ appointment.patient?.fullName }}
+          </NuxtLink>
+          <span class="text-sm text-slate-600">
+            <template v-if="ageFromBirthDate(appointment.patient?.birthDate || null)">{{ ageFromBirthDate(appointment.patient?.birthDate || null) }} anos · </template>
+            <template v-if="appointment.patient?.gender">{{ appointment.patient?.gender === 'M' ? 'Masculino' : appointment.patient?.gender === 'F' ? 'Feminino' : 'Outro' }} · </template>
+            {{ appointment.insurance?.name || 'Particular' }}<template v-if="appointment.reason"> · {{ appointment.reason }}</template>
+          </span>
+        </div>
+        <div v-if="appointment.patient?.allergies || appointment.patient?.medicationsInUse" class="flex flex-wrap gap-2">
+          <span v-if="appointment.patient?.allergies" class="badge bg-bula-100 text-bula-700">Alergias: {{ appointment.patient.allergies }}</span>
+          <span v-if="appointment.patient?.medicationsInUse" class="badge bg-slate-100 text-slate-700">Uso contínuo: {{ appointment.patient.medicationsInUse }}</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <span class="flex items-center gap-2 text-sm font-bold text-emerald-700 bg-emerald-50 rounded-xl px-3.5 h-11">
+          <span class="w-2 h-2 rounded-full bg-emerald-700 animate-pulse" aria-hidden="true" />
+          Em atendimento · {{ elapsedTime }}
         </span>
-        <span v-else-if="saving" class="text-xs text-slate-500">Salvando…</span>
+        <span v-if="recordSaved" class="text-[13px] font-semibold text-emerald-700">Salvo</span>
+        <span v-else-if="saving" class="text-[13px] text-slate-500">Salvando…</span>
         <button @click="finish" class="btn-primary" :disabled="saving">
-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-          </svg>
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
           Finalizar consulta
         </button>
       </div>
     </header>
 
-    <div class="flex-1 grid grid-cols-[320px_1fr] overflow-hidden">
+    <div class="flex-1 grid grid-cols-1 lg:grid-cols-[320px_1fr] overflow-hidden bg-[#f6f7f9]">
       <!-- Sidebar: paciente + sinais vitais + histórico -->
-      <aside class="bg-white border-r border-slate-200 overflow-y-auto p-5 space-y-5">
-        <!-- Paciente -->
-        <div>
-          <div class="flex items-center gap-3">
-            <div
-              class="w-12 h-12 rounded-full bg-bula-500 text-white font-bold text-base
-                     flex items-center justify-center shrink-0"
-            >
-              {{ initials(appointment.patient?.fullName) }}
-            </div>
-            <div class="flex-1 min-w-0">
-              <NuxtLink
-                :to="`/pacientes/${appointment.patientId}`"
-                class="font-semibold text-slate-900 hover:text-bula-600 block truncate"
-              >
-                {{ appointment.patient?.fullName }}
-              </NuxtLink>
-              <p class="text-xs text-slate-500">
-                <span v-if="ageFromBirthDate(appointment.patient?.birthDate || null)">
-                  {{ ageFromBirthDate(appointment.patient?.birthDate || null) }} anos
-                </span>
-                <span v-if="appointment.patient?.gender">
-                  · {{ appointment.patient?.gender === 'M' ? 'M' : appointment.patient?.gender === 'F' ? 'F' : 'O' }}
-                </span>
-              </p>
-            </div>
-          </div>
-        </div>
-
+      <aside class="overflow-y-auto p-5 space-y-4 lg:border-r lg:border-slate-200">
         <!-- Sinais vitais -->
-        <div>
-          <h3 class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-            Sinais vitais
-          </h3>
+        <section class="card p-[18px]">
+          <h2 class="section-title mb-3">Sinais vitais</h2>
           <div class="space-y-2">
             <div class="grid grid-cols-2 gap-2">
               <div>
-                <label class="text-[10px] text-slate-500 font-medium uppercase">PA (mmHg)</label>
-                <input v-model="vitals.bp" type="text" placeholder="120/80" class="input !py-1.5 !text-xs" />
+                <label class="block text-xs font-semibold text-slate-600 mb-1">PA (mmHg)</label>
+                <input v-model="vitals.bp" v-mask="'pa'" type="text" placeholder="120/80" class="input !py-2 font-bold placeholder:font-normal" />
               </div>
               <div>
-                <label class="text-[10px] text-slate-500 font-medium uppercase">FC (bpm)</label>
-                <input v-model.number="vitals.hr" type="number" placeholder="72" class="input !py-1.5 !text-xs" />
+                <label class="block text-xs font-semibold text-slate-600 mb-1">FC (bpm)</label>
+                <CampoNumero v-model="vitals.hr" :inteiros="3" :max="300" placeholder="72" class="input !py-2 font-bold placeholder:font-normal" />
               </div>
               <div>
-                <label class="text-[10px] text-slate-500 font-medium uppercase">FR (irpm)</label>
-                <input v-model.number="vitals.rr" type="number" placeholder="16" class="input !py-1.5 !text-xs" />
+                <label class="block text-xs font-semibold text-slate-600 mb-1">FR (irpm)</label>
+                <CampoNumero v-model="vitals.rr" :inteiros="2" :max="80" placeholder="16" class="input !py-2 font-bold placeholder:font-normal" />
               </div>
               <div>
-                <label class="text-[10px] text-slate-500 font-medium uppercase">Temp (°C)</label>
-                <input v-model.number="vitals.temp" type="number" step="0.1" placeholder="36.5" class="input !py-1.5 !text-xs" />
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Temp (°C)</label>
+                <CampoNumero v-model="vitals.temp" :casas="1" :inteiros="2" :max="45" placeholder="36,5" class="input !py-2 font-bold placeholder:font-normal" />
               </div>
               <div>
-                <label class="text-[10px] text-slate-500 font-medium uppercase">SpO₂ (%)</label>
-                <input v-model.number="vitals.spo2" type="number" placeholder="98" class="input !py-1.5 !text-xs" />
+                <label class="block text-xs font-semibold text-slate-600 mb-1">SpO₂ (%)</label>
+                <CampoNumero v-model="vitals.spo2" :inteiros="3" :max="100" placeholder="98" class="input !py-2 font-bold placeholder:font-normal" />
               </div>
               <div>
-                <label class="text-[10px] text-slate-500 font-medium uppercase">Peso (kg)</label>
-                <input v-model.number="vitals.weight" type="number" step="0.1" placeholder="70" class="input !py-1.5 !text-xs" />
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Peso (kg)</label>
+                <CampoNumero v-model="vitals.weight" :casas="2" :inteiros="3" :max="500" placeholder="70,5" class="input !py-2 font-bold placeholder:font-normal" />
               </div>
             </div>
           </div>
-        </div>
+        </section>
 
         <!-- Documentos emitidos -->
-        <div v-if="documents.length">
-          <div class="flex items-center justify-between mb-2">
-            <h3 class="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-              Documentos ({{ documents.length }})
-            </h3>
+        <section v-if="documents.length" class="card p-[18px]">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="section-title">
+              Documentos desta consulta ({{ documents.length }})
+            </h2>
             <button
               v-if="documents.some((d) => d.status === 'awaiting_signature')"
               @click="openSignature(documents.filter((d) => d.status === 'awaiting_signature').map((d) => d.id))"
-              class="text-[10px] font-semibold text-bula-600 hover:text-bula-700 uppercase"
+              class="text-[13px] font-bold text-bula-700 hover:text-bula-800"
             >
               Assinar todos
             </button>
@@ -558,16 +529,16 @@ definePageMeta({ layout: false })
             <div
               v-for="doc in documents"
               :key="doc.id"
-              class="p-2.5 bg-slate-50 rounded-lg border border-slate-100"
+              class="p-3 bg-white rounded-2xl border border-slate-200"
             >
               <div class="flex items-center gap-2 mb-1.5">
                 <svg class="w-3.5 h-3.5 text-bula-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="docTypeIcon(doc.type)" />
                 </svg>
-                <span class="flex-1 text-xs font-semibold text-slate-700 truncate">
+                <span class="flex-1 text-sm font-bold text-slate-900 truncate">
                   {{ docTypeLabel(doc.type) }}
                 </span>
-                <span class="badge text-[9px] !px-1.5 !py-0" :class="docStatusColor(doc.status)">
+                <span class="badge" :class="docStatusColor(doc.status)">
                   {{ docStatusLabel(doc.status) }}
                 </span>
               </div>
@@ -575,8 +546,8 @@ definePageMeta({ layout: false })
                 <button
                   @click="openPdf(doc)"
                   type="button"
-                  class="flex-1 text-center text-[10px] font-medium text-slate-700
-                         bg-white border border-slate-200 rounded px-2 py-1
+                  class="flex-1 text-center text-xs font-bold text-slate-800
+                         bg-white border border-slate-300 rounded-lg px-2 h-8
                          hover:bg-slate-50"
                 >
                   PDF
@@ -584,8 +555,8 @@ definePageMeta({ layout: false })
                 <button
                   v-if="doc.status === 'awaiting_signature'"
                   @click="openSignature([doc.id])"
-                  class="flex-1 text-[10px] font-semibold text-white bg-bula-500
-                         rounded px-2 py-1 hover:bg-bula-600"
+                  class="flex-1 text-xs font-bold text-white bg-bula-500
+                         rounded-lg px-2 h-8 hover:bg-bula-600"
                   :disabled="sendingWa === doc.id"
                 >
                   Assinar
@@ -594,8 +565,8 @@ definePageMeta({ layout: false })
                   v-if="doc.status === 'signed' || doc.status === 'delivered'"
                   @click="sendWhatsApp(doc)"
                   :disabled="sendingWa === doc.id"
-                  class="flex-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50
-                         rounded px-2 py-1 hover:bg-emerald-100 disabled:opacity-50"
+                  class="flex-1 text-xs font-bold text-emerald-800 bg-emerald-50
+                         rounded-lg px-2 h-8 hover:bg-emerald-100 disabled:opacity-50"
                   title="Enviar via WhatsApp"
                 >
                   {{ sendingWa === doc.id ? '...' : 'WhatsApp' }}
@@ -612,76 +583,82 @@ definePageMeta({ layout: false })
               </div>
             </div>
           </div>
-        </div>
+        </section>
 
         <!-- Histórico de consultas anteriores -->
-        <div>
-          <h3 class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-            Últimas consultas
-          </h3>
+        <section class="card p-[18px]">
+          <h2 class="section-title mb-3">Consultas anteriores</h2>
           <PatientHistoryList
             v-if="appointment?.patientId"
             :patient-id="appointment.patientId"
             :exclude-appointment-id="Number(route.params.id)"
             :limit="10"
           />
-        </div>
+        </section>
       </aside>
 
       <!-- Main content -->
-      <main class="overflow-y-auto p-6">
+      <main class="overflow-y-auto p-5">
+        <div class="card">
         <!-- Tabs -->
-        <div class="flex gap-1 border-b border-slate-200 mb-6">
+        <div class="flex flex-wrap gap-1 border-b border-slate-200 px-3 pt-2" role="tablist" aria-label="Partes da consulta">
           <button
             v-for="tab in tabs"
             :key="tab.id"
             @click="activeTab = tab.id"
-            class="px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition"
+            role="tab"
+            :aria-selected="activeTab === tab.id"
+            class="h-11 px-4 text-[14.5px] border-b-[2.5px] -mb-px transition"
             :class="
               activeTab === tab.id
-                ? 'border-bula-500 text-bula-600'
-                : 'border-transparent text-slate-500 hover:text-slate-900'
+                ? 'border-bula-500 text-bula-700 font-extrabold'
+                : 'border-transparent text-slate-600 font-semibold hover:text-slate-900'
             "
           >
             {{ tab.label }}
           </button>
         </div>
 
+        <div class="p-5 lg:p-6">
         <Transition name="fade" mode="out-in">
           <div :key="activeTab">
             <!-- Prontuário SOAP -->
             <div v-if="activeTab === 'prontuario'" class="space-y-4 max-w-6xl">
               <div>
-                <label class="label">
-                  <span class="font-bold text-bula-600">S</span>ubjetivo
-                  <span class="text-slate-400 font-normal">— queixas, sintomas relatados</span>
+                <label class="flex items-center gap-2.5 mb-2">
+                  <span class="w-[26px] h-[26px] rounded-lg bg-marinho-900 text-white text-[13px] font-extrabold flex items-center justify-center" aria-hidden="true">S</span>
+                  <span class="text-[14.5px] font-extrabold text-slate-900">Subjetivo</span>
+                  <span class="text-[13px] text-slate-500">queixas, sintomas relatados</span>
                 </label>
-                <textarea v-model="soap.subjective" rows="3" class="input resize-none" placeholder="Paciente refere…" />
+                <textarea v-model="soap.subjective" rows="3" class="input resize-y leading-relaxed" placeholder="Paciente refere…" />
               </div>
               <div>
-                <label class="label">
-                  <span class="font-bold text-bula-600">O</span>bjetivo
-                  <span class="text-slate-400 font-normal">— exame físico, sinais clínicos</span>
+                <label class="flex items-center gap-2.5 mb-2">
+                  <span class="w-[26px] h-[26px] rounded-lg bg-marinho-900 text-white text-[13px] font-extrabold flex items-center justify-center" aria-hidden="true">O</span>
+                  <span class="text-[14.5px] font-extrabold text-slate-900">Objetivo</span>
+                  <span class="text-[13px] text-slate-500">exame físico, sinais clínicos</span>
                 </label>
-                <textarea v-model="soap.objective" rows="3" class="input resize-none" placeholder="Ao exame: bom estado geral, …" />
+                <textarea v-model="soap.objective" rows="3" class="input resize-y leading-relaxed" placeholder="Ao exame: bom estado geral, …" />
               </div>
               <div>
-                <label class="label">
-                  <span class="font-bold text-bula-600">A</span>valiação
-                  <span class="text-slate-400 font-normal">— hipótese diagnóstica</span>
+                <label class="flex items-center gap-2.5 mb-2">
+                  <span class="w-[26px] h-[26px] rounded-lg bg-marinho-900 text-white text-[13px] font-extrabold flex items-center justify-center" aria-hidden="true">A</span>
+                  <span class="text-[14.5px] font-extrabold text-slate-900">Avaliação</span>
+                  <span class="text-[13px] text-slate-500">hipótese diagnóstica</span>
                 </label>
-                <textarea v-model="soap.assessment" rows="2" class="input resize-none" placeholder="Hipótese: …" />
+                <textarea v-model="soap.assessment" rows="2" class="input resize-y leading-relaxed" placeholder="Hipótese: …" />
               </div>
               <div>
-                <label class="label">
-                  <span class="font-bold text-bula-600">P</span>lano
-                  <span class="text-slate-400 font-normal">— conduta, tratamento, retorno</span>
+                <label class="flex items-center gap-2.5 mb-2">
+                  <span class="w-[26px] h-[26px] rounded-lg bg-marinho-900 text-white text-[13px] font-extrabold flex items-center justify-center" aria-hidden="true">P</span>
+                  <span class="text-[14.5px] font-extrabold text-slate-900">Plano</span>
+                  <span class="text-[13px] text-slate-500">conduta, tratamento, retorno</span>
                 </label>
-                <textarea v-model="soap.plan" rows="3" class="input resize-none" placeholder="Solicitar exames, prescrever…" />
+                <textarea v-model="soap.plan" rows="3" class="input resize-y leading-relaxed" placeholder="Solicitar exames, prescrever…" />
               </div>
               <div>
                 <label class="label">Observações livres</label>
-                <textarea v-model="soap.notes" rows="2" class="input resize-none" placeholder="Notas adicionais" />
+                <textarea v-model="soap.notes" rows="2" class="input resize-y leading-relaxed" placeholder="Notas adicionais" />
               </div>
               <p class="text-xs text-slate-400">
                 Salva automaticamente após 1.5s sem digitar.
@@ -738,8 +715,8 @@ definePageMeta({ layout: false })
                     </svg>
                   </button>
                 </div>
-                <input v-model="item.name" type="text" placeholder="Nome do exame (Hemograma completo, TSH…)" class="input" />
-                <textarea v-model="item.notes" rows="2" placeholder="Observações / instruções" class="input resize-none" />
+                <input v-model="item.name" type="text" maxlength="200" placeholder="Nome do exame (Hemograma completo, TSH…)" class="input" />
+                <textarea v-model="item.notes" rows="2" maxlength="500" placeholder="Observações / instruções" class="input resize-none" />
               </div>
 
               <div class="flex gap-2">
@@ -761,21 +738,21 @@ definePageMeta({ layout: false })
               <div class="card p-5 space-y-4">
                 <div>
                   <label class="label">Motivo *</label>
-                  <input v-model="certificate.reason" type="text" placeholder="Ex: tratamento de gripe / acompanhamento médico" class="input" />
+                  <input v-model="certificate.reason" type="text" maxlength="300" placeholder="Ex: tratamento de gripe / acompanhamento médico" class="input" />
                 </div>
                 <div class="grid grid-cols-2 gap-3">
                   <div>
                     <label class="label">Dias de afastamento *</label>
-                    <input v-model.number="certificate.daysOff" type="number" min="0" max="365" class="input" />
+                    <CampoNumero v-model="certificate.daysOff" :inteiros="3" :max="365" placeholder="1" class="input" />
                   </div>
                   <div>
                     <label class="label">CID (opcional)</label>
-                    <input v-model="certificate.cid" type="text" placeholder="J11" class="input" />
+                    <input v-model="certificate.cid" v-mask="'cid'" type="text" placeholder="J11" class="input uppercase" />
                   </div>
                 </div>
                 <div>
                   <label class="label">Observações</label>
-                  <textarea v-model="certificate.notes" rows="2" placeholder="Notas adicionais" class="input resize-none" />
+                  <textarea v-model="certificate.notes" rows="2" maxlength="500" placeholder="Notas adicionais" class="input resize-none" />
                 </div>
               </div>
 
@@ -789,12 +766,15 @@ definePageMeta({ layout: false })
         <Transition name="fade">
           <div
             v-if="error"
-            class="mt-6 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700"
+            role="alert"
+            class="mt-6 p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700"
           >
             {{ error }}
             <button @click="error = null" class="ml-2 underline">fechar</button>
           </div>
         </Transition>
+        </div>
+        </div>
       </main>
     </div>
 

@@ -45,7 +45,7 @@ function openEdit(u: ManagedUser) {
     <div class="max-w-7xl mx-auto">
       <div class="flex items-center justify-between mb-6">
         <div>
-          <h1 class="text-2xl font-bold text-slate-900">Secretárias</h1>
+          <h1 class="page-title">Secretárias</h1>
           <p class="text-sm text-slate-500 mt-0.5">
             Equipe de apoio que opera a agenda e cadastro de pacientes.
           </p>
@@ -71,7 +71,7 @@ function openEdit(u: ManagedUser) {
         {{ error }}
       </div>
 
-      <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div v-if="loading" class="p-8 text-center text-slate-500 text-sm">
           Carregando…
         </div>

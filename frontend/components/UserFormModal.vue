@@ -5,6 +5,8 @@ import {
   type CreateUserBody,
   type UpdateUserBody,
 } from '~/composables/useUsers'
+import { numeroOuNulo, cpfValido, telefoneValido } from '~/utils/mascaras'
+import { mensagemErro } from '~/utils/erros'
 
 const props = defineProps<{
   open: boolean
@@ -35,10 +37,10 @@ const form = reactive({
   crm: '',
   crmUf: 'MG',
   specialty: '',
-  consultationPrice: '' as string | number,
+  consultationPrice: null as number | null,
   signatureProvider: 'vidaas',
   splitType: '' as '' | 'percentual' | 'absoluto',
-  splitValue: '' as string | number,
+  splitValue: null as number | null,
 })
 
 // Reset password sub-form
@@ -55,11 +57,10 @@ function reset() {
   form.crm = props.user?.crm ?? ''
   form.crmUf = props.user?.crmUf ?? 'MG'
   form.specialty = props.user?.specialty ?? ''
-  form.consultationPrice =
-    props.user?.consultationPrice != null ? props.user.consultationPrice : ''
+  form.consultationPrice = numeroOuNulo(props.user?.consultationPrice)
   form.signatureProvider = props.user?.signatureProvider ?? 'vidaas'
   form.splitType = props.user?.splitType ?? ''
-  form.splitValue = props.user?.splitValue != null ? props.user.splitValue : ''
+  form.splitValue = numeroOuNulo(props.user?.splitValue)
   showResetPwd.value = false
   newPassword.value = ''
   error.value = ''
@@ -86,6 +87,24 @@ async function submit() {
     error.value = 'Senha precisa ter ao menos 6 caracteres'
     return
   }
+  const cpf = form.cpf.replace(/\D/g, '')
+  if (cpf && !cpfValido(cpf)) {
+    error.value = 'CPF inválido: confira os números'
+    return
+  }
+  const tel = form.phone.replace(/\D/g, '')
+  if (tel && !telefoneValido(tel)) {
+    error.value = 'Telefone inválido: use DDD + número'
+    return
+  }
+  if (props.role === 'doctor' && (!form.crm.trim() || form.crmUf.trim().length !== 2)) {
+    error.value = 'Informe o CRM e a UF do médico'
+    return
+  }
+  if (props.role === 'doctor' && form.splitType && form.splitValue === null) {
+    error.value = 'Informe o valor do split ou escolha "Sem split"'
+    return
+  }
 
   loading.value = true
   try {
@@ -101,11 +120,10 @@ async function submit() {
         body.crm = form.crm || null
         body.crmUf = form.crmUf || null
         body.specialty = form.specialty || null
-        body.consultationPrice =
-          form.consultationPrice !== '' ? Number(form.consultationPrice) : null
+        body.consultationPrice = numeroOuNulo(form.consultationPrice)
         body.signatureProvider = form.signatureProvider || null
         body.splitType = form.splitType || null
-        body.splitValue = form.splitValue !== '' ? Number(form.splitValue) : null
+        body.splitValue = form.splitType ? numeroOuNulo(form.splitValue) : null
       }
       const res = await usersApi.update(props.user.id, body)
       emit('saved', res.data)
@@ -123,20 +141,16 @@ async function submit() {
         body.crm = form.crm || null
         body.crmUf = form.crmUf || null
         body.specialty = form.specialty || null
-        body.consultationPrice =
-          form.consultationPrice !== '' ? Number(form.consultationPrice) : null
+        body.consultationPrice = numeroOuNulo(form.consultationPrice)
         body.signatureProvider = form.signatureProvider || null
         body.splitType = form.splitType || null
-        body.splitValue = form.splitValue !== '' ? Number(form.splitValue) : null
+        body.splitValue = form.splitType ? numeroOuNulo(form.splitValue) : null
       }
       const res = await usersApi.create(body)
       emit('saved', res.data)
     }
   } catch (e: any) {
-    error.value =
-      e?.data?.error ||
-      e?.data?.errors?.[0]?.message ||
-      'Erro ao salvar usuário'
+    error.value = mensagemErro(e, 'Erro ao salvar usuário')
   } finally {
     loading.value = false
   }
@@ -152,7 +166,7 @@ async function deactivate() {
     emit('changed')
     emit('close')
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao desativar'
+    error.value = mensagemErro(e, 'Erro ao desativar')
   } finally {
     loading.value = false
   }
@@ -166,7 +180,7 @@ async function reactivate() {
     emit('changed')
     emit('close')
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao reativar'
+    error.value = mensagemErro(e, 'Erro ao reativar')
   } finally {
     loading.value = false
   }
@@ -185,7 +199,7 @@ async function resetPassword() {
     newPassword.value = ''
     alert('Senha redefinida com sucesso')
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao redefinir senha'
+    error.value = mensagemErro(e, 'Erro ao redefinir senha')
   } finally {
     loading.value = false
   }
@@ -211,6 +225,8 @@ async function resetPassword() {
           <input
             v-model="form.fullName"
             type="text"
+            maxlength="150"
+            autocomplete="off"
             class="input"
             :disabled="loading"
             required
@@ -221,6 +237,8 @@ async function resetPassword() {
           <input
             v-model="form.email"
             type="email"
+            maxlength="254"
+            autocomplete="off"
             class="input"
             :disabled="loading"
             required
@@ -234,6 +252,8 @@ async function resetPassword() {
         <input
           v-model="form.password"
           type="text"
+          maxlength="72"
+          autocomplete="new-password"
           class="input"
           :disabled="loading"
           placeholder="Mínimo 6 caracteres"
@@ -248,18 +268,41 @@ async function resetPassword() {
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label class="label">Telefone</label>
-          <input v-model="form.phone" type="text" class="input" :disabled="loading" />
+          <input
+            v-model="form.phone"
+            v-mask="'telefone'"
+            type="tel"
+            placeholder="(00) 00000-0000"
+            class="input"
+            :disabled="loading"
+          />
         </div>
         <div>
           <label class="label">CPF</label>
-          <input v-model="form.cpf" type="text" class="input" :disabled="loading" />
+          <input
+            v-model="form.cpf"
+            v-mask="'cpf'"
+            type="text"
+            placeholder="000.000.000-00"
+            class="input"
+            :disabled="loading"
+          />
+          <p v-if="role === 'doctor'" class="mt-1 text-[11px] text-slate-500">
+            O mesmo CPF do certificado digital (Vidaas).
+          </p>
         </div>
       </div>
 
       <!-- Endereço -->
       <div>
         <label class="label">Endereço</label>
-        <input v-model="form.address" type="text" class="input" :disabled="loading" />
+        <input
+          v-model="form.address"
+          type="text"
+          maxlength="300"
+          class="input"
+          :disabled="loading"
+        />
       </div>
 
       <!-- ===== Campos exclusivos de médico ===== -->
@@ -273,7 +316,9 @@ async function resetPassword() {
               <label class="label">CRM *</label>
               <input
                 v-model="form.crm"
+                v-mask="'crm'"
                 type="text"
+                placeholder="Só números"
                 class="input"
                 :disabled="loading"
               />
@@ -282,8 +327,9 @@ async function resetPassword() {
               <label class="label">UF *</label>
               <input
                 v-model="form.crmUf"
+                v-mask="'uf'"
                 type="text"
-                maxlength="2"
+                placeholder="MG"
                 class="input uppercase"
                 :disabled="loading"
               />
@@ -293,6 +339,7 @@ async function resetPassword() {
               <input
                 v-model="form.specialty"
                 type="text"
+                maxlength="120"
                 class="input"
                 :disabled="loading"
               />
@@ -301,11 +348,12 @@ async function resetPassword() {
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
             <div>
               <label class="label">Preço da consulta particular (R$)</label>
-              <input
+              <CampoNumero
                 v-model="form.consultationPrice"
-                type="number"
-                step="0.01"
-                min="0"
+                :casas="2"
+                :inteiros="5"
+                moeda
+                placeholder="0,00"
                 class="input"
                 :disabled="loading"
               />
@@ -351,12 +399,12 @@ async function resetPassword() {
                   (R$)
                 </span>
               </label>
-              <input
+              <CampoNumero
                 v-model="form.splitValue"
-                type="number"
-                step="0.01"
-                min="0"
+                :casas="2"
+                :inteiros="form.splitType === 'percentual' ? 3 : 5"
                 :max="form.splitType === 'percentual' ? 100 : undefined"
+                :moeda="form.splitType === 'absoluto'"
                 class="input"
                 :disabled="loading || !form.splitType"
                 placeholder="0"
@@ -386,6 +434,8 @@ async function resetPassword() {
             <input
               v-model="newPassword"
               type="text"
+              maxlength="72"
+              autocomplete="new-password"
               class="input flex-1"
               placeholder="Mínimo 6 caracteres"
             />

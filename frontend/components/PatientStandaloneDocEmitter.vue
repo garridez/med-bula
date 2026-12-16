@@ -51,7 +51,7 @@ function removeExamItem(idx: number) {
 // Certificate
 const certificate = reactive({
   reason: '',
-  daysOff: 1,
+  daysOff: 1 as number | null,
   cid: '',
   notes: '',
 })
@@ -82,7 +82,7 @@ async function emitPrescription() {
     emit('created', res.data)
     prescriptionItems.value = [emptyPrescriptionItem()]
   } catch (e: any) {
-    error.value = e?.data?.errors?.[0]?.message || e?.message || 'Erro ao emitir receita'
+    error.value = mensagemErro(e, 'Erro ao emitir receita')
   } finally {
     saving.value = false
   }
@@ -107,7 +107,7 @@ async function emitExam() {
     emit('created', res.data)
     examItems.value = [{ name: '', tuss: null, notes: null }]
   } catch (e: any) {
-    error.value = e?.data?.errors?.[0]?.message || e?.message || 'Erro ao emitir pedido'
+    error.value = mensagemErro(e, 'Erro ao emitir pedido')
   } finally {
     saving.value = false
   }
@@ -143,7 +143,7 @@ async function emitCertificate() {
     certificate.cid = ''
     certificate.notes = ''
   } catch (e: any) {
-    error.value = e?.data?.errors?.[0]?.message || e?.message || 'Erro ao emitir atestado'
+    error.value = mensagemErro(e, 'Erro ao emitir atestado')
   } finally {
     saving.value = false
   }
@@ -215,6 +215,7 @@ async function emitCertificate() {
           <input
             v-model="item.name"
             type="text"
+            maxlength="200"
             placeholder="Nome do exame"
             class="input flex-1"
           />
@@ -229,13 +230,15 @@ async function emitCertificate() {
         <div class="grid grid-cols-2 gap-2">
           <input
             v-model="item.tuss"
+            v-mask="'tuss'"
             type="text"
-            placeholder="TUSS (opcional)"
+            placeholder="TUSS (opcional, 8 números)"
             class="input text-xs"
           />
           <input
             v-model="item.notes"
             type="text"
+            maxlength="500"
             placeholder="Observações"
             class="input text-xs"
           />
@@ -263,6 +266,7 @@ async function emitCertificate() {
         <textarea
           v-model="certificate.reason"
           rows="2"
+          maxlength="300"
           placeholder="Ex: tratamento clínico"
           class="input resize-none"
         />
@@ -270,10 +274,11 @@ async function emitCertificate() {
       <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="label">Dias de afastamento *</label>
-          <input
-            v-model.number="certificate.daysOff"
-            type="number"
-            min="1"
+          <CampoNumero
+            v-model="certificate.daysOff"
+            :inteiros="3"
+            :max="365"
+            placeholder="1"
             class="input"
           />
         </div>
@@ -281,9 +286,10 @@ async function emitCertificate() {
           <label class="label">CID (opcional)</label>
           <input
             v-model="certificate.cid"
+            v-mask="'cid'"
             type="text"
             placeholder="J11.1"
-            class="input"
+            class="input uppercase"
           />
         </div>
       </div>
@@ -292,6 +298,7 @@ async function emitCertificate() {
         <textarea
           v-model="certificate.notes"
           rows="2"
+          maxlength="500"
           class="input resize-none"
         />
       </div>

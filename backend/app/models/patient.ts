@@ -29,13 +29,28 @@ export default class Patient extends BaseModel {
      */
     prepare: (v: any) => {
       if (!v) return null
-      if (typeof v === 'string') return DateTime.fromISO(v)
-      if (v instanceof DateTime) return v
-      // Se vier como Date nativo (do vine.date()), converte
-      if (v instanceof Date) return DateTime.fromJSDate(v)
+      if (typeof v === 'string') return DateTime.fromISO(v.slice(0, 10))
+      if (DateTime.isDateTime(v)) return v
+      // Date nativo (do vine.date()): meia-noite local do dia digitado.
+      if (v instanceof Date) {
+        return DateTime.fromObject({ year: v.getFullYear(), month: v.getMonth() + 1, day: v.getDate() })
+      }
       return v
     },
-    serialize: (v: DateTime | null) => v?.toISODate() ?? null,
+    /**
+     * O valor em memória pode não ser DateTime (logo depois de um create/merge
+     * com Date ou string). Antes, `v.toISODate()` quebrava a resposta com 500
+     * mesmo com o paciente já gravado.
+     */
+    serialize: (v: unknown) => {
+      if (!v) return null
+      if (DateTime.isDateTime(v)) return v.toISODate()
+      if (v instanceof Date) {
+        return DateTime.fromObject({ year: v.getFullYear(), month: v.getMonth() + 1, day: v.getDate() }).toISODate()
+      }
+      if (typeof v === 'string') return v.slice(0, 10)
+      return null
+    },
   })
   declare birthDate: DateTime | null
 

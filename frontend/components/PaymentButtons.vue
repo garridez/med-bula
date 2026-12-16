@@ -67,7 +67,7 @@ async function mark(m: PaymentMethod) {
     method.value = res.data.paymentMethod
     emit('changed', status.value, method.value)
   } catch (e: any) {
-    error.value = e?.data?.error || e?.message || 'Erro ao marcar pagamento'
+    error.value = mensagemErro(e, 'Erro ao marcar pagamento')
   } finally {
     loading.value = false
   }
@@ -85,7 +85,7 @@ async function clear() {
     method.value = res.data.paymentMethod
     emit('changed', status.value, method.value)
   } catch (e: any) {
-    error.value = e?.message || 'Erro'
+    error.value = mensagemErro(e, 'Erro')
   } finally {
     loading.value = false
   }

@@ -1,48 +1,51 @@
 /**
- * Valida CNPJ brasileiro:
- *   - 14 dígitos numéricos
- *   - Não pode ser todos iguais (00000000000000, 11111111111111, etc)
- *   - Dois dígitos verificadores módulo 11
+ * CNPJ numérico e alfanumérico (IN RFB 2.229/2024, emitido desde 31/07/2026).
  *
- * Retorna true se o CNPJ for sintaticamente válido. NÃO consulta a Receita
- * Federal — pra isso, integrar com BrasilAPI / Receita CNPJ é V2.
+ * Formato: 12 posições de 0–9 ou A–Z (raiz + ordem) e 2 dígitos verificadores
+ * numéricos. O DV continua sendo módulo 11; cada caractere vale o código ASCII
+ * menos 48 (então '0'–'9' valem 0–9 e 'A'–'Z' valem 17–42). Para CNPJ só de
+ * números o resultado é idêntico ao cálculo antigo.
+ *
+ * Valida a sintaxe. NÃO consulta a Receita Federal.
  */
-export function isValidCnpj(input: string): boolean {
-  const cnpj = (input || '').replace(/\D/g, '')
-  if (cnpj.length !== 14) return false
+
+const PESOS_DV1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+const PESOS_DV2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+
+/** Maiúsculas e só [0-9A-Z]: "12.abc.345/01de-35" -> "12ABC34501DE35". */
+export function normalizarCnpj(input: unknown): string {
+  return String(input ?? '')
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, '')
+}
+
+function digitoVerificador(base: string, pesos: number[]): number {
+  let soma = 0
+  for (let i = 0; i < pesos.length; i++) soma += (base.charCodeAt(i) - 48) * pesos[i]
+  const resto = soma % 11
+  return resto < 2 ? 0 : 11 - resto
+}
+
+export function isValidCnpj(input: unknown): boolean {
+  const cnpj = normalizarCnpj(input)
+  if (!/^[0-9A-Z]{12}\d{2}$/.test(cnpj)) return false
   if (/^(\d)\1{13}$/.test(cnpj)) return false
-
-  // Primeiro dígito verificador
-  let sum = 0
-  let weight = 5
-  for (let i = 0; i < 12; i++) {
-    sum += Number(cnpj[i]) * weight
-    weight = weight === 2 ? 9 : weight - 1
-  }
-  let digit1 = sum % 11
-  digit1 = digit1 < 2 ? 0 : 11 - digit1
-  if (Number(cnpj[12]) !== digit1) return false
-
-  // Segundo dígito verificador
-  sum = 0
-  weight = 6
-  for (let i = 0; i < 13; i++) {
-    sum += Number(cnpj[i]) * weight
-    weight = weight === 2 ? 9 : weight - 1
-  }
-  let digit2 = sum % 11
-  digit2 = digit2 < 2 ? 0 : 11 - digit2
-  if (Number(cnpj[13]) !== digit2) return false
-
-  return true
+  const dv1 = digitoVerificador(cnpj, PESOS_DV1)
+  if (dv1 !== Number(cnpj[12])) return false
+  const dv2 = digitoVerificador(cnpj, PESOS_DV2)
+  return dv2 === Number(cnpj[13])
 }
 
-export function formatCnpj(input: string): string {
-  const d = (input || '').replace(/\D/g, '')
-  if (d.length !== 14) return input
-  return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`
+export function formatCnpj(input: unknown): string {
+  const c = normalizarCnpj(input)
+  if (c.length !== 14) return String(input ?? '')
+  return `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}`
 }
 
-export function digitsOnlyCnpj(input: string): string {
-  return (input || '').replace(/\D/g, '')
+/**
+ * Nome antigo, mantido para quem já importa. Com o CNPJ alfanumérico não dá
+ * mais para tirar as letras: devolve a forma normalizada.
+ */
+export function digitsOnlyCnpj(input: unknown): string {
+  return normalizarCnpj(input)
 }

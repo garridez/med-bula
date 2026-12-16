@@ -1,6 +1,7 @@
 import { useAuthStore } from '~/stores/auth'
 
-const PUBLIC_ROUTE_PREFIXES = ['/login', '/r']
+// '/' é a landing (só a raiz exata: '/' + '/' não casa com mais nada).
+const PUBLIC_ROUTE_PREFIXES = ['/', '/login', '/r']
 
 type AuthStore = ReturnType<typeof useAuthStore>
 
@@ -17,6 +18,7 @@ type AuthStore = ReturnType<typeof useAuthStore>
  *   - /admin/*: super_admin.
  */
 const ROUTE_RULES: Record<string, (a: AuthStore) => boolean> = {
+  '/inicio': (a) => a.canAccessAgenda,
   '/consulta': (a) => a.canStartConsultation,
   '/documentos': (a) => a.canAccessDocumentos,
   '/convenios': (a) => a.isClinicAdmin,
@@ -41,7 +43,7 @@ export default defineNuxtRouteMiddleware((to) => {
     return navigateTo('/login')
   }
   if (auth.isAuthenticated && to.path === '/login') {
-    return navigateTo('/')
+    return navigateTo(auth.homeRoute)
   }
   if (!auth.isAuthenticated) return
 

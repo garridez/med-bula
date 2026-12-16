@@ -50,7 +50,7 @@ async function addDiagnosis() {
     newDescription.value = ''
     showAddForm.value = false
   } catch (e: any) {
-    error.value = e?.data?.error || e?.message || 'Erro ao salvar'
+    error.value = mensagemErro(e, 'Erro ao salvar')
   } finally {
     saving.value = false
   }
@@ -64,7 +64,7 @@ async function removeDiagnosis(idx: number) {
     await props.onSave(next)
     emit('update:modelValue', next)
   } catch (e: any) {
-    error.value = e?.data?.error || e?.message || 'Erro ao remover'
+    error.value = mensagemErro(e, 'Erro ao remover')
   } finally {
     saving.value = false
   }
@@ -139,15 +139,16 @@ async function removeDiagnosis(idx: number) {
       <div class="grid grid-cols-[100px_1fr] gap-2">
         <input
           v-model="newCode"
+          v-mask="'cid'"
           type="text"
           placeholder="CID-10"
-          maxlength="10"
           class="px-2 py-1.5 border border-slate-200 rounded text-sm uppercase focus:outline-none focus:ring-2 focus:ring-bula-200"
           @keydown.enter="addDiagnosis"
         />
         <input
           v-model="newDescription"
           type="text"
+          maxlength="200"
           placeholder="Descrição (ex: Diabetes tipo 2)"
           class="px-2 py-1.5 border border-slate-200 rounded text-sm focus:outline-none focus:ring-2 focus:ring-bula-200"
           @keydown.enter="addDiagnosis"

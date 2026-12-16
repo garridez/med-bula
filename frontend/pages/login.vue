@@ -6,8 +6,8 @@ definePageMeta({ layout: 'auth' })
 const auth = useAuthStore()
 const router = useRouter()
 
-const email = ref('medico@clinica.com.br')
-const password = ref('senha123')
+const email = ref('')
+const password = ref('')
 const showPassword = ref(false)
 const error = ref<string | null>(null)
 
@@ -18,9 +18,7 @@ async function submit() {
     await router.push('/')
   } catch (e: any) {
     error.value =
-      e?.data?.error ||
-      e?.message ||
-      'Não foi possível fazer login. Tente novamente.'
+      mensagemErro(e, 'Não foi possível fazer login. Tente novamente.')
   }
 }
 
@@ -41,25 +39,17 @@ function pickAccount(e: string) {
 </script>
 
 <template>
-  <div class="space-y-8">
-    <!-- Logo mobile (some no desktop, que já mostra a logo no painel esquerdo) -->
-    <div class="flex items-center gap-2.5 lg:hidden">
-      <BulaLogo size="md" rounded="lg" />
-      <span class="font-bold text-xl">med.bula</span>
-    </div>
-
-    <!-- Header -->
-    <div>
-      <h1 class="text-2xl font-bold text-slate-900 tracking-tight">
+  <div class="space-y-6">
+    <div class="space-y-2">
+      <h1 class="text-[34px] leading-[1.15] font-extrabold tracking-tight text-slate-900">
         Entrar no consultório
       </h1>
-      <p class="text-sm text-slate-500 mt-1.5">
-        Use seu e-mail e senha pra acessar o painel.
+      <p class="text-[15px] leading-relaxed text-slate-600">
+        Agenda, prontuário e receitas do seu consultório em um só lugar.
       </p>
     </div>
 
-    <!-- Form -->
-    <form @submit.prevent="submit" class="space-y-4">
+    <form @submit.prevent="submit" class="space-y-5">
       <div>
         <label for="email" class="label">E-mail</label>
         <input
@@ -68,19 +58,16 @@ function pickAccount(e: string) {
           type="email"
           autocomplete="email"
           required
-          placeholder="seu@email.com"
-          class="input"
+          placeholder="voce@consultorio.com.br"
+          class="input h-12"
           :disabled="auth.loading"
         />
       </div>
 
       <div>
-        <div class="flex items-center justify-between mb-1.5">
+        <div class="flex items-baseline justify-between mb-1.5">
           <label for="password" class="label !mb-0">Senha</label>
-          <button
-            type="button"
-            class="text-xs font-medium text-bula-600 hover:text-bula-700"
-          >
+          <button type="button" class="text-[13px] font-semibold text-bula-500 hover:text-bula-700">
             Esqueci a senha
           </button>
         </div>
@@ -91,50 +78,21 @@ function pickAccount(e: string) {
             :type="showPassword ? 'text' : 'password'"
             autocomplete="current-password"
             required
-            placeholder="••••••••"
-            class="input pr-11"
+            placeholder="Sua senha"
+            class="input h-12 pr-12"
             :disabled="auth.loading"
           />
           <button
             type="button"
             @click="showPassword = !showPassword"
-            class="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-slate-400
-                   hover:text-slate-700 rounded-md"
-            :title="showPassword ? 'Esconder' : 'Mostrar'"
+            class="absolute right-0.5 top-0.5 w-11 h-11 flex items-center justify-center text-slate-500 hover:text-slate-800 rounded-xl"
+            :aria-label="showPassword ? 'Esconder senha' : 'Mostrar senha'"
           >
-            <svg
-              v-if="!showPassword"
-              class="w-4 h-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-              />
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-              />
+            <svg v-if="!showPassword" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
             </svg>
-            <svg
-              v-else
-              class="w-4 h-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"
-              />
+            <svg v-else class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 3l18 18" /><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.6 8.5 2 12 2 12s3.5 7 10 7a9.6 9.6 0 0 0 5.4-1.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
             </svg>
           </button>
         </div>
@@ -143,58 +101,33 @@ function pickAccount(e: string) {
       <Transition name="fade">
         <div
           v-if="error"
-          class="p-3 rounded-lg bg-red-50 border border-red-200 text-sm
-                 text-red-700 flex items-start gap-2"
+          role="alert"
+          class="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700 flex items-start gap-2"
         >
-          <svg
-            class="w-4 h-4 mt-0.5 shrink-0"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-            />
+          <svg class="w-4 h-4 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
           </svg>
           <span>{{ error }}</span>
         </div>
       </Transition>
 
-      <button
-        type="submit"
-        class="btn-primary w-full !py-3"
-        :disabled="auth.loading"
-      >
-        <svg
-          v-if="auth.loading"
-          class="animate-spin w-4 h-4"
-          fill="none"
-          viewBox="0 0 24 24"
-        >
-          <circle
-            class="opacity-25"
-            cx="12"
-            cy="12"
-            r="10"
-            stroke="currentColor"
-            stroke-width="4"
-          />
-          <path
-            class="opacity-75"
-            fill="currentColor"
-            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-          />
+      <button type="submit" class="btn-primary w-full h-[50px] text-base" :disabled="auth.loading">
+        <svg v-if="auth.loading" class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
         </svg>
         {{ auth.loading ? 'Entrando…' : 'Entrar' }}
       </button>
+
+      <p class="text-center text-sm text-slate-600">
+        Ainda não usa o med.bula?
+        <NuxtLink to="/#contato" class="font-bold text-bula-500 hover:text-bula-700">Conheça o med.bula</NuxtLink>
+      </p>
     </form>
 
-    <!-- Test accounts (só em dev) -->
+    <!-- Contas de teste (só em dev) -->
     <div v-if="showTestAccounts" class="pt-4 border-t border-slate-100">
-      <p class="text-xs text-slate-500 mb-2.5 uppercase tracking-wider font-medium">
+      <p class="text-xs text-slate-500 mb-2.5 uppercase tracking-wider font-semibold">
         Contas de teste (senha: senha123)
       </p>
       <div class="grid grid-cols-2 gap-2">
@@ -202,21 +135,14 @@ function pickAccount(e: string) {
           v-for="acc in testAccounts"
           :key="acc.email"
           @click="pickAccount(acc.email)"
-          class="text-left px-3 py-2 rounded-lg border border-slate-200
-                 hover:border-bula-300 hover:bg-bula-50/50 transition-all group"
+          class="text-left px-3 py-2 rounded-xl border border-slate-200 hover:border-bula-300 hover:bg-bula-50 transition-colors group"
           type="button"
         >
-          <div class="text-xs font-semibold text-slate-700 group-hover:text-bula-700">
-            {{ acc.label }}
-          </div>
+          <div class="text-xs font-semibold text-slate-700 group-hover:text-bula-700">{{ acc.label }}</div>
           <div class="text-[11px] text-slate-500 truncate">{{ acc.email }}</div>
         </button>
       </div>
     </div>
-
-    <p class="text-center text-xs text-slate-400">
-      med.bula.com.br · v0.1.0
-    </p>
   </div>
 </template>
 

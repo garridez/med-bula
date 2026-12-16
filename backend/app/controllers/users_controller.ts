@@ -72,6 +72,11 @@ export default class UsersController {
       return response.badRequest({ error: 'Sem clínica' })
     }
 
+    // Médico sem CRM não assina receita nem atestado (o documento sai sem CRM).
+    if (data.role === 'doctor' && (!data.crm || !data.crmUf)) {
+      return response.unprocessableEntity({ error: 'Informe o CRM e a UF do médico.' })
+    }
+
     // Email único na clínica (e globalmente, pra MVP)
     const exists = await User.findBy('email', data.email)
     if (exists) {

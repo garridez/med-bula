@@ -18,6 +18,8 @@ const UsersController = () => import('#controllers/users_controller')
 const AdminController = () => import('#controllers/admin_controller')
 const MedicationsController = () =>
   import('#controllers/medications_controller')
+const PlansController = () => import('#controllers/plans_controller')
+const LeadsController = () => import('#controllers/leads_controller')
 
 router.get('/', async () => ({ ok: true, app: 'med-bula', version: '0.5.0a' }))
 
@@ -29,6 +31,10 @@ router.post('/api/public/r/:token/verify', [DocumentDeliveryController, 'verify'
 router.post('/api/public/r/:token/dispense', [DocumentDeliveryController, 'dispense'])
 router.get('/api/public/r/:token/pdf', [DocumentDeliveryController, 'pdf'])
 router.get('/api/signature/callback', [SignatureController, 'callback'])
+
+// Landing (med.bula.com.br/): planos do catálogo e pedido de contato.
+router.get('/api/public/plans', [PlansController, 'publicIndex'])
+router.post('/api/public/leads', [LeadsController, 'store'])
 
 // ==========================================================================
 // API
@@ -85,6 +91,15 @@ router
             router.patch('/admin/clinics/:id', [AdminController, 'updateClinic'])
             router.delete('/admin/clinics/:id', [AdminController, 'destroyClinic'])
             router.post('/admin/impersonate', [AdminController, 'impersonate'])
+
+            // Catálogo da landing e pedidos de contato
+            router.get('/admin/plans', [PlansController, 'index'])
+            router.post('/admin/plans', [PlansController, 'store'])
+            router.patch('/admin/plans/:id', [PlansController, 'update'])
+            router.delete('/admin/plans/:id', [PlansController, 'destroy'])
+            router.get('/admin/leads', [LeadsController, 'index'])
+            router.patch('/admin/leads/:id', [LeadsController, 'update'])
+            router.delete('/admin/leads/:id', [LeadsController, 'destroy'])
           })
           .use(middleware.role(['super_admin']))
 

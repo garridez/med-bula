@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { DateTime } from 'luxon'
 import Patient from '#models/patient'
 import Appointment from '#models/appointment'
 import MedicalRecord from '#models/medical_record'
@@ -21,6 +22,49 @@ function scopeToClinic(query: any, ctx: HttpContext) {
   return query
 }
 
+/**
+ * O vine.date() entrega um Date do JS à meia-noite LOCAL do dia digitado.
+ * Converte para DateTime do Luxon pelos componentes locais, para o model
+ * guardar (e serializar) o mesmo dia, em qualquer fuso do container.
+ * Devolve `undefined` se o campo não veio, `null` se veio vazio e
+ * `false` se a data está fora da faixa aceitável para um nascimento.
+ */
+function normalizarNascimento(v: unknown): DateTime | null | undefined | false {
+  if (v === undefined) return undefined
+  if (v === null || v === '') return null
+  let dt: DateTime
+  if (v instanceof Date) {
+    dt = DateTime.fromObject({ year: v.getFullYear(), month: v.getMonth() + 1, day: v.getDate() })
+  } else if (DateTime.isDateTime(v)) {
+    dt = v.startOf('day')
+  } else {
+    dt = DateTime.fromISO(String(v).slice(0, 10))
+  }
+  if (!dt.isValid) return false
+  if (dt.year < 1900 || dt > DateTime.now().endOf('day')) return false
+  return dt
+}
+
+/** Paciente com o mesmo CPF na clínica (ativo ou removido). */
+function buscarPorCpf(clinicId: number, cpf: string, ignorarId?: number) {
+  const q = Patient.query().where('clinic_id', clinicId).where('cpf', cpf)
+  if (ignorarId) q.whereNot('id', ignorarId)
+  return q.first()
+}
+
+function respostaDuplicado(response: HttpContext['response'], existente: Patient) {
+  return response.conflict({
+    error: `Já existe um paciente com este CPF nesta clínica: ${existente.fullName}.`,
+    code: 'PACIENTE_DUPLICADO',
+    patient: { id: existente.id, fullName: existente.fullName, isActive: existente.isActive },
+  })
+}
+
+/** Corrida entre dois cadastros simultâneos: o índice único do banco segura. */
+function violouUnicidadeCpf(e: any) {
+  return e?.code === '23505' && String(e?.constraint ?? '').includes('cpf')
+}
+
 export default class PatientsController {
   /**
    * GET /api/patients?q=&limit=
@@ -37,10 +81,16 @@ export default class PatientsController {
     scopeToClinic(query, { auth } as HttpContext)
 
     if (q && q.length > 0) {
+      // CPF e telefone ficam só em dígitos no banco: "083.899" também acha.
+      const digitos = q.replace(/\D/g, '')
       query.where((b) => {
         b.whereILike('full_name', `%${q}%`)
         b.orWhereILike('cpf', `%${q}%`)
         b.orWhereILike('phone', `%${q}%`)
+        if (digitos.length >= 3 && digitos !== q) {
+          b.orWhere('cpf', 'like', `%${digitos}%`)
+          b.orWhere('phone', 'like', `%${digitos}%`)
+        }
       })
     }
 
@@ -71,17 +121,54 @@ export default class PatientsController {
     const data = await request.validateUsing(createPatientValidator)
     const user = auth.getUserOrFail()
 
-    if (!user.clinicId && user.role !== 'super_admin') {
-      return response.badRequest({ error: 'Usuário sem clínica associada' })
+    // Paciente sempre pertence a uma clínica. O super_admin não tem clínica:
+    // cadastra entrando como um usuário dela.
+    if (!user.clinicId) {
+      return response.badRequest({
+        error: 'Seu usuário não está ligado a uma clínica. Entre com um usuário da clínica para cadastrar pacientes.',
+      })
     }
 
-    const patient = await Patient.create({
-      ...data,
-      clinicId: user.clinicId!,
-      isActive: true,
-    } as any)
+    const nascimento = normalizarNascimento(data.birthDate)
+    if (nascimento === false) {
+      return response.unprocessableEntity({
+        errors: [{ field: 'birthDate', message: 'Data de nascimento inválida.' }],
+      })
+    }
+    const dados = { ...data, birthDate: nascimento ?? null }
 
-    return response.created({ data: patient })
+    if (dados.cpf) {
+      const existente = await buscarPorCpf(user.clinicId, dados.cpf)
+      if (existente && existente.isActive) return respostaDuplicado(response, existente)
+      if (existente) {
+        // Mesmo CPF de um paciente removido da lista: é a mesma pessoa.
+        // Reativa e atualiza com o que acabou de ser digitado; histórico e
+        // prontuário continuam (guarda mínima de 20 anos).
+        // Só sobrescreve o que veio preenchido: o formulário rápido da agenda
+        // não pode apagar e-mail, endereço ou dados clínicos antigos.
+        const preenchidos = Object.fromEntries(
+          Object.entries(dados).filter(([, v]) => v !== null && v !== undefined && v !== '')
+        )
+        existente.merge({ ...preenchidos, isActive: true } as any)
+        await existente.save()
+        return response.created({ data: existente, reactivated: true })
+      }
+    }
+
+    try {
+      const patient = await Patient.create({
+        ...dados,
+        clinicId: user.clinicId,
+        isActive: true,
+      } as any)
+      return response.created({ data: patient })
+    } catch (e) {
+      if (violouUnicidadeCpf(e) && dados.cpf) {
+        const existente = await buscarPorCpf(user.clinicId, dados.cpf)
+        if (existente) return respostaDuplicado(response, existente)
+      }
+      throw e
+    }
   }
 
   /**
@@ -95,8 +182,30 @@ export default class PatientsController {
     const patient = await query.first()
     if (!patient) return response.notFound({ error: 'Paciente não encontrado' })
 
-    patient.merge(data as any)
-    await patient.save()
+    const nascimento = normalizarNascimento(data.birthDate)
+    if (nascimento === false) {
+      return response.unprocessableEntity({
+        errors: [{ field: 'birthDate', message: 'Data de nascimento inválida.' }],
+      })
+    }
+    const dados: Record<string, unknown> = { ...data }
+    if (nascimento !== undefined) dados.birthDate = nascimento
+
+    if (data.cpf && data.cpf !== patient.cpf) {
+      const existente = await buscarPorCpf(patient.clinicId, data.cpf, patient.id)
+      if (existente) return respostaDuplicado(response, existente)
+    }
+
+    patient.merge(dados as any)
+    try {
+      await patient.save()
+    } catch (e) {
+      if (violouUnicidadeCpf(e) && data.cpf) {
+        const existente = await buscarPorCpf(patient.clinicId, data.cpf, patient.id)
+        if (existente) return respostaDuplicado(response, existente)
+      }
+      throw e
+    }
 
     return { data: patient }
   }

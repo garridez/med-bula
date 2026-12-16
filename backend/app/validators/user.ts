@@ -1,4 +1,5 @@
 import vine from '@vinejs/vine'
+import { campoCpf, campoTelefone, campoUf, campoCrm } from '#validators/campos'
 
 /**
  * Validator pra criação de usuário pelo admin.
@@ -16,13 +17,13 @@ export const createUserValidator = vine.compile(
     fullName: vine.string().trim().minLength(2),
     email: vine.string().email().normalizeEmail(),
     password: vine.string().minLength(6).maxLength(72),
-    phone: vine.string().trim().optional().nullable(),
-    cpf: vine.string().trim().optional().nullable(),
+    phone: campoTelefone(),
+    cpf: campoCpf(),
     address: vine.string().trim().optional().nullable(),
 
     // Doctor-specific
-    crm: vine.string().trim().optional().nullable(),
-    crmUf: vine.string().trim().fixedLength(2).optional().nullable(),
+    crm: campoCrm(),
+    crmUf: campoUf(),
     specialty: vine.string().trim().optional().nullable(),
     consultationPrice: vine.number().positive().optional().nullable(),
     signatureProvider: vine.string().trim().optional().nullable(),
@@ -35,13 +36,13 @@ export const updateUserValidator = vine.compile(
   vine.object({
     fullName: vine.string().trim().minLength(2).optional(),
     email: vine.string().email().normalizeEmail().optional(),
-    phone: vine.string().trim().optional().nullable(),
-    cpf: vine.string().trim().optional().nullable(),
+    phone: campoTelefone(),
+    cpf: campoCpf(),
     address: vine.string().trim().optional().nullable(),
     isActive: vine.boolean().optional(),
 
-    crm: vine.string().trim().optional().nullable(),
-    crmUf: vine.string().trim().fixedLength(2).optional().nullable(),
+    crm: campoCrm(),
+    crmUf: campoUf(),
     specialty: vine.string().trim().optional().nullable(),
     consultationPrice: vine.number().positive().optional().nullable(),
     signatureProvider: vine.string().trim().optional().nullable(),

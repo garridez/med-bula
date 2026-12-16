@@ -1,11 +1,20 @@
 <script setup lang="ts">
 import { usePatients, type Patient, type PatientInput } from '~/composables/usePatients'
 import { maskCPF, maskPhone, ageFromBirthDate, initials } from '~/utils/format'
+import { cpfValido, telefoneValido, nascimentoValido } from '~/utils/mascaras'
 
 const patientsApi = usePatients()
 
 const patients = ref<Patient[]>([])
-const search = ref('')
+// A busca da barra superior chega como ?q=
+const route = useRoute()
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+watch(
+  () => route.query.q,
+  (q) => {
+    if (typeof q === 'string' && q !== search.value) search.value = q
+  }
+)
 const loading = ref(false)
 const modalOpen = ref(false)
 const editing = ref<Patient | null>(null)
@@ -86,6 +95,20 @@ async function save() {
     error.value = 'Informe o nome do paciente'
     return
   }
+  const cpf = (formData.value.cpf ?? '').replace(/\D/g, '')
+  if (cpf && !cpfValido(cpf)) {
+    error.value = cpf.length < 11 ? 'CPF incompleto' : 'CPF inválido: confira os números'
+    return
+  }
+  const tel = (formData.value.phone ?? '').replace(/\D/g, '')
+  if (tel && !telefoneValido(tel)) {
+    error.value = 'Telefone inválido: use DDD + número'
+    return
+  }
+  if (!nascimentoValido(formData.value.birthDate)) {
+    error.value = 'Data de nascimento inválida'
+    return
+  }
   saving.value = true
   error.value = null
   try {
@@ -98,10 +121,7 @@ async function save() {
     await load()
   } catch (e: any) {
     error.value =
-      e?.data?.errors?.[0]?.message ||
-      e?.data?.error ||
-      e?.message ||
-      'Erro ao salvar paciente'
+      mensagemErro(e, 'Erro ao salvar paciente')
   } finally {
     saving.value = false
   }
@@ -113,7 +133,7 @@ async function remove(p: Patient) {
     await patientsApi.remove(p.id)
     await load()
   } catch (e: any) {
-    alert(e?.message || 'Erro ao remover')
+    alert(mensagemErro(e, 'Erro ao remover'))
   }
 }
 </script>
@@ -123,7 +143,7 @@ async function remove(p: Patient) {
     <!-- Header -->
     <div class="flex items-center justify-between gap-4 mb-6">
       <div>
-        <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Pacientes</h1>
+        <h1 class="page-title">Pacientes</h1>
         <p class="text-sm text-slate-500 mt-0.5">
           {{ patients.length }} paciente{{ patients.length === 1 ? '' : 's' }}
         </p>

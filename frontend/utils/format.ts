@@ -1,6 +1,7 @@
 /**
  * Helpers de formatação BR — datas, telefone, CPF, dinheiro.
  */
+import { aplicarMascara } from './mascaras'
 
 export function formatDateBR(iso: string | null | undefined): string {
   if (!iso) return ''
@@ -77,4 +78,10 @@ export function initials(name: string | null | undefined): string {
     .slice(0, 2)
     .map((s) => s[0]?.toUpperCase() ?? '')
     .join('')
+}
+
+/** CNPJ numérico ou alfanumérico formatado: 12.ABC.345/01DE-35. */
+export function maskCNPJ(value: string | null | undefined): string {
+  if (!value) return ''
+  return aplicarMascara('cnpj', value)
 }

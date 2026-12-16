@@ -81,7 +81,7 @@ async function openPdf(doc: Document) {
   try {
     await docsApi.openPdf(doc.id)
   } catch (e: any) {
-    alert(e?.message || 'Erro ao abrir PDF')
+    alert(mensagemErro(e, 'Erro ao abrir PDF'))
   }
 }
 
@@ -108,7 +108,7 @@ const pendingCount = computed(
   <div class="p-6 max-w-7xl mx-auto animate-fade-in">
     <div class="flex items-center justify-between mb-6">
       <div>
-        <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Documentos</h1>
+        <h1 class="page-title">Documentos</h1>
         <p class="text-sm text-slate-500 mt-0.5">
           Receitas, pedidos de exame e atestados emitidos
         </p>

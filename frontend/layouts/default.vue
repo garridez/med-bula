@@ -3,6 +3,7 @@ import { useAuthStore } from '~/stores/auth'
 
 const auth = useAuthStore()
 const route = useRoute()
+const router = useRouter()
 
 interface NavItem {
   label: string
@@ -11,173 +12,254 @@ interface NavItem {
   show: () => boolean
 }
 
-const nav = computed<NavItem[]>(() => [
-  {
-    label: 'Agenda',
-    path: '/agenda',
-    icon: 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z',
-    show: () => auth.canAccessAgenda,
-  },
-  {
-    label: 'Pacientes',
-    path: '/pacientes',
-    icon: 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z',
-    show: () => !auth.isSuperAdmin,
-  },
-  {
-    label: 'Documentos',
-    path: '/documentos',
-    icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
-    show: () => auth.canAccessDocumentos,
-  },
-  {
-    label: 'Convênios',
-    path: '/convenios',
-    icon: 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z',
-    show: () => auth.isClinicAdmin,
-  },
-  {
-    label: 'Financeiro',
-    path: '/financeiro',
-    icon: 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
-    show: () => auth.isClinicAdmin,
-  },
-  {
-    label: 'Médicos',
-    path: '/medicos',
-    icon: 'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10',
-    show: () => auth.isAdmin,
-  },
+// Ícones de traço (24x24, stroke 1.9) no padrão dos mockups de dez/2026.
+const I = {
+  inicio: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  agenda: 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM16 3v4M8 3v4M3 10h18',
+  pacientes: 'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM2 21a7 7 0 0 1 14 0M17 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3',
+  documentos: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6',
+  financeiro: 'M12 2v20M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.6 7 6.5 9.2 9.3 12 10s5 1.6 5 3.5-2.2 3-5 3-5-1.1-5-3',
+  convenios: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',
+  medicos: 'M6 3v6a4 4 0 0 0 8 0V3M10 13v2a5 5 0 0 0 10 0v-1M20 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  secretarias: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM5 21a7 7 0 0 1 14 0',
+  clinicas: 'M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M3 21h18M8 7h4M8 11h4M8 15h4',
+  metricas: 'M3 3v18h18M7 15l4-4 3 3 5-6',
+  planos: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01',
+  contatos: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6',
+  config: 'M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15.1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.2V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+}
+
+const principal = computed<NavItem[]>(() => [
+  { label: 'Início', path: '/inicio', icon: I.inicio, show: () => auth.canAccessAgenda },
+  { label: 'Agenda', path: '/agenda', icon: I.agenda, show: () => auth.canAccessAgenda },
+  { label: 'Pacientes', path: '/pacientes', icon: I.pacientes, show: () => !auth.isSuperAdmin },
+  { label: 'Documentos', path: '/documentos', icon: I.documentos, show: () => auth.canAccessDocumentos },
+])
+
+const gestao = computed<NavItem[]>(() => [
+  { label: 'Financeiro', path: '/financeiro', icon: I.financeiro, show: () => auth.isClinicAdmin },
+  { label: 'Convênios', path: '/convenios', icon: I.convenios, show: () => auth.isClinicAdmin },
+  { label: 'Médicos', path: '/medicos', icon: I.medicos, show: () => auth.isAdmin },
   {
     label: 'Secretárias',
     path: '/secretarias',
-    icon: 'M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z',
+    icon: I.secretarias,
     show: () => auth.isAdmin || (auth.isDoctor && auth.isConsultorio),
-  },
-  {
-    label: 'Clínicas',
-    path: '/admin/clinicas',
-    icon: 'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4',
-    show: () => auth.isSuperAdmin,
-  },
-  {
-    label: 'Métricas',
-    path: '/admin/metricas',
-    icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z',
-    show: () => auth.isSuperAdmin,
-  },
-  {
-    label: 'Configurações',
-    path: '/configuracoes',
-    icon: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z',
-    show: () => true,
   },
 ])
 
-const visibleNav = computed(() => nav.value.filter((n) => n.show()))
+const plataforma = computed<NavItem[]>(() => [
+  { label: 'Clínicas', path: '/admin/clinicas', icon: I.clinicas, show: () => auth.isSuperAdmin },
+  { label: 'Planos', path: '/admin/planos', icon: I.planos, show: () => auth.isSuperAdmin },
+  { label: 'Contatos', path: '/admin/contatos', icon: I.contatos, show: () => auth.isSuperAdmin },
+  { label: 'Métricas', path: '/admin/metricas', icon: I.metricas, show: () => auth.isSuperAdmin },
+])
 
-const initials = computed(() => {
-  if (!auth.user?.fullName) return '?'
-  return auth.user.fullName
+const grupos = computed(() =>
+  [
+    { titulo: '', itens: principal.value.filter((n) => n.show()) },
+    { titulo: 'Gestão', itens: gestao.value.filter((n) => n.show()) },
+    { titulo: 'Plataforma', itens: plataforma.value.filter((n) => n.show()) },
+  ].filter((g) => g.itens.length > 0)
+)
+
+// ---- Menu recolhido (guardado por navegador) ----
+const recolhido = useState('mb_menu_recolhido', () => false)
+onMounted(() => {
+  try {
+    const salvo = localStorage.getItem('mb_menu_recolhido')
+    recolhido.value = salvo !== null ? salvo === '1' : window.innerWidth < 1024
+  } catch {
+    recolhido.value = window.innerWidth < 1024
+  }
+})
+function alternarMenu() {
+  recolhido.value = !recolhido.value
+  try {
+    localStorage.setItem('mb_menu_recolhido', recolhido.value ? '1' : '0')
+  } catch {}
+}
+
+// ---- Busca de paciente na barra superior ----
+const busca = ref('')
+function buscar() {
+  const q = busca.value.trim()
+  router.push({ path: '/pacientes', query: q ? { q } : {} })
+}
+
+const initials = (nome?: string | null) =>
+  (nome || '?')
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
     .map((s) => s[0]?.toUpperCase())
     .join('')
+
+const clinicaNome = computed(() => auth.user?.clinic?.name || 'med.bula')
+const planoLabel = computed(() => {
+  if (auth.isSuperAdmin) return 'Plataforma'
+  return auth.isConsultorio ? 'Plano Consultório' : auth.isClinica ? 'Plano Clínica' : ''
 })
 
 const roleLabel = computed(() => {
   if (auth.role === 'super_admin') return 'Super Admin'
   if (auth.role === 'admin') return 'Administrador'
-  if (auth.role === 'doctor') {
-    return auth.isConsultorio ? 'Médico (Consultório)' : 'Médico'
-  }
+  if (auth.role === 'doctor') return auth.user?.specialty || 'Médico'
   if (auth.role === 'secretary') return 'Secretária'
   return ''
 })
 
 const isActive = (path: string) =>
-  path === '/agenda'
-    ? route.path === '/' || route.path.startsWith('/agenda')
+  path === '/inicio'
+    ? route.path.startsWith('/inicio')
     : route.path.startsWith(path)
+
+const linkClass = (path: string) => [
+  'flex items-center gap-3 rounded-[10px] text-[14.5px] min-h-[44px] transition-colors',
+  recolhido.value ? 'justify-center px-0' : 'px-3',
+  isActive(path)
+    ? 'bg-bula-50 text-bula-700 font-bold'
+    : 'text-slate-700 font-semibold hover:bg-slate-100 hover:text-slate-900',
+]
 </script>
 
 <template>
-  <div class="min-h-screen flex bg-slate-50">
-    <aside class="w-64 bg-white border-r border-slate-200 flex flex-col">
-      <!-- Logo -->
-      <div class="px-6 py-5 border-b border-slate-100">
-        <div class="flex items-center gap-2.5">
-          <div
-            class="w-9 h-9 bg-bula-500 rounded-lg flex items-center justify-center shadow-sm"
-          >
-            <svg viewBox="0 0 100 100" class="w-6 h-6" fill="white">
-              <path
-                d="M20 15 L20 85 L55 85 C72 85 80 75 80 60 C80 52 76 46 70 43 C75 40 78 35 78 28 C78 18 70 15 55 15 Z M35 28 L52 28 C58 28 62 31 62 36 C62 41 58 44 52 44 L35 44 Z M35 56 L54 56 C61 56 65 60 65 65 C65 70 61 73 54 73 L35 73 Z"
-              />
-            </svg>
-          </div>
-          <div>
-            <div class="font-bold text-slate-900 text-base leading-tight">
-              med.bula
-            </div>
-            <div class="text-[11px] text-slate-500 leading-tight">
-              {{ auth.user?.clinic?.name || 'med.bula' }}
-            </div>
-          </div>
-        </div>
+  <div class="min-h-screen flex bg-[#f6f7f9]">
+    <aside
+      class="shrink-0 sticky top-0 h-screen bg-white border-r border-slate-200 flex flex-col gap-5 py-5 transition-[width] duration-200"
+      :class="recolhido ? 'w-[76px] px-2.5' : 'w-[248px] px-3.5'"
+      aria-label="Menu principal"
+    >
+      <NuxtLink to="/" class="flex" :class="recolhido ? 'justify-center' : 'px-2'" aria-label="med.bula — início">
+        <BulaLogo v-if="!recolhido" :height="34" />
+        <BulaLogo v-else variant="symbol" :height="34" />
+      </NuxtLink>
+
+      <div
+        class="flex items-center gap-2.5 rounded-xl border border-slate-200 min-h-[44px]"
+        :class="recolhido ? 'justify-center p-1.5' : 'p-2.5'"
+        :title="clinicaNome"
+      >
+        <span class="w-8 h-8 rounded-lg bg-bula-100 text-bula-700 font-extrabold text-[13px] flex items-center justify-center shrink-0">
+          {{ initials(clinicaNome) }}
+        </span>
+        <span v-if="!recolhido" class="min-w-0">
+          <span class="block text-[13.5px] font-bold text-slate-900 truncate">{{ clinicaNome }}</span>
+          <span class="block text-xs text-slate-500 truncate">{{ planoLabel }}</span>
+        </span>
       </div>
 
-      <!-- Nav -->
-      <nav class="flex-1 px-3 py-4 space-y-0.5">
-        <NuxtLink
-          v-for="item in visibleNav"
-          :key="item.path"
-          :to="item.path"
-          class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors"
-          :class="
-            isActive(item.path)
-              ? 'bg-bula-50 text-bula-700'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-          "
-        >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="item.icon" />
-          </svg>
-          {{ item.label }}
-        </NuxtLink>
+      <nav class="flex-1 overflow-y-auto flex flex-col gap-4 -mx-1 px-1">
+        <div v-for="g in grupos" :key="g.titulo || 'principal'" class="flex flex-col gap-0.5">
+          <span
+            v-if="g.titulo && !recolhido"
+            class="px-3 pb-1.5 text-[11.5px] font-bold uppercase tracking-[0.08em] text-slate-500"
+          >{{ g.titulo }}</span>
+          <span v-else-if="g.titulo" class="mx-2.5 mb-2 h-px bg-slate-200" />
+          <NuxtLink
+            v-for="item in g.itens"
+            :key="item.path"
+            :to="item.path"
+            :class="linkClass(item.path)"
+            :title="recolhido ? item.label : undefined"
+            :aria-label="recolhido ? item.label : undefined"
+            :aria-current="isActive(item.path) ? 'page' : undefined"
+          >
+            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path :d="item.icon" />
+            </svg>
+            <span v-if="!recolhido">{{ item.label }}</span>
+          </NuxtLink>
+        </div>
       </nav>
 
-      <!-- User card -->
-      <div class="border-t border-slate-100 p-3">
-        <div class="flex items-center gap-3 px-2 py-2">
-          <div
-            class="w-9 h-9 rounded-full bg-bula-500 text-white font-semibold flex items-center justify-center text-sm shrink-0"
-          >
-            {{ initials }}
-          </div>
-          <div class="flex-1 min-w-0">
-            <div class="text-sm font-medium text-slate-900 truncate">
-              {{ auth.user?.fullName }}
-            </div>
-            <div class="text-xs text-slate-500 truncate">{{ roleLabel }}</div>
-          </div>
+      <div class="flex flex-col gap-2.5">
+        <NuxtLink
+          to="/configuracoes"
+          :class="linkClass('/configuracoes')"
+          :title="recolhido ? 'Configurações' : undefined"
+          :aria-label="recolhido ? 'Configurações' : undefined"
+        >
+          <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path :d="I.config" />
+          </svg>
+          <span v-if="!recolhido">Configurações</span>
+        </NuxtLink>
+
+        <div
+          class="flex items-center gap-2.5 border-t border-slate-200 pt-3"
+          :class="recolhido ? 'flex-col' : 'px-1.5'"
+        >
+          <span class="w-9 h-9 rounded-full bg-marinho-900 text-white font-bold text-[13px] flex items-center justify-center shrink-0" :title="auth.user?.fullName || ''">
+            {{ initials(auth.user?.fullName) }}
+          </span>
+          <span v-if="!recolhido" class="flex-1 min-w-0">
+            <span class="block text-[13.5px] font-bold text-slate-900 truncate">{{ auth.user?.fullName }}</span>
+            <span class="block text-xs text-slate-500 truncate">{{ roleLabel }}</span>
+          </span>
           <button
+            type="button"
             @click="auth.logout()"
-            class="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            class="w-9 h-9 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center"
+            aria-label="Sair"
             title="Sair"
           >
-            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 17l5-5-5-5M20 12H9M12 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7" />
             </svg>
           </button>
         </div>
       </div>
     </aside>
 
-    <main class="flex-1 overflow-auto">
-      <slot />
-    </main>
+    <div class="flex-1 min-w-0 flex flex-col">
+      <header class="sticky top-0 z-20 flex flex-wrap items-center gap-3 bg-white border-b border-slate-200 px-5 py-3 lg:pr-8">
+        <button
+          type="button"
+          @click="alternarMenu"
+          class="w-11 h-11 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center justify-center"
+          :aria-label="recolhido ? 'Expandir menu' : 'Recolher menu'"
+          :title="recolhido ? 'Expandir menu' : 'Recolher menu'"
+        >
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16" />
+          </svg>
+        </button>
+
+        <form
+          v-if="!auth.isSuperAdmin"
+          role="search"
+          class="flex-1 min-w-[200px] max-w-[520px] flex items-center gap-2.5 h-11 px-3.5 rounded-xl border border-slate-200 bg-[#f6f7f9] text-slate-500 focus-within:border-bula-500 focus-within:ring-2 focus-within:ring-bula-500/15"
+          @submit.prevent="buscar"
+        >
+          <svg class="w-[18px] h-[18px] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
+          </svg>
+          <label for="busca-paciente" class="sr-only">Buscar paciente</label>
+          <input
+            id="busca-paciente"
+            v-model="busca"
+            type="search"
+            placeholder="Buscar paciente por nome, CPF ou telefone"
+            class="flex-1 min-w-0 bg-transparent text-[14.5px] text-slate-900 placeholder:text-slate-500"
+          />
+        </form>
+
+        <div class="ml-auto flex items-center gap-2.5">
+          <NuxtLink
+            v-if="auth.canAccessAgenda && !route.path.startsWith('/agenda')"
+            :to="{ path: '/agenda', query: { nova: '1' } }"
+            class="btn-primary"
+          >
+            <svg class="w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            Nova consulta
+          </NuxtLink>
+        </div>
+      </header>
+
+      <main class="flex-1 min-w-0">
+        <slot />
+      </main>
+    </div>
   </div>
 </template>

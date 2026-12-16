@@ -97,6 +97,11 @@ export default class AdminController {
   async createClinic({ request, response }: HttpContext) {
     const data = await request.validateUsing(createClinicValidator)
 
+    // No plano consultório o gestor é o médico: sem CRM ele não assina documento.
+    if (data.clinic.plan === 'consultorio' && (!data.initialUser.crm || !data.initialUser.crmUf)) {
+      return response.unprocessableEntity({ error: 'Informe o CRM e a UF do médico.' })
+    }
+
     // Email globalmente único
     const dup = await User.findBy('email', data.initialUser.email)
     if (dup) {

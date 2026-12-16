@@ -83,8 +83,8 @@ async function onOtpComplete(code: string) {
 async function onDispense() {
   if (dispensing.value) return
   cnpjError.value = null
-  if (!cnpj.value || cnpj.value.replace(/\D/g, '').length < 14) {
-    cnpjError.value = 'Digite o CNPJ completo (14 dígitos).'
+  if (!cnpj.value || cnpj.value.replace(/[^0-9A-Za-z]/g, '').length < 14) {
+    cnpjError.value = 'Digite o CNPJ completo (14 caracteres).'
     return
   }
   dispensing.value = true
@@ -105,18 +105,6 @@ async function onDispense() {
   }
 }
 
-function formatCnpjMask(v: string): string {
-  const d = v.replace(/\D/g, '').slice(0, 14)
-  if (d.length <= 2) return d
-  if (d.length <= 5) return `${d.slice(0, 2)}.${d.slice(2)}`
-  if (d.length <= 8) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5)}`
-  if (d.length <= 12) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8)}`
-  return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`
-}
-
-function onCnpjInput(e: Event) {
-  cnpj.value = formatCnpjMask((e.target as HTMLInputElement).value)
-}
 
 function printPdf() {
   if (import.meta.client && pdfPath.value) {
@@ -278,12 +266,12 @@ const titleByType = computed(() => {
             <div class="space-y-3">
               <div>
                 <label class="label">{{ meta.dispensing.cnpjLabel }}</label>
+                <!-- CNPJ alfanumérico (desde 07/2026): aceita letras nas 12 primeiras posições -->
                 <input
+                  v-model="cnpj"
+                  v-mask="'cnpj'"
                   type="text"
-                  :value="cnpj"
-                  @input="onCnpjInput"
-                  class="input font-mono"
-                  inputmode="numeric"
+                  class="input font-mono uppercase"
                   placeholder="00.000.000/0000-00"
                   :disabled="dispensing"
                 />
@@ -293,6 +281,7 @@ const titleByType = computed(() => {
                 <input
                   v-model="pharmacyName"
                   type="text"
+                  maxlength="200"
                   class="input"
                   placeholder="Nome / razão social"
                   :disabled="dispensing"

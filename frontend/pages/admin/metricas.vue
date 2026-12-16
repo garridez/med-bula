@@ -36,7 +36,7 @@ const newDelta = computed(() => {
 <template>
   <div class="p-8">
     <div class="max-w-7xl mx-auto">
-      <h1 class="text-2xl font-bold text-slate-900 mb-1">Métricas globais</h1>
+      <h1 class="page-title mb-1">Métricas globais</h1>
       <p class="text-sm text-slate-500 mb-6">
         Visão da plataforma — todas as clínicas.
       </p>
@@ -55,7 +55,7 @@ const newDelta = computed(() => {
       <template v-else-if="metrics">
         <!-- KPIs principais -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <div class="text-xs uppercase tracking-wide text-slate-500 font-semibold">
               Clínicas ativas
             </div>
@@ -68,7 +68,7 @@ const newDelta = computed(() => {
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <div class="text-xs uppercase tracking-wide text-slate-500 font-semibold">
               MRR (mensalidades)
             </div>
@@ -80,7 +80,7 @@ const newDelta = computed(() => {
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <div class="text-xs uppercase tracking-wide text-slate-500 font-semibold">
               Novas este mês
             </div>
@@ -98,7 +98,7 @@ const newDelta = computed(() => {
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <div class="text-xs uppercase tracking-wide text-slate-500 font-semibold">
               Cancelaram este mês
             </div>
@@ -110,7 +110,7 @@ const newDelta = computed(() => {
         </div>
 
         <!-- Por status -->
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
+        <div class="bg-white rounded-2xl border border-slate-200 p-5">
           <h2 class="text-sm font-semibold text-slate-900 mb-4">
             Distribuição por status
           </h2>

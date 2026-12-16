@@ -92,7 +92,7 @@ async function openDoc(doc: { id: string }) {
   try {
     await docsApi.openPdf(doc.id)
   } catch (e: any) {
-    error.value = e?.message || 'Erro ao abrir PDF'
+    error.value = mensagemErro(e, 'Erro ao abrir PDF')
   }
 }
 

@@ -49,8 +49,8 @@ export const useAuthStore = defineStore('auth', {
       const role = this.user?.role
       if (role === 'super_admin') return '/admin/clinicas'
       if (role === 'admin') return '/financeiro'
-      // doctor + secretary → agenda
-      return '/agenda'
+      // doctor + secretary → painel do dia
+      return '/inicio'
     },
     isSecretary: (s) => s.user?.role === 'secretary',
     isDoctor: (s) => s.user?.role === 'doctor',

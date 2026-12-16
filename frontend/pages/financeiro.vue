@@ -188,7 +188,7 @@ const statusBadge = (s: string) => {
     <div class="max-w-7xl mx-auto">
       <!-- Header -->
       <div class="mb-6">
-        <h1 class="text-2xl font-bold text-slate-900">Financeiro</h1>
+        <h1 class="page-title">Financeiro</h1>
         <p class="text-sm text-slate-500 mt-0.5">
           Visão geral do faturamento e pagamentos.
         </p>
@@ -225,6 +225,8 @@ const statusBadge = (s: string) => {
             <input
               v-model="customFrom"
               type="date"
+              min="2020-01-01"
+              max="2099-12-31"
               class="text-xs border-0 px-1 py-0.5 focus:outline-none focus:ring-0"
             />
           </div>
@@ -235,6 +237,8 @@ const statusBadge = (s: string) => {
             <input
               v-model="customTo"
               type="date"
+              min="2020-01-01"
+              max="2099-12-31"
               class="text-xs border-0 px-1 py-0.5 focus:outline-none focus:ring-0"
             />
           </div>
@@ -280,7 +284,7 @@ const statusBadge = (s: string) => {
       <template v-else-if="report">
         <!-- Cards -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <div class="text-xs uppercase tracking-wide text-slate-500 font-semibold">
               Faturamento
             </div>
@@ -298,7 +302,7 @@ const statusBadge = (s: string) => {
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <div class="text-xs uppercase tracking-wide text-slate-500 font-semibold">
               Recebido em mãos
             </div>
@@ -310,7 +314,7 @@ const statusBadge = (s: string) => {
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <div class="text-xs uppercase tracking-wide text-slate-500 font-semibold">
               Consultas pagas
             </div>
@@ -322,7 +326,7 @@ const statusBadge = (s: string) => {
             </div>
           </div>
 
-          <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <div class="text-xs uppercase tracking-wide text-slate-500 font-semibold">
               Pendentes / Faltas
             </div>
@@ -339,7 +343,7 @@ const statusBadge = (s: string) => {
         <!-- Gráficos lado a lado -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
           <!-- Quebra por método -->
-          <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <h2 class="text-sm font-semibold text-slate-900 mb-4">
               Recebimento por método
             </h2>
@@ -376,7 +380,7 @@ const statusBadge = (s: string) => {
           </div>
 
           <!-- Por dia -->
-          <div class="bg-white rounded-xl border border-slate-200 p-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <h2 class="text-sm font-semibold text-slate-900 mb-4">
               Receita por dia
             </h2>
@@ -427,7 +431,7 @@ const statusBadge = (s: string) => {
         </div>
 
         <!-- Tabela de pagamentos -->
-        <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
           <div class="px-5 py-3 border-b border-slate-100 flex items-center justify-between">
             <h2 class="text-sm font-semibold text-slate-900">
               Pagamentos do período

@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { useAdmin, type AdminClinic } from '~/composables/useAdmin'
+import { numeroOuNulo, cpfValido, telefoneValido, cnpjValido } from '~/utils/mascaras'
+import { mensagemErro } from '~/utils/erros'
+import { maskCNPJ } from '~/utils/format'
 
 definePageMeta({ layout: 'default' })
 
@@ -20,7 +23,7 @@ const createForm = reactive({
     phone: '',
     address: '',
     plan: 'consultorio' as 'consultorio' | 'clinica',
-    monthlyFee: '' as number | string,
+    monthlyFee: null as number | null,
     subscriptionStatus: 'active' as 'active' | 'trial',
   },
   initialUser: {
@@ -32,7 +35,7 @@ const createForm = reactive({
     crm: '',
     crmUf: 'MG',
     specialty: '',
-    consultationPrice: '' as number | string,
+    consultationPrice: null as number | null,
   },
 })
 const creating = ref(false)
@@ -49,7 +52,7 @@ async function load() {
     })
     clinics.value = res.data
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao carregar clínicas'
+    error.value = mensagemErro(e, 'Erro ao carregar clínicas')
   } finally {
     loading.value = false
   }
@@ -69,7 +72,7 @@ function resetCreateForm() {
     phone: '',
     address: '',
     plan: 'consultorio',
-    monthlyFee: '',
+    monthlyFee: null,
     subscriptionStatus: 'active',
   }
   createForm.initialUser = {
@@ -81,7 +84,7 @@ function resetCreateForm() {
     crm: '',
     crmUf: 'MG',
     specialty: '',
-    consultationPrice: '',
+    consultationPrice: null,
   }
   createError.value = ''
 }
@@ -104,6 +107,24 @@ async function submitCreate() {
     createError.value = 'Nome, email e senha do gestor são obrigatórios (senha 6+)'
     return
   }
+  if (c.cnpj && !cnpjValido(c.cnpj)) {
+    createError.value = 'CNPJ inválido: confira os 14 caracteres'
+    return
+  }
+  for (const tel of [c.phone, u.phone]) {
+    if (tel && !telefoneValido(tel)) {
+      createError.value = 'Telefone inválido: use DDD + número'
+      return
+    }
+  }
+  if (u.cpf && !cpfValido(u.cpf)) {
+    createError.value = 'CPF do médico inválido: confira os números'
+    return
+  }
+  if (c.plan === 'consultorio' && (!u.crm.trim() || u.crmUf.trim().length !== 2)) {
+    createError.value = 'Informe o CRM e a UF do médico'
+    return
+  }
 
   creating.value = true
   try {
@@ -114,7 +135,7 @@ async function submitCreate() {
         phone: c.phone || null,
         address: c.address || null,
         plan: c.plan,
-        monthlyFee: c.monthlyFee !== '' ? Number(c.monthlyFee) : null,
+        monthlyFee: numeroOuNulo(c.monthlyFee),
         subscriptionStatus: c.subscriptionStatus,
       },
       initialUser: {
@@ -122,21 +143,17 @@ async function submitCreate() {
         email: u.email.trim(),
         password: u.password,
         phone: u.phone || null,
-        cpf: u.cpf || null,
+        cpf: c.plan === 'consultorio' ? u.cpf || null : null,
         crm: c.plan === 'consultorio' ? u.crm || null : null,
         crmUf: c.plan === 'consultorio' ? u.crmUf || null : null,
         specialty: c.plan === 'consultorio' ? u.specialty || null : null,
-        consultationPrice:
-          c.plan === 'consultorio' && u.consultationPrice !== ''
-            ? Number(u.consultationPrice)
-            : null,
+        consultationPrice: c.plan === 'consultorio' ? numeroOuNulo(u.consultationPrice) : null,
       },
     })
     showCreateModal.value = false
     await load()
   } catch (e: any) {
-    createError.value =
-      e?.data?.error || e?.data?.errors?.[0]?.message || 'Erro ao criar'
+    createError.value = mensagemErro(e, 'Erro ao criar')
   } finally {
     creating.value = false
   }
@@ -180,7 +197,7 @@ function navTo(id: number) {
     <div class="max-w-7xl mx-auto">
       <div class="flex items-center justify-between mb-6">
         <div>
-          <h1 class="text-2xl font-bold text-slate-900">Clínicas</h1>
+          <h1 class="page-title">Clínicas</h1>
           <p class="text-sm text-slate-500 mt-0.5">
             Gestão de assinantes da plataforma.
           </p>
@@ -228,7 +245,7 @@ function navTo(id: number) {
         {{ error }}
       </div>
 
-      <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div v-if="loading" class="p-8 text-center text-slate-500 text-sm">
           Carregando…
         </div>
@@ -260,7 +277,7 @@ function navTo(id: number) {
               <td class="px-4 py-3 font-medium text-slate-900">
                 {{ c.name }}
                 <div class="text-xs font-normal text-slate-500">
-                  {{ c.cnpj || 'sem CNPJ' }}
+                  {{ c.cnpj ? maskCNPJ(c.cnpj) : 'sem CNPJ' }}
                 </div>
               </td>
               <td class="px-4 py-3 text-slate-600">{{ planLabels[c.plan] }}</td>
@@ -310,17 +327,29 @@ function navTo(id: number) {
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="label">Nome *</label>
-                <input v-model="createForm.clinic.name" type="text" class="input" />
+                <input v-model="createForm.clinic.name" type="text" maxlength="150" class="input" />
               </div>
               <div>
                 <label class="label">CNPJ</label>
-                <input v-model="createForm.clinic.cnpj" type="text" class="input" />
+                <input
+                  v-model="createForm.clinic.cnpj"
+                  v-mask="'cnpj'"
+                  type="text"
+                  placeholder="00.000.000/0000-00"
+                  class="input uppercase"
+                />
               </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="label">Telefone</label>
-                <input v-model="createForm.clinic.phone" type="text" class="input" />
+                <input
+                  v-model="createForm.clinic.phone"
+                  v-mask="'telefone'"
+                  type="tel"
+                  placeholder="(00) 0000-0000"
+                  class="input"
+                />
               </div>
               <div>
                 <label class="label">Plano *</label>
@@ -332,16 +361,17 @@ function navTo(id: number) {
             </div>
             <div>
               <label class="label">Endereço</label>
-              <input v-model="createForm.clinic.address" type="text" class="input" />
+              <input v-model="createForm.clinic.address" type="text" maxlength="300" class="input" />
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label class="label">Mensalidade SaaS (R$)</label>
-                <input
+                <CampoNumero
                   v-model="createForm.clinic.monthlyFee"
-                  type="number"
-                  step="0.01"
-                  min="0"
+                  :casas="2"
+                  :inteiros="6"
+                  moeda
+                  placeholder="0,00"
                   class="input"
                 />
               </div>
@@ -378,6 +408,8 @@ function navTo(id: number) {
                 <input
                   v-model="createForm.initialUser.fullName"
                   type="text"
+                  maxlength="150"
+                  autocomplete="off"
                   class="input"
                 />
               </div>
@@ -386,6 +418,8 @@ function navTo(id: number) {
                 <input
                   v-model="createForm.initialUser.email"
                   type="email"
+                  maxlength="254"
+                  autocomplete="off"
                   class="input"
                 />
               </div>
@@ -396,15 +430,19 @@ function navTo(id: number) {
                 <input
                   v-model="createForm.initialUser.password"
                   type="text"
+                  maxlength="72"
+                  autocomplete="new-password"
                   class="input"
-                  placeholder="Min 6 chars"
+                  placeholder="Mínimo 6 caracteres"
                 />
               </div>
               <div>
                 <label class="label">Telefone</label>
                 <input
                   v-model="createForm.initialUser.phone"
-                  type="text"
+                  v-mask="'telefone'"
+                  type="tel"
+                  placeholder="(00) 00000-0000"
                   class="input"
                 />
               </div>
@@ -412,38 +450,56 @@ function navTo(id: number) {
             <template v-if="createForm.clinic.plan === 'consultorio'">
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label class="label">CRM</label>
+                  <label class="label">CRM *</label>
                   <input
                     v-model="createForm.initialUser.crm"
+                    v-mask="'crm'"
                     type="text"
+                    placeholder="Só números"
                     class="input"
                   />
                 </div>
                 <div>
-                  <label class="label">UF</label>
+                  <label class="label">UF *</label>
                   <input
                     v-model="createForm.initialUser.crmUf"
+                    v-mask="'uf'"
                     type="text"
-                    maxlength="2"
+                    placeholder="MG"
                     class="input uppercase"
                   />
                 </div>
                 <div>
                   <label class="label">Preço consulta (R$)</label>
-                  <input
+                  <CampoNumero
                     v-model="createForm.initialUser.consultationPrice"
-                    type="number"
-                    step="0.01"
-                    min="0"
+                    :casas="2"
+                    :inteiros="5"
+                    moeda
+                    placeholder="0,00"
                     class="input"
                   />
                 </div>
+              </div>
+              <div>
+                <label class="label">CPF do médico</label>
+                <input
+                  v-model="createForm.initialUser.cpf"
+                  v-mask="'cpf'"
+                  type="text"
+                  placeholder="000.000.000-00"
+                  class="input"
+                />
+                <p class="mt-1 text-[11px] text-slate-500">
+                  O mesmo do certificado digital (Vidaas): é com ele que o médico assina receitas.
+                </p>
               </div>
               <div>
                 <label class="label">Especialidade</label>
                 <input
                   v-model="createForm.initialUser.specialty"
                   type="text"
+                  maxlength="120"
                   class="input"
                 />
               </div>

@@ -8,6 +8,16 @@ import {
 import { usePatients, type Patient } from '~/composables/usePatients'
 import { useInsurances, type InsuranceForDoctor } from '~/composables/useInsurances'
 import { useAuthStore } from '~/stores/auth'
+import { maskCPF, maskPhone } from '~/utils/format'
+import {
+  numeroOuNulo,
+  dataLocalISO,
+  horaLocal,
+  cpfValido,
+  telefoneValido,
+  nascimentoValido,
+} from '~/utils/mascaras'
+import { mensagemErro } from '~/utils/erros'
 
 const props = defineProps<{
   open: boolean
@@ -48,10 +58,81 @@ const form = reactive({
   durationMinutes: 30,
   reason: '',
   notes: '',
-  price: '' as string,
-  copayAmount: '' as string,
+  price: null as number | null,
+  copayAmount: null as number | null,
   status: 'scheduled' as AppointmentStatus,
 })
+
+/**
+ * Cadastro rápido do paciente sem sair da agenda: só o que a recepção sabe
+ * na hora do telefonema. O resto do cadastro fica na ficha do paciente.
+ */
+const novoPaciente = reactive({
+  ativo: false,
+  fullName: '',
+  cpf: '',
+  phone: '',
+  birthDate: '',
+  gender: '' as '' | 'M' | 'F' | 'O',
+})
+/** Paciente já existente com o CPF digitado (resposta 409 da API). */
+const duplicado = ref<{ id: number; fullName: string } | null>(null)
+/** Paciente criado nesta abertura do modal (para o aviso se o agendamento falhar). */
+const pacienteCriado = ref(false)
+const buscaFeita = ref('')
+const hoje = dataLocalISO()
+
+const so = (v: string) => v.replace(/\D/g, '')
+const avisoCpfNovo = computed(() => {
+  const d = so(novoPaciente.cpf)
+  if (!d) return null
+  if (d.length < 11) return 'CPF incompleto'
+  return cpfValido(d) ? null : 'CPF inválido: confira os números'
+})
+const avisoTelNovo = computed(() => {
+  const d = so(novoPaciente.phone)
+  if (!d) return null
+  if (d.length < 10) return 'Telefone incompleto: DDD + número'
+  return telefoneValido(d) ? null : 'Telefone inválido'
+})
+
+function limparNovoPaciente() {
+  novoPaciente.ativo = false
+  novoPaciente.fullName = ''
+  novoPaciente.cpf = ''
+  novoPaciente.phone = ''
+  novoPaciente.birthDate = ''
+  novoPaciente.gender = ''
+  duplicado.value = null
+}
+
+/** Abre o cadastro rápido aproveitando o que foi digitado na busca. */
+function abrirNovoPaciente() {
+  const q = patientQuery.value.trim()
+  limparNovoPaciente()
+  novoPaciente.ativo = true
+  const d = so(q)
+  if (/[a-zA-ZÀ-ÿ]/.test(q)) novoPaciente.fullName = q
+  else if (d.length === 11 && cpfValido(d)) novoPaciente.cpf = d
+  else if (d.length >= 10) novoPaciente.phone = d
+  showPatientDropdown.value = false
+  error.value = null
+}
+
+function voltarParaBusca() {
+  limparNovoPaciente()
+  error.value = null
+}
+
+function usarDuplicado() {
+  if (!duplicado.value) return
+  const p = duplicado.value
+  limparNovoPaciente()
+  form.patientId = p.id
+  form.patientName = p.fullName
+  patientQuery.value = p.fullName
+  error.value = null
+}
 
 const isPaticular = computed(() => form.insuranceId === 0)
 
@@ -61,6 +142,9 @@ watch(
   async (open) => {
     if (!open) return
     error.value = null
+    limparNovoPaciente()
+    pacienteCriado.value = false
+    showPatientDropdown.value = false
     await loadDoctors()
 
     if (props.appointment) {
@@ -69,30 +153,33 @@ watch(
       form.doctorId = a.doctorId
       form.patientId = a.patientId
       form.patientName = a.patient?.fullName ?? ''
+      patientQuery.value = form.patientName
       form.insuranceId = a.insuranceId ?? 0
-      form.date = dt.toISOString().slice(0, 10)
-      form.time = dt.toTimeString().slice(0, 5)
+      // Data e hora locais: toISOString() é UTC e, depois das 21h, trocava o dia.
+      form.date = dataLocalISO(dt)
+      form.time = horaLocal(dt)
       form.durationMinutes = a.durationMinutes
       form.reason = a.reason ?? ''
       form.notes = a.notes ?? ''
-      form.price = a.price !== null ? String(a.price) : ''
-      form.copayAmount = a.copayAmount !== null ? String(a.copayAmount) : ''
+      form.price = numeroOuNulo(a.price)
+      form.copayAmount = numeroOuNulo(a.copayAmount)
       form.status = a.status
     } else {
       form.doctorId = props.initialSlot?.doctorId ?? doctors.value[0]?.id ?? 0
       form.patientId = props.initialPatient?.id ?? 0
       form.patientName = props.initialPatient?.fullName ?? ''
+      patientQuery.value = form.patientName
       form.insuranceId = 0
       const slot = props.initialSlot?.date
         ? new Date(props.initialSlot.date)
         : new Date()
-      form.date = slot.toISOString().slice(0, 10)
-      form.time = slot.toTimeString().slice(0, 5)
+      form.date = dataLocalISO(slot)
+      form.time = horaLocal(slot)
       form.durationMinutes = 30
       form.reason = ''
       form.notes = ''
-      form.price = ''
-      form.copayAmount = ''
+      form.price = null
+      form.copayAmount = null
       form.status = 'scheduled'
     }
     await loadInsurancesForDoctor()
@@ -158,30 +245,42 @@ function autoFillPrice() {
   if (form.insuranceId === 0) {
     // Particular
     const doc = doctors.value.find((d) => d.id === form.doctorId) as any
-    const defaultPrice = doc?.consultationPrice ?? null
-    form.price = defaultPrice != null ? String(defaultPrice) : ''
-    form.copayAmount = defaultPrice != null ? String(defaultPrice) : ''
+    const defaultPrice = numeroOuNulo(doc?.consultationPrice)
+    form.price = defaultPrice
+    form.copayAmount = defaultPrice
   } else {
     const opt = insuranceOptions.value.find((i) => i.insuranceId === form.insuranceId)
     if (opt) {
-      form.price = String(opt.price)
-      form.copayAmount = '0'
+      form.price = numeroOuNulo(opt.price)
+      form.copayAmount = 0
     }
   }
 }
 
 let searchTimer: any = null
 watch(patientQuery, (q) => {
-  showPatientDropdown.value = !!q && q !== form.patientName
-  if (!q) {
+  if (form.patientId && q === form.patientName) {
+    showPatientDropdown.value = false
+    return
+  }
+  // Digitou outra coisa depois de escolher: a escolha anterior não vale mais
+  // (antes continuava agendando o paciente antigo).
+  if (form.patientId) {
+    form.patientId = 0
+    form.patientName = ''
+  }
+  showPatientDropdown.value = !!q.trim()
+  if (!q.trim()) {
     patients.value = []
+    buscaFeita.value = ''
     return
   }
   clearTimeout(searchTimer)
   searchTimer = setTimeout(async () => {
     try {
-      const res = await patientsApi.list(q)
+      const res = await patientsApi.list(q.trim())
       patients.value = res.data
+      buscaFeita.value = q
     } catch (e) {
       console.error(e)
     }
@@ -195,10 +294,61 @@ function pickPatient(p: Patient) {
   showPatientDropdown.value = false
 }
 
+/** Cria o paciente do cadastro rápido, se for o caso. */
+async function garantirPaciente(): Promise<boolean> {
+  if (form.patientId) return true
+  if (!novoPaciente.ativo) {
+    error.value = patientQuery.value.trim()
+      ? 'Escolha o paciente na lista ou clique em "Cadastrar novo paciente".'
+      : 'Selecione um paciente'
+    return false
+  }
+  const fullName = novoPaciente.fullName.trim().replace(/\s+/g, ' ')
+  if (fullName.length < 2) {
+    error.value = 'Informe o nome do paciente'
+    return false
+  }
+  if (avisoCpfNovo.value) {
+    error.value = avisoCpfNovo.value
+    return false
+  }
+  if (avisoTelNovo.value) {
+    error.value = avisoTelNovo.value
+    return false
+  }
+  if (!nascimentoValido(novoPaciente.birthDate)) {
+    error.value = 'Data de nascimento inválida'
+    return false
+  }
+  try {
+    const res = await patientsApi.create({
+      fullName,
+      cpf: so(novoPaciente.cpf) || null,
+      phone: so(novoPaciente.phone) || null,
+      birthDate: novoPaciente.birthDate || null,
+      gender: novoPaciente.gender || null,
+    })
+    form.patientId = res.data.id
+    form.patientName = res.data.fullName
+    patientQuery.value = res.data.fullName
+    limparNovoPaciente()
+    pacienteCriado.value = true
+    return true
+  } catch (e: any) {
+    if (e?.data?.code === 'PACIENTE_DUPLICADO' && e.data.patient) {
+      duplicado.value = { id: e.data.patient.id, fullName: e.data.patient.fullName }
+    }
+    error.value = mensagemErro(e, 'Não foi possível cadastrar o paciente.')
+    return false
+  }
+}
+
 async function submit() {
   error.value = null
-  if (!form.patientId) {
-    error.value = 'Selecione um paciente'
+  if (!form.patientId && !novoPaciente.ativo) {
+    error.value = patientQuery.value.trim()
+      ? 'Escolha o paciente na lista ou clique em "Cadastrar novo paciente".'
+      : 'Selecione um paciente'
     return
   }
   if (!form.doctorId) {
@@ -217,15 +367,17 @@ async function submit() {
     insuranceId: form.insuranceId === 0 ? null : form.insuranceId,
     scheduledAt,
     durationMinutes: form.durationMinutes,
-    reason: form.reason || null,
-    notes: form.notes || null,
-    price: form.price !== '' ? Number(form.price) : null,
-    copayAmount: form.copayAmount !== '' ? Number(form.copayAmount) : null,
+    reason: form.reason.trim() || null,
+    notes: form.notes.trim() || null,
+    price: numeroOuNulo(form.price),
+    copayAmount: numeroOuNulo(form.copayAmount),
     status: form.status,
   }
 
   loading.value = true
   try {
+    if (!(await garantirPaciente())) return
+    payload.patientId = form.patientId
     let res
     if (isEdit.value && props.appointment) {
       res = await appointments.update(props.appointment.id, payload as any)
@@ -234,11 +386,10 @@ async function submit() {
     }
     emit('saved', res.data)
   } catch (e: any) {
-    error.value =
-      e?.data?.errors?.[0]?.message ||
-      e?.data?.error ||
-      e?.message ||
-      'Erro ao salvar consulta'
+    error.value = mensagemErro(e, 'Erro ao salvar a consulta')
+    if (pacienteCriado.value) {
+      error.value += ' O paciente já foi cadastrado: ajuste e clique em Agendar de novo.'
+    }
   } finally {
     loading.value = false
   }
@@ -252,7 +403,7 @@ async function cancelAppointment() {
     await appointments.cancel(props.appointment.id)
     emit('cancelled', props.appointment.id)
   } catch (e: any) {
-    error.value = e?.message || 'Erro ao cancelar'
+    error.value = mensagemErro(e, 'Erro ao cancelar')
   } finally {
     loading.value = false
   }
@@ -266,7 +417,7 @@ async function startConsultation() {
     emit('close')
     await navigateTo(`/consulta/${props.appointment.id}`)
   } catch (e: any) {
-    error.value = e?.message || 'Erro ao iniciar consulta'
+    error.value = mensagemErro(e, 'Erro ao iniciar a consulta')
     loading.value = false
   }
 }
@@ -304,34 +455,171 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
     <form @submit.prevent="submit" class="p-6 space-y-5">
       <!-- Paciente -->
       <div class="relative">
-        <label class="label">Paciente *</label>
-        <input
-          v-model="patientQuery"
-          type="text"
-          placeholder="Digite o nome ou CPF…"
-          class="input"
-          :disabled="loading || isEdit"
-          @focus="showPatientDropdown = !!patientQuery"
-        />
-        <div
-          v-if="showPatientDropdown && patients.length > 0"
-          class="absolute z-10 mt-1 w-full bg-white border border-slate-200
-                 rounded-lg shadow-soft-lg max-h-56 overflow-auto"
-        >
+        <div class="flex items-center justify-between">
+          <label class="label">Paciente *</label>
           <button
-            v-for="p in patients"
-            :key="p.id"
+            v-if="!isEdit && !novoPaciente.ativo"
             type="button"
-            @click="pickPatient(p)"
-            class="w-full text-left px-4 py-2.5 hover:bg-bula-50/50
-                   border-b border-slate-50 last:border-0"
+            class="mb-1.5 text-xs font-medium text-bula-600 hover:text-bula-700"
+            :disabled="loading"
+            @click="abrirNovoPaciente"
           >
-            <div class="font-medium text-slate-900 text-sm">{{ p.fullName }}</div>
-            <div class="text-xs text-slate-500">
-              {{ p.cpf || 'sem CPF' }} · {{ p.phone || 'sem tel' }}
-            </div>
+            + Cadastrar novo paciente
           </button>
         </div>
+
+        <!-- Busca -->
+        <template v-if="!novoPaciente.ativo">
+          <input
+            v-model="patientQuery"
+            type="text"
+            maxlength="200"
+            autocomplete="off"
+            placeholder="Digite o nome, CPF ou telefone…"
+            class="input"
+            :disabled="loading || isEdit"
+            @focus="showPatientDropdown = !!patientQuery.trim() && !form.patientId"
+            @blur="showPatientDropdown = false"
+            @keydown.esc="showPatientDropdown = false"
+          />
+          <div
+            v-if="showPatientDropdown"
+            class="absolute z-10 mt-1 w-full bg-white border border-slate-200
+                   rounded-lg shadow-soft-lg max-h-64 overflow-auto"
+          >
+            <!-- mousedown.prevent: escolhe sem o campo perder o foco antes do clique -->
+            <button
+              v-for="p in patients"
+              :key="p.id"
+              type="button"
+              @mousedown.prevent="pickPatient(p)"
+              class="w-full text-left px-4 py-2.5 hover:bg-bula-50/50
+                     border-b border-slate-50"
+            >
+              <div class="font-medium text-slate-900 text-sm">{{ p.fullName }}</div>
+              <div class="text-xs text-slate-500">
+                {{ p.cpf ? maskCPF(p.cpf) : 'sem CPF' }} ·
+                {{ p.phone ? maskPhone(p.phone) : 'sem telefone' }}
+              </div>
+            </button>
+            <p
+              v-if="buscaFeita && patients.length === 0"
+              class="px-4 py-2.5 text-xs text-slate-500"
+            >
+              Nenhum paciente encontrado com “{{ patientQuery.trim() }}”.
+            </p>
+            <button
+              type="button"
+              @mousedown.prevent="abrirNovoPaciente"
+              class="w-full text-left px-4 py-2.5 text-sm font-medium text-bula-600
+                     hover:bg-bula-50/50"
+            >
+              + Cadastrar “{{ patientQuery.trim() }}” como novo paciente
+            </button>
+          </div>
+        </template>
+
+        <!-- Cadastro rápido -->
+        <div
+          v-else
+          class="rounded-lg border border-bula-100 bg-bula-50/40 p-4 space-y-3"
+        >
+          <div class="flex items-center justify-between">
+            <p class="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              Novo paciente
+            </p>
+            <button
+              type="button"
+              class="text-xs font-medium text-slate-500 hover:text-slate-800"
+              :disabled="loading"
+              @click="voltarParaBusca"
+            >
+              Buscar paciente existente
+            </button>
+          </div>
+          <div>
+            <label class="label">Nome completo *</label>
+            <input
+              v-model="novoPaciente.fullName"
+              type="text"
+              maxlength="200"
+              autocomplete="off"
+              placeholder="Ex: João da Silva"
+              class="input"
+              :disabled="loading"
+            />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="label">CPF</label>
+              <input
+                v-model="novoPaciente.cpf"
+                v-mask="'cpf'"
+                type="text"
+                placeholder="000.000.000-00"
+                class="input"
+                :disabled="loading"
+              />
+              <p v-if="avisoCpfNovo" class="mt-1 text-[11px] text-red-600">{{ avisoCpfNovo }}</p>
+            </div>
+            <div>
+              <label class="label">Telefone (WhatsApp)</label>
+              <input
+                v-model="novoPaciente.phone"
+                v-mask="'telefone'"
+                type="tel"
+                placeholder="(00) 00000-0000"
+                class="input"
+                :disabled="loading"
+              />
+              <p v-if="avisoTelNovo" class="mt-1 text-[11px] text-red-600">{{ avisoTelNovo }}</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="label">Data de nascimento</label>
+              <input
+                v-model="novoPaciente.birthDate"
+                type="date"
+                min="1900-01-01"
+                :max="hoje"
+                class="input"
+                :disabled="loading"
+              />
+              <p v-if="!nascimentoValido(novoPaciente.birthDate)" class="mt-1 text-[11px] text-red-600">
+                Data de nascimento inválida
+              </p>
+            </div>
+            <div>
+              <label class="label">Sexo</label>
+              <select v-model="novoPaciente.gender" class="input" :disabled="loading">
+                <option value="">—</option>
+                <option value="M">Masculino</option>
+                <option value="F">Feminino</option>
+                <option value="O">Outro</option>
+              </select>
+            </div>
+          </div>
+          <div
+            v-if="duplicado"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-amber-50
+                   border border-amber-200 px-3 py-2 text-xs text-amber-800"
+          >
+            <span>Esse CPF já é de {{ duplicado.fullName }}.</span>
+            <button
+              type="button"
+              class="font-semibold text-amber-900 underline"
+              @click="usarDuplicado"
+            >
+              Agendar para {{ duplicado.fullName }}
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500">
+            O paciente é cadastrado junto com o agendamento. E-mail, peso, endereço e
+            histórico você completa depois na ficha dele.
+          </p>
+        </div>
+
         <p
           v-if="form.patientId"
           class="mt-1 text-xs text-emerald-700 flex items-center gap-1"
@@ -362,7 +650,14 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
           <label class="label">Data *</label>
-          <input v-model="form.date" type="date" class="input" :disabled="loading" />
+          <input
+            v-model="form.date"
+            type="date"
+            min="2020-01-01"
+            max="2099-12-31"
+            class="input"
+            :disabled="loading"
+          />
         </div>
         <div>
           <label class="label">Horário *</label>
@@ -411,11 +706,11 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
         </div>
         <div class="sm:col-span-3">
           <label class="label">Valor (R$)</label>
-          <input
+          <CampoNumero
             v-model="form.price"
-            type="number"
-            step="0.01"
-            min="0"
+            :casas="2"
+            :inteiros="5"
+            moeda
             placeholder="0,00"
             class="input"
             :disabled="loading"
@@ -425,11 +720,11 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
           <label class="label">
             {{ isPaticular ? 'Paciente paga' : 'Suplemento $' }}
           </label>
-          <input
+          <CampoNumero
             v-model="form.copayAmount"
-            type="number"
-            step="0.01"
-            min="0"
+            :casas="2"
+            :inteiros="5"
+            moeda
             placeholder="0,00"
             class="input"
             :disabled="loading"
@@ -446,6 +741,7 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
         <input
           v-model="form.reason"
           type="text"
+          maxlength="300"
           placeholder="Consulta de rotina, retorno…"
           class="input"
           :disabled="loading"

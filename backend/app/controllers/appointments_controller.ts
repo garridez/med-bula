@@ -3,6 +3,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import Appointment from '#models/appointment'
 import DoctorInsurance from '#models/doctor_insurance'
 import User from '#models/user'
+import Patient from '#models/patient'
 import {
   createAppointmentValidator,
   updateAppointmentValidator,
@@ -37,6 +38,40 @@ async function resolveDefaultPrice(
   const doctor = await User.find(doctorId)
   return doctor?.consultationPrice != null ? Number(doctor.consultationPrice) : null
 }
+
+/**
+ * Médico e paciente da consulta precisam ser da mesma clínica da consulta.
+ * Sem isso, um id de outra clínica passava e o preload devolvia os dados
+ * daquele paciente (vazamento entre clínicas).
+ */
+async function vinculoInvalido(
+  clinicId: number,
+  ids: { doctorId?: number; patientId?: number }
+): Promise<string | null> {
+  if (ids.doctorId !== undefined) {
+    const medico = await User.query()
+      .where('id', ids.doctorId)
+      .where('clinic_id', clinicId)
+      .where('role', 'doctor')
+      .first()
+    if (!medico) return 'Médico não encontrado nesta clínica.'
+  }
+  if (ids.patientId !== undefined) {
+    const paciente = await Patient.query()
+      .where('id', ids.patientId)
+      .where('clinic_id', clinicId)
+      .first()
+    if (!paciente) return 'Paciente não encontrado nesta clínica.'
+  }
+  return null
+}
+
+/** Trava de dupla marcação (índice parcial appointments_slot_unico, migration 0025). */
+function horarioOcupado(e: any) {
+  return e?.code === '23505' && String(e?.constraint ?? '') === 'appointments_slot_unico'
+}
+const MSG_HORARIO_OCUPADO =
+  'Esse horário já está ocupado para este médico. Escolha outro horário.'
 
 export default class AppointmentsController {
   /**
@@ -115,9 +150,17 @@ export default class AppointmentsController {
     const data = await request.validateUsing(createAppointmentValidator)
     const user = auth.getUserOrFail()
 
-    if (!user.clinicId && user.role !== 'super_admin') {
-      return response.badRequest({ error: 'Usuário sem clínica associada' })
+    if (!user.clinicId) {
+      return response.badRequest({
+        error: 'Seu usuário não está ligado a uma clínica. Entre com um usuário da clínica para agendar.',
+      })
     }
+
+    const erroVinculo = await vinculoInvalido(user.clinicId, {
+      doctorId: data.doctorId,
+      patientId: data.patientId,
+    })
+    if (erroVinculo) return response.unprocessableEntity({ error: erroVinculo })
 
     const insuranceId = data.insuranceId ?? null
     let price = data.price ?? null
@@ -129,21 +172,27 @@ export default class AppointmentsController {
       copayAmount = insuranceId ? 0 : price
     }
 
-    const appointment = await Appointment.create({
-      clinicId: user.clinicId!,
-      doctorId: data.doctorId,
-      patientId: data.patientId,
-      insuranceId,
-      scheduledAt: DateTime.fromJSDate(data.scheduledAt),
-      durationMinutes: data.durationMinutes ?? 30,
-      reason: data.reason ?? null,
-      notes: data.notes ?? null,
-      price,
-      copayAmount,
-      status: data.status ?? 'scheduled',
-      paymentStatus: 'none',
-      reminderSent: false,
-    } as any)
+    let appointment: Appointment
+    try {
+      appointment = await Appointment.create({
+        clinicId: user.clinicId,
+        doctorId: data.doctorId,
+        patientId: data.patientId,
+        insuranceId,
+        scheduledAt: DateTime.fromJSDate(data.scheduledAt),
+        durationMinutes: data.durationMinutes ?? 30,
+        reason: data.reason ?? null,
+        notes: data.notes ?? null,
+        price,
+        copayAmount,
+        status: data.status ?? 'scheduled',
+        paymentStatus: 'none',
+        reminderSent: false,
+      } as any)
+    } catch (e) {
+      if (horarioOcupado(e)) return response.conflict({ error: MSG_HORARIO_OCUPADO })
+      throw e
+    }
 
     await appointment.load('patient')
     await appointment.load('doctor')
@@ -167,6 +216,12 @@ export default class AppointmentsController {
     if (!appointment) {
       return response.notFound({ error: 'Consulta não encontrada' })
     }
+
+    const erroVinculo = await vinculoInvalido(appointment.clinicId, {
+      doctorId: data.doctorId !== appointment.doctorId ? data.doctorId : undefined,
+      patientId: data.patientId !== appointment.patientId ? data.patientId : undefined,
+    })
+    if (erroVinculo) return response.unprocessableEntity({ error: erroVinculo })
 
     if (data.scheduledAt) {
       appointment.scheduledAt = DateTime.fromJSDate(data.scheduledAt)
@@ -212,7 +267,12 @@ export default class AppointmentsController {
       }),
     } as any)
 
-    await appointment.save()
+    try {
+      await appointment.save()
+    } catch (e) {
+      if (horarioOcupado(e)) return response.conflict({ error: MSG_HORARIO_OCUPADO })
+      throw e
+    }
     await appointment.load('patient')
     await appointment.load('doctor')
     await appointment.load('insurance')

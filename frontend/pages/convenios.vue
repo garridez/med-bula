@@ -2,6 +2,8 @@
 import { useAuthStore } from '~/stores/auth'
 import { useInsurances, type Insurance } from '~/composables/useInsurances'
 import { useDoctors } from '~/composables/useAppointments'
+import { numeroOuNulo } from '~/utils/mascaras'
+import { mensagemErro } from '~/utils/erros'
 
 definePageMeta({ layout: 'default' })
 
@@ -24,13 +26,15 @@ const showAddModal = ref(false)
 const newInsurance = reactive({
   name: '',
   doctorId: 0,
-  price: 0 as number | string,
+  price: null as number | null,
 })
 const adding = ref(false)
 
 // Edição inline de preço
 const editingPriceId = ref<number | null>(null)
-const editingPriceValue = ref<number | string>(0)
+const editingPriceValue = ref<number | null>(null)
+/** Erro do modal de adicionar (o da página fica escondido atrás do modal). */
+const addError = ref('')
 const savingPrice = ref(false)
 
 const canManage = computed(() => auth.isClinicAdmin)
@@ -88,7 +92,7 @@ async function load() {
       newInsurance.doctorId = doctors.value[0].id
     }
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao carregar convênios'
+    error.value = mensagemErro(e, 'Erro ao carregar convênios')
   } finally {
     loading.value = false
   }
@@ -97,24 +101,26 @@ onMounted(load)
 
 function openAddModal() {
   newInsurance.name = ''
-  newInsurance.price = 0
+  newInsurance.price = null
+  addError.value = ''
   if (auth.user?.role === 'doctor') newInsurance.doctorId = auth.user.id
   showAddModal.value = true
 }
 
 async function addInsurance() {
-  const name = newInsurance.name.trim()
-  const price = Number(newInsurance.price)
-  if (!name) {
-    error.value = 'Nome do convênio é obrigatório'
+  const name = newInsurance.name.trim().replace(/\s+/g, ' ')
+  const price = numeroOuNulo(newInsurance.price)
+  addError.value = ''
+  if (name.length < 2) {
+    addError.value = 'Informe o nome do convênio'
     return
   }
   if (!newInsurance.doctorId) {
-    error.value = 'Selecione um médico'
+    addError.value = 'Selecione um médico'
     return
   }
-  if (!Number.isFinite(price) || price < 0) {
-    error.value = 'Preço inválido'
+  if (price === null || price < 0) {
+    addError.value = 'Informe o valor por consulta'
     return
   }
   adding.value = true
@@ -139,7 +145,7 @@ async function addInsurance() {
     showAddModal.value = false
     await load()
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao adicionar convênio'
+    addError.value = mensagemErro(e, 'Erro ao adicionar convênio')
   } finally {
     adding.value = false
   }
@@ -147,15 +153,15 @@ async function addInsurance() {
 
 function startEditPrice(row: FlatRow) {
   editingPriceId.value = row.doctorInsuranceId
-  editingPriceValue.value = row.price
+  editingPriceValue.value = numeroOuNulo(row.price)
 }
 function cancelEditPrice() {
   editingPriceId.value = null
 }
 async function saveEditPrice(row: FlatRow) {
-  const price = Number(editingPriceValue.value)
-  if (!Number.isFinite(price) || price < 0) {
-    error.value = 'Preço inválido'
+  const price = numeroOuNulo(editingPriceValue.value)
+  if (price === null || price < 0) {
+    error.value = 'Informe o valor'
     return
   }
   savingPrice.value = true
@@ -165,7 +171,7 @@ async function saveEditPrice(row: FlatRow) {
     editingPriceId.value = null
     await load()
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao salvar preço'
+    error.value = mensagemErro(e, 'Erro ao salvar preço')
   } finally {
     savingPrice.value = false
   }
@@ -182,7 +188,7 @@ async function removeRow(row: FlatRow) {
     await insurancesApi.removeDoctorPrice(row.doctorInsuranceId)
     await load()
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao remover'
+    error.value = mensagemErro(e, 'Erro ao remover')
   }
 }
 
@@ -197,7 +203,7 @@ function fmtBRL(v: number) {
       <!-- Header -->
       <div class="flex items-center justify-between mb-6">
         <div>
-          <h1 class="text-2xl font-bold text-slate-900">Convênios</h1>
+          <h1 class="page-title">Convênios</h1>
           <p class="text-sm text-slate-500 mt-0.5">
             Cadastre os convênios aceitos e o valor por consulta de cada médico.
           </p>
@@ -219,7 +225,7 @@ function fmtBRL(v: number) {
       </div>
 
       <!-- Tabela -->
-      <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div v-if="loading" class="p-8 text-center text-slate-500 text-sm">
           Carregando…
         </div>
@@ -264,12 +270,14 @@ function fmtBRL(v: number) {
                   v-if="editingPriceId === row.doctorInsuranceId"
                   class="flex items-center gap-2"
                 >
-                  <input
-                    v-model.number="editingPriceValue"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    class="w-24 px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-bula-200"
+                  <CampoNumero
+                    v-model="editingPriceValue"
+                    :casas="2"
+                    :inteiros="5"
+                    moeda
+                    class="w-28 px-2 py-1 border border-slate-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-bula-200"
+                    @keydown.enter="saveEditPrice(row)"
+                    @keydown.esc="cancelEditPrice"
                   />
                   <button
                     @click="saveEditPrice(row)"
@@ -316,9 +324,15 @@ function fmtBRL(v: number) {
     </div>
 
     <!-- Modal: adicionar convênio -->
-    <Modal v-if="showAddModal" @close="showAddModal = false">
-      <template #title>Adicionar convênio</template>
-      <div class="space-y-4">
+    <!-- Antes: <Modal v-if> sem :open, e o Modal só desenha com open=true,
+         então este modal nunca aparecia. -->
+    <Modal
+      :open="showAddModal"
+      title="Adicionar convênio"
+      size="sm"
+      @close="showAddModal = false"
+    >
+      <div class="p-6 space-y-4">
         <div>
           <label class="block text-xs font-semibold text-slate-700 mb-1.5">
             Nome do convênio
@@ -326,6 +340,7 @@ function fmtBRL(v: number) {
           <input
             v-model="newInsurance.name"
             type="text"
+            maxlength="100"
             placeholder="Ex: Unimed, Bradesco Saúde"
             class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-bula-200"
           />
@@ -353,15 +368,22 @@ function fmtBRL(v: number) {
           <label class="block text-xs font-semibold text-slate-700 mb-1.5">
             Valor por consulta (R$)
           </label>
-          <input
-            v-model.number="newInsurance.price"
-            type="number"
-            step="0.01"
-            min="0"
+          <CampoNumero
+            v-model="newInsurance.price"
+            :casas="2"
+            :inteiros="5"
+            moeda
             placeholder="0,00"
             class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-bula-200"
           />
         </div>
+
+        <p
+          v-if="addError"
+          class="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700"
+        >
+          {{ addError }}
+        </p>
 
         <div class="flex justify-end gap-2 pt-2">
           <button

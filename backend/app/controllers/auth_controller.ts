@@ -21,7 +21,7 @@ export default class AuthController {
     try {
       user = await User.verifyCredentials(email, password)
     } catch {
-      return response.unauthorized({ error: 'Credenciais inválidas' })
+      return response.unauthorized({ error: 'E-mail ou senha incorretos.' })
     }
 
     if (!user.isActive) {
