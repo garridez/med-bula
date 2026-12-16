@@ -2410,7 +2410,6 @@ html:has(.mb-landing) {
 }
 .mb-header-row {
 	position: relative;
-	width: 100%;
 	transition:
 		width 0.45s var(--mb-ease, ease),
 		height 0.45s var(--mb-ease, ease),
@@ -2458,7 +2457,16 @@ html:has(.mb-landing) {
 		background: rgb(255 255 255 / 96%);
 	}
 }
-@media (min-width: 1024px) {
+/* Largura explícita só no layout de celular (para a transição animar até a
+ * barra). No desktop a largura é a do site, definida no bloco de 1200 px:
+ * repetir width aqui depois dela jogava logo e botões para as pontas. */
+@media (max-width: 1199.98px) {
+	.mb-header-row {
+		width: 100%;
+	}
+}
+/* O cabeçalho de desktop (menu, Entrar) começa em 1200 px, como no resto do arquivo. */
+@media (min-width: 1200px) {
 	.mb-header {
 		height: calc(82 * var(--s));
 	}
