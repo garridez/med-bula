@@ -4,6 +4,12 @@ const { apiBase } = useRuntimeConfig().public
 
 definePageMeta({ layout: false })
 
+// Documento com nome do paciente: nunca indexar nem guardar em cache de busca.
+useHead({
+  title: 'Documento médico · med.bula',
+  meta: [{ name: 'robots', content: 'noindex, nofollow, noarchive' }],
+})
+
 const token = computed(() => route.params.token as string)
 /** ?baixa=1 = veio do QR do PDF (farmácia / laboratório / empresa) */
 const isBaixa = computed(() => route.query.baixa === '1')

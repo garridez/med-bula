@@ -1,0 +1,13 @@
+# med.bula: só a landing é pública. O app (agenda, prontuário, documentos)
+# e os links de receita (/r/...) não devem ser rastreados.
+User-agent: *
+Allow: /$
+Allow: /_nuxt/
+Allow: /landing/
+Allow: /favicon.ico
+Allow: /favicon.png
+Allow: /apple-touch-icon.png
+Allow: /medbula-simbolo.svg
+Disallow: /
+
+Sitemap: https://med.bula.com.br/sitemap.xml

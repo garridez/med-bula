@@ -23,22 +23,40 @@ const route = useRoute()
 const config = useRuntimeConfig()
 const { apiBase } = config.public
 
+const SITE = 'https://med.bula.com.br/'
 const titulo = 'med.bula: agenda, prontuário e receita digital para consultório'
 const descricao =
   'Agenda, prontuário eletrônico e prescrição digital em um só lugar. Mais tempo para ouvir seu paciente.'
+/** Imagem de compartilhamento (1200 × 630), feita com as peças do hero. */
+const imagemOg = `${SITE}landing/og-medbula.jpg`
+const imagemOgAlt = 'med.bula: seu consultório, do agendamento à receita assinada.'
 useSeoMeta({
   title: titulo,
   description: descricao,
+  robots: 'index, follow, max-image-preview:large',
   ogTitle: titulo,
   ogDescription: descricao,
   ogType: 'website',
+  ogUrl: SITE,
   ogSiteName: 'med.bula',
   ogLocale: 'pt_BR',
+  ogImage: imagemOg,
+  ogImageSecureUrl: imagemOg,
+  ogImageType: 'image/jpeg',
+  ogImageWidth: 1200,
+  ogImageHeight: 630,
+  ogImageAlt: imagemOgAlt,
+  twitterCard: 'summary_large_image',
+  twitterTitle: titulo,
+  twitterDescription: descricao,
+  twitterImage: imagemOg,
+  twitterImageAlt: imagemOgAlt,
+  themeColor: '#061a3e',
 })
 useHead({
   htmlAttrs: { lang: 'pt-BR' },
   link: [
-    { rel: 'canonical', href: 'https://med.bula.com.br/' },
+    { rel: 'canonical', href: SITE },
     { rel: 'preload', href: '/landing/fontes/dm-sans-700.woff2', as: 'font', type: 'font/woff2', crossorigin: '' },
     { rel: 'preload', href: '/landing/fontes/dm-sans-400.woff2', as: 'font', type: 'font/woff2', crossorigin: '' },
   ],
@@ -136,6 +154,71 @@ const perguntas = [
     r: 'Só com a autorização do paciente. A IA, que está chegando, transcreve a conversa e monta um rascunho em S, O, A e P. Nada entra no prontuário sem você revisar.',
   },
 ]
+
+// ---------- Dados estruturados (schema.org) ----------
+// Mesmo conteúdo visível na página: produto, preço do catálogo e perguntas.
+const jsonLd = computed(() => {
+  const ofertas = planos.value.map((p) => ({
+    '@type': 'Offer',
+    name: p.name,
+    price: (p.priceCents / 100).toFixed(2),
+    priceCurrency: 'BRL',
+    url: `${SITE}#preco`,
+    availability: 'https://schema.org/InStock',
+    priceSpecification: {
+      '@type': 'UnitPriceSpecification',
+      price: (p.priceCents / 100).toFixed(2),
+      priceCurrency: 'BRL',
+      referenceQuantity: { '@type': 'QuantitativeValue', value: 1, unitCode: p.period === 'anual' ? 'ANN' : 'MON' },
+    },
+  }))
+  const dados = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Organization',
+        '@id': `${SITE}#organizacao`,
+        name: 'med.bula',
+        url: SITE,
+        logo: `${SITE}landing/marca.svg`,
+        email: 'comercial@bula.com.br',
+      },
+      {
+        '@type': 'WebSite',
+        '@id': `${SITE}#site`,
+        name: 'med.bula',
+        url: SITE,
+        inLanguage: 'pt-BR',
+        publisher: { '@id': `${SITE}#organizacao` },
+      },
+      {
+        '@type': 'SoftwareApplication',
+        name: 'med.bula',
+        url: SITE,
+        description: descricao,
+        image: imagemOg,
+        applicationCategory: 'BusinessApplication',
+        operatingSystem: 'Web',
+        inLanguage: 'pt-BR',
+        publisher: { '@id': `${SITE}#organizacao` },
+        ...(ofertas.length ? { offers: ofertas.length === 1 ? ofertas[0] : ofertas } : {}),
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: perguntas.map((q) => ({
+          '@type': 'Question',
+          name: q.p,
+          acceptedAnswer: { '@type': 'Answer', text: q.r },
+        })),
+      },
+    ],
+  }
+  // "<" escapado: o nome do plano vem do admin e não pode fechar o <script>.
+  return JSON.stringify(dados).replace(/</g, '\\u003c')
+})
+useHead(() => ({
+  script: [{ key: 'ld-medbula', type: 'application/ld+json', innerHTML: jsonLd.value }],
+}))
 
 const navegacao = [
   { href: '#funcionalidades', rotulo: 'Funcionalidades' },
