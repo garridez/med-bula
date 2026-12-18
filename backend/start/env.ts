@@ -60,6 +60,19 @@ export default await Env.create(new URL('../', import.meta.url), {
   // Só para teste (servidor falso da Graph API). Em produção, vazio.
   WHATSAPP_GRAPH_URL: Env.schema.string.optional(),
 
+  // IA no prontuário (app/services/ia/), pela API da OpenAI. Sem IA_API_KEY a
+  // IA fica desligada e o resto segue igual (os alertas de alergia são regra
+  // fixa, não usam IA). A chave vem do segredo med-bula/ia (chave "chave") ou
+  // do painel. IA_MODEL vazio = gpt-6.2-sol. IA_BASE_URL: outro endereço
+  // compatível com a API da OpenAI (ou o servidor falso dos testes).
+  IA_API_KEY: Env.schema.string.optional(),
+  IA_MODEL: Env.schema.string.optional(),
+  IA_BASE_URL: Env.schema.string.optional(),
+  IA_REASONING_EFFORT: Env.schema.string.optional(),
+  IA_TIMEOUT_MS: Env.schema.number.optional(),
+  // Teto de pedidos à IA por médico por dia.
+  IA_LIMITE_MEDICO_DIA: Env.schema.number.optional(),
+
   // Arquivos (imagens e anexos). 'local' em dev, 's3' em produção.
   // No S3 não há chave de acesso: a credencial é o papel da instância EC2.
   STORAGE_DRIVER: Env.schema.enum.optional(['local', 's3'] as const),

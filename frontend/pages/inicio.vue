@@ -14,6 +14,20 @@ const carregando = ref(true)
 const erro = ref<string | null>(null)
 const agora = ref(new Date())
 
+// Médico que ainda não disse a especialidade: o Início pede (ela define o
+// modelo de prontuário sugerido e o que a IA olha).
+const faltaEspecialidade = ref(false)
+async function conferirEspecialidade() {
+  if (!auth.isDoctor) return
+  try {
+    const res = await useProfile().me()
+    faltaEspecialidade.value = res.data.especialidadeInformada === false
+  } catch {
+    faltaEspecialidade.value = false
+  }
+}
+onMounted(conferirEspecialidade)
+
 async function carregar() {
   carregando.value = true
   erro.value = null
@@ -102,6 +116,14 @@ const subtitulo = (a: Appointment) =>
     </div>
 
     <div v-if="erro" role="alert" class="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">{{ erro }}</div>
+
+    <section v-if="faltaEspecialidade" class="rounded-2xl border border-marinho-100 bg-[#f4f6fb] p-5 flex flex-wrap items-center gap-4">
+      <div class="flex-[1_1_320px]">
+        <h2 class="section-title text-[17px]">Qual é a sua especialidade?</h2>
+        <p class="text-sm text-slate-600 mt-1">Ela define o modelo de prontuário sugerido, suas frases prontas e os insights da IA. Leva um minuto.</p>
+      </div>
+      <NuxtLink to="/configuracoes#especialidade" class="btn-dark">Informar a especialidade</NuxtLink>
+    </section>
 
     <div class="grid gap-3.5 grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
       <div v-for="k in kpis" :key="k.label" class="card p-[18px] flex flex-col gap-1.5">

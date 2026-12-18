@@ -4,6 +4,11 @@ import {
   updateProfileValidator,
   changePasswordValidator,
 } from '#validators/profile'
+import {
+  ESPECIALIDADES_CFM,
+  especialidadePorCodigo,
+  especialidadePrincipal,
+} from '#utils/especialidades_cfm'
 
 export default class ProfileController {
   /**
@@ -28,6 +33,14 @@ export default class ProfileController {
         crmVerificacaoFonte: user.crmVerificacaoFonte,
         senhaTemporaria: !!user.senhaTemporariaAte,
         specialty: user.specialty,
+        especialidades: (user.especialidades ?? []).map((e) => ({
+          ...e,
+          nome: especialidadePorCodigo(e.codigo)?.nome ?? e.codigo,
+        })),
+        generalista: !!user.generalista,
+        // Médico que ainda não disse a especialidade: a tela pergunta.
+        especialidadeInformada: user.role !== 'doctor' || !!user.generalista || (user.especialidades ?? []).length > 0,
+        especialidadePrincipal: especialidadePrincipal(user).nome,
         consultationPrice: user.consultationPrice,
         signatureProvider: user.signatureProvider,
         clinic: user.clinic
@@ -48,7 +61,7 @@ export default class ProfileController {
    * PATCH /api/profile/me, médico atualiza próprio perfil.
    * Secretárias não podem editar consultationPrice nem dados clínicos.
    */
-  async update({ request, auth }: HttpContext) {
+  async update({ request, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
     const data = await request.validateUsing(updateProfileValidator)
 
@@ -60,6 +73,36 @@ export default class ProfileController {
       delete data.specialty
       delete data.signatureProvider
     }
+    // Especialidade estruturada é só do médico.
+    const { especialidades, generalista, ...resto } = data
+    if (user.role === 'doctor' && (especialidades !== undefined || generalista !== undefined)) {
+      if (generalista === true) {
+        user.generalista = true
+        user.especialidades = null
+        user.specialty = null
+      } else if (especialidades !== undefined) {
+        const vistos = new Set<string>()
+        const lista = []
+        for (const e of especialidades) {
+          if (!especialidadePorCodigo(e.codigo)) {
+            return response.unprocessableEntity({ error: 'Especialidade fora da lista do CFM.' })
+          }
+          if (vistos.has(e.codigo)) continue
+          vistos.add(e.codigo)
+          lista.push({ codigo: e.codigo, rqe: e.rqe || null, principal: !!e.principal })
+        }
+        // Exatamente uma principal: a marcada, ou a primeira.
+        const idx = Math.max(0, lista.findIndex((e) => e.principal))
+        lista.forEach((e, i) => (e.principal = i === idx))
+        user.especialidades = lista.length ? lista : null
+        user.generalista = false
+        // O texto antigo acompanha a principal (PDFs e histórico usam `specialty`).
+        user.specialty = lista.length ? especialidadePorCodigo(lista[idx].codigo)!.nome : null
+      } else if (generalista === false) {
+        user.generalista = false
+      }
+      delete (resto as any).specialty
+    }
 
     // Médico em clínica (não consultório) também não edita o próprio preço
     // o admin da clínica que define. Em consultório, o médico configura.
@@ -70,9 +113,14 @@ export default class ProfileController {
       }
     }
 
-    user.merge(data as any)
+    user.merge(resto as any)
     await user.save()
     return this.me({ auth } as HttpContext)
+  }
+
+  /** GET /api/especialidades, lista do CFM para a tela de perfil. */
+  async especialidades() {
+    return { data: ESPECIALIDADES_CFM }
   }
 
   /**

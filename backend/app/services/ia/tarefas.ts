@@ -1,0 +1,246 @@
+import { pedirJson, IaErro, type RespostaJson } from '#services/ia/cliente'
+
+/**
+ * As quatro tarefas da IA no prontuário. Em todas, a IA só propõe: nada do
+ * que ela devolve entra no registro sem o médico aceitar (Resolução CFM
+ * 2.454/2026: a IA apoia, a decisão é do médico, e ela não fala com o
+ * paciente).
+ */
+const BASE = `Você apoia um médico brasileiro durante o atendimento, dentro do prontuário eletrônico dele.
+
+Regras:
+- Você apoia; quem decide é o médico. Escreva para o médico, nunca para o paciente (a exceção é o texto de orientação, que o médico revisa e envia em nome dele).
+- Use somente o que está no contexto. Não invente achado, exame, resultado, dose ou diagnóstico. Se faltar dado, diga que falta.
+- O sistema não registra resultado de exame: nunca afirme um resultado.
+- Seja breve e direto, em português do Brasil, com os termos e as abreviações que médicos usam no prontuário.
+- Não use travessão.
+- O paciente aparece sem nome. Não tente identificá-lo nem peça identificação.`
+
+const txt = (v: unknown, max: number) =>
+  String(v ?? '')
+    .replace(/[\u2014\u2013]/g, ',')
+    .replace(/\u0000/g, '')
+    .trim()
+    .slice(0, max)
+
+// ---------------------------------------------------------------- resumo
+export interface Resumo {
+  resumo: string
+  pontos: Array<{ texto: string; fonte: string }>
+}
+
+export async function gerarResumo(contexto: string): Promise<RespostaJson<Resumo>> {
+  const r = await pedirJson<any>({
+    nome: 'resumo_antes_de_comecar',
+    sistema: `${BASE}
+
+Tarefa: resumo "antes de começar". Em até 3 frases curtas, diga o que o médico precisa lembrar deste paciente antes de atender: o motivo das últimas consultas, o que mudou (por exemplo pressão ou peso entre consultas), o que ficou pendente (exame pedido, retorno combinado) e o que exige cuidado (alergia, medicamento em uso). Depois liste de 1 a 5 pontos, cada um com a fonte exata de onde saiu ("ficha do paciente" ou "consulta de DD/MM/AAAA"). Se não houver consulta anterior, diga isso e resuma só a ficha.`,
+    usuario: contexto,
+    esquema: {
+      type: 'object',
+      properties: {
+        resumo: { type: 'string', description: 'Até 3 frases curtas.' },
+        pontos: {
+          type: 'array',
+          maxItems: 5,
+          items: {
+            type: 'object',
+            properties: { texto: { type: 'string' }, fonte: { type: 'string' } },
+            required: ['texto', 'fonte'],
+          },
+        },
+      },
+      required: ['resumo', 'pontos'],
+    },
+  })
+  const resumo = txt(r.dados?.resumo, 700)
+  if (!resumo) throw new IaErro('resposta_invalida', 'A IA não devolveu o resumo. Tente de novo.')
+  const pontos = (Array.isArray(r.dados?.pontos) ? r.dados.pontos : [])
+    .map((p: any) => ({ texto: txt(p?.texto, 240), fonte: txt(p?.fonte, 60) }))
+    .filter((p: any) => p.texto)
+    .slice(0, 5)
+  return { ...r, dados: { resumo, pontos } }
+}
+
+// ------------------------------------------------------------- sugestões
+export interface SugestaoIa {
+  bloco: 'S' | 'O' | 'A' | 'P'
+  tipo: 'texto' | 'cid' | 'orientacao' | 'vitais'
+  titulo: string
+  texto: string
+  dados?: Record<string, unknown> | null
+}
+
+const LETRAS = new Set(['S', 'O', 'A', 'P'])
+const CID_RE = /^[A-Z][0-9]{2}(\.?[0-9A-Z]{1,2})?$/
+
+function lerSugestoes(lista: unknown, max: number, tipos: Set<string>): SugestaoIa[] {
+  const saida: SugestaoIa[] = []
+  for (const s of Array.isArray(lista) ? lista : []) {
+    const bloco = String(s?.bloco ?? '').toUpperCase()
+    const tipo = String(s?.tipo ?? 'texto')
+    const titulo = txt(s?.titulo, 120)
+    const texto = txt(s?.texto, 4000)
+    if (!LETRAS.has(bloco) || !tipos.has(tipo) || !titulo || !texto) continue
+    const item: SugestaoIa = { bloco: bloco as SugestaoIa['bloco'], tipo: tipo as SugestaoIa['tipo'], titulo, texto }
+    if (tipo === 'cid') {
+      const codigo = String(s?.cid_codigo ?? '').toUpperCase().trim()
+      if (!CID_RE.test(codigo)) continue
+      item.bloco = 'A'
+      item.dados = { code: codigo, description: txt(s?.cid_descricao, 160) }
+    }
+    if (tipo === 'orientacao') item.bloco = 'P'
+    saida.push(item)
+    if (saida.length >= max) break
+  }
+  return saida
+}
+
+export async function gerarSugestoes(contexto: string): Promise<RespostaJson<SugestaoIa[]>> {
+  const r = await pedirJson<any>({
+    nome: 'sugestoes_para_o_registro',
+    sistema: `${BASE}
+
+Tarefa: sugestões para o registro da consulta atual. Olhe o que já está escrito e proponha de 0 a 5 complementos úteis, cada um ligado a uma letra do SOAP (S, O, A ou P). Tipos:
+- "texto": trecho pronto para o médico inserir no bloco, no estilo de prontuário. Não repita o que já está escrito.
+- "cid": um CID-10 coerente com o que está no S, no O e no A. Informe cid_codigo e cid_descricao e, em "texto", diga em uma frase por que ele cabe. Só sugira CID que você tem certeza de que existe com esse código.
+- "orientacao": texto curto para o paciente, em linguagem simples, sem jargão, que o médico vai revisar e enviar. Nunca comunique diagnóstico novo, prognóstico ou decisão de tratamento que o médico não escreveu.
+Leve em conta a especialidade do médico e o tipo de consulta. Se o registro estiver vazio ou não houver nada útil a acrescentar, devolva a lista vazia. Não proponha medicamento nem dose que o médico não tenha citado.`,
+    usuario: contexto,
+    esquema: {
+      type: 'object',
+      properties: {
+        sugestoes: {
+          type: 'array',
+          maxItems: 5,
+          items: {
+            type: 'object',
+            properties: {
+              bloco: { type: 'string', enum: ['S', 'O', 'A', 'P'] },
+              tipo: { type: 'string', enum: ['texto', 'cid', 'orientacao'] },
+              titulo: { type: 'string', description: 'Rótulo curto, até 8 palavras.' },
+              texto: { type: 'string' },
+              cid_codigo: { type: 'string' },
+              cid_descricao: { type: 'string' },
+            },
+            required: ['bloco', 'tipo', 'titulo', 'texto'],
+          },
+        },
+      },
+      required: ['sugestoes'],
+    },
+  })
+  return { ...r, dados: lerSugestoes(r.dados?.sugestoes, 5, new Set(['texto', 'cid', 'orientacao'])) }
+}
+
+// ------------------------------------------------------------ transcrição
+/**
+ * Texto da consulta (ditado, colado ou, no futuro, transcrito do telefone)
+ * distribuído pelos blocos do SOAP. Vira sugestão: o médico aceita bloco a
+ * bloco. O texto de entrada não é gravado.
+ */
+export async function organizarTranscricao(contexto: string, transcricao: string): Promise<RespostaJson<SugestaoIa[]>> {
+  const r = await pedirJson<any>({
+    nome: 'organizar_consulta_em_soap',
+    sistema: `${BASE}
+
+Tarefa: você recebe o texto de uma consulta (ditado pelo médico ou transcrito da conversa com o paciente) e o contexto do paciente. Organize o conteúdo do texto nos blocos do SOAP, em estilo de prontuário:
+- S: o que o paciente relata. O: o que o médico examinou ou mediu. A: hipótese ou avaliação que o médico disse. P: conduta que o médico disse.
+- Use só o que está no texto da consulta. O contexto serve para entender, não para completar. Bloco sem conteúdo no texto fica de fora.
+- Não registre conversa social nem dado de terceiros que não importe ao caso.
+- Se o texto trouxer medidas (pressão, frequência, temperatura, saturação, peso, altura), devolva em "vitais" só as que foram ditas, em números.
+- Se a hipótese não foi dita, não crie uma.`,
+    usuario: `${contexto}\n\n## Texto da consulta\n${transcricao}`,
+    esquema: {
+      type: 'object',
+      properties: {
+        blocos: {
+          type: 'array',
+          maxItems: 4,
+          items: {
+            type: 'object',
+            properties: { bloco: { type: 'string', enum: ['S', 'O', 'A', 'P'] }, texto: { type: 'string' } },
+            required: ['bloco', 'texto'],
+          },
+        },
+        vitais: {
+          type: 'object',
+          properties: {
+            bp: { type: 'string', description: 'Pressão arterial no formato 120/80' },
+            hr: { type: 'number' },
+            rr: { type: 'number' },
+            temp: { type: 'number' },
+            spo2: { type: 'number' },
+            weight: { type: 'number', description: 'kg' },
+            height: { type: 'number', description: 'cm' },
+          },
+        },
+      },
+      required: ['blocos'],
+    },
+  })
+  const nomes: Record<string, string> = { S: 'Subjetivo', O: 'Objetivo', A: 'Avaliação', P: 'Plano' }
+  const sugestoes = lerSugestoes(
+    (Array.isArray(r.dados?.blocos) ? r.dados.blocos : []).map((b: any) => ({
+      ...b,
+      tipo: 'texto',
+      titulo: `${nomes[String(b?.bloco ?? '').toUpperCase()] ?? 'Bloco'}, a partir do texto da consulta`,
+    })),
+    4,
+    new Set(['texto'])
+  )
+
+  const limites: Record<string, [number, number]> = {
+    hr: [20, 300], rr: [4, 80], temp: [30, 45], spo2: [50, 100], weight: [0.3, 500], height: [20, 250],
+  }
+  const vitais: Record<string, unknown> = {}
+  const v = r.dados?.vitais ?? {}
+  if (typeof v.bp === 'string' && /^\d{2,3}\/\d{2,3}$/.test(v.bp.trim())) vitais.bp = v.bp.trim()
+  for (const [k, [min, max]] of Object.entries(limites)) {
+    const n = Number(v[k])
+    if (v[k] !== undefined && v[k] !== null && Number.isFinite(n) && n >= min && n <= max) vitais[k] = n
+  }
+  if (Object.keys(vitais).length) {
+    sugestoes.push({
+      bloco: 'O',
+      tipo: 'vitais',
+      titulo: 'Sinais vitais citados no texto',
+      texto: Object.entries(vitais).map(([k, x]) => `${k}: ${x}`).join('; '),
+      dados: vitais,
+    })
+  }
+  return { ...r, dados: sugestoes }
+}
+
+// --------------------------------------------------------------- pergunta
+export interface RespostaPergunta {
+  resposta: string
+  fontes: string[]
+}
+
+export async function responderPergunta(contexto: string, pergunta: string): Promise<RespostaJson<RespostaPergunta>> {
+  const r = await pedirJson<any>({
+    nome: 'responder_ao_medico',
+    sistema: `${BASE}
+
+Tarefa: responda à pergunta do médico. Se a resposta está no prontuário, responda com o dado e cite a fonte ("ficha do paciente" ou "consulta de DD/MM/AAAA"). Se o prontuário não tem a resposta, diga isso em uma frase. Pergunta de conhecimento médico geral pode ser respondida de forma breve, deixando claro que não vem do prontuário e que a conduta é decisão do médico. Até 6 frases.`,
+    usuario: `${contexto}\n\n## Pergunta do médico\n${pergunta}`,
+    esquema: {
+      type: 'object',
+      properties: {
+        resposta: { type: 'string' },
+        fontes: { type: 'array', maxItems: 5, items: { type: 'string' } },
+      },
+      required: ['resposta'],
+    },
+  })
+  const resposta = txt(r.dados?.resposta, 2500)
+  if (!resposta) throw new IaErro('resposta_invalida', 'A IA não devolveu a resposta. Tente de novo.')
+  return {
+    ...r,
+    dados: {
+      resposta,
+      fontes: (Array.isArray(r.dados?.fontes) ? r.dados.fontes : []).map((f: unknown) => txt(f, 60)).filter(Boolean).slice(0, 5),
+    },
+  }
+}

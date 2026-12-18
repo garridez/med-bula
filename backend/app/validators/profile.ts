@@ -13,6 +13,27 @@ export const updateProfileValidator = vine.compile(
     /** Preço default da consulta, só doctor/admin edita; secretária não. */
     consultationPrice: vine.number().min(0).max(99999).optional().nullable(),
     signatureProvider: vine.string().trim().maxLength(30).optional().nullable(),
+    /**
+     * Especialidades da lista do CFM (códigos de utils/especialidades_cfm).
+     * O controller confere o código, garante uma principal e sincroniza o
+     * texto `specialty`.
+     */
+    especialidades: vine
+      .array(
+        vine.object({
+          codigo: vine.string().trim().maxLength(60),
+          rqe: vine
+            .string()
+            .trim()
+            .regex(/^[0-9]{1,8}$/)
+            .optional()
+            .nullable(),
+          principal: vine.boolean().optional(),
+        })
+      )
+      .maxLength(5)
+      .optional(),
+    generalista: vine.boolean().optional(),
   })
 )
 

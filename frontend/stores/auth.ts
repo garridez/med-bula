@@ -14,6 +14,9 @@ export interface AuthUser {
   crm?: string | null
   crmUf?: string | null
   specialty?: string | null
+  /** Especialidades da lista do CFM (configurações do médico). */
+  especialidades?: Array<{ codigo: string; rqe: string | null; principal: boolean }> | null
+  generalista?: boolean
   consultationPrice?: number | null
   permissions?: Record<string, boolean> | null
   isDoctor?: boolean

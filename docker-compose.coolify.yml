@@ -62,7 +62,7 @@ services:
       # aqui no painel tem precedência sobre o segredo.
       - AWS_REGION=${AWS_REGION:-us-east-1}
       # (Literal de propósito, sem ${...}: são só nomes de segredo, não valores.)
-      - 'SECRETS_MANAGER_MAP=APP_KEY=med-bula/app-key#value,DB_USER=med-bula/aurora-master#username,DB_PASSWORD=med-bula/aurora-master#password,?SUPER_ADMIN_PASSWORD=med-bula/super-admin#password,?VIDAAS_CLIENT_ID=med-bula/vidaas#client_id,?VIDAAS_CLIENT_SECRET=med-bula/vidaas#client_secret,?CFM_WS_CHAVE=med-bula/cfm#chave,?WHATSAPP_TOKEN=med-bula/whatsapp#token'
+      - 'SECRETS_MANAGER_MAP=APP_KEY=med-bula/app-key#value,DB_USER=med-bula/aurora-master#username,DB_PASSWORD=med-bula/aurora-master#password,?SUPER_ADMIN_PASSWORD=med-bula/super-admin#password,?VIDAAS_CLIENT_ID=med-bula/vidaas#client_id,?VIDAAS_CLIENT_SECRET=med-bula/vidaas#client_secret,?CFM_WS_CHAVE=med-bula/cfm#chave,?WHATSAPP_TOKEN=med-bula/whatsapp#token,?IA_API_KEY=med-bula/ia#chave'
       - APP_KEY=${APP_KEY:-}
 
       # ---- Aurora PostgreSQL ----
@@ -133,6 +133,17 @@ services:
       - WHATSAPP_TEMPLATE_DOCUMENTO=${WHATSAPP_TEMPLATE_DOCUMENTO:-medbula_documento_paciente}
       - WHATSAPP_TEMPLATE_IDIOMA=${WHATSAPP_TEMPLATE_IDIOMA:-pt_BR}
       - WHATSAPP_LIMITE_CLINICA_DIA=${WHATSAPP_LIMITE_CLINICA_DIA:-200}
+
+      # ---- IA no prontuário (API da OpenAI) ----
+      # Sem chave a IA fica desligada e o resto segue igual (os alertas de
+      # alergia são regra fixa, não usam IA). Preencha IA_API_KEY aqui no
+      # painel, ou crie o segredo med-bula/ia com a chave "chave" e deixe
+      # vazio. IA_MODEL vazio = gpt-6.2-sol (gpt-6-luna gasta menos).
+      # Conferir depois de configurar:
+      #   docker exec <backend> node ace ia:testar
+      - IA_API_KEY=${IA_API_KEY:-}
+      - IA_MODEL=${IA_MODEL:-}
+      - IA_LIMITE_MEDICO_DIA=${IA_LIMITE_MEDICO_DIA:-150}
     expose:
       - '3333'
     healthcheck:

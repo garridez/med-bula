@@ -23,6 +23,8 @@ const PlansController = () => import('#controllers/plans_controller')
 const LeadsController = () => import('#controllers/leads_controller')
 const SncrController = () => import('#controllers/sncr_controller')
 const WhatsappStatusController = () => import('#controllers/whatsapp_status_controller')
+const RecordTemplatesController = () => import('#controllers/record_templates_controller')
+const IaController = () => import('#controllers/ia_controller')
 
 router.get('/', async () => ({ ok: true, app: 'med-bula', version: '0.5.0a' }))
 
@@ -58,6 +60,8 @@ router
         router.get('/profile/me', [ProfileController, 'me'])
         router.patch('/profile/me', [ProfileController, 'update'])
         router.post('/profile/password', [ProfileController, 'changePassword'])
+        // Lista de especialidades do CFM (tela de perfil do médico)
+        router.get('/especialidades', [ProfileController, 'especialidades'])
 
         // ---- Clínica ----
         router.get('/clinics/doctors', [ClinicsController, 'doctors'])
@@ -199,8 +203,39 @@ router
             router.get('/medical-records', [MedicalRecordsController, 'index'])
             router.get('/medical-records/:id', [MedicalRecordsController, 'show'])
             router.post('/medical-records', [MedicalRecordsController, 'upsert'])
+            // Salvamento por bloco (só o que vem muda)
+            router
+              .patch('/medical-records/consulta/:appointmentId', [MedicalRecordsController, 'patchConsulta'])
+              .where('appointmentId', router.matchers.number())
           })
           .use(middleware.role(['doctor', 'admin', 'super_admin']))
+
+        // ---- Adendo de prontuário finalizado, modelos de prontuário e IA (SÓ médico) ----
+        router
+          .group(() => {
+            router
+              .post('/medical-records/consulta/:appointmentId/adendos', [MedicalRecordsController, 'adendo'])
+              .where('appointmentId', router.matchers.number())
+
+            router.get('/prontuario/modelos', [RecordTemplatesController, 'index'])
+            router.post('/prontuario/modelos', [RecordTemplatesController, 'store'])
+            router.post('/prontuario/modelos/padrao', [RecordTemplatesController, 'padrao'])
+            router
+              .patch('/prontuario/modelos/:id', [RecordTemplatesController, 'update'])
+              .where('id', router.matchers.number())
+            router
+              .delete('/prontuario/modelos/:id', [RecordTemplatesController, 'destroy'])
+              .where('id', router.matchers.number())
+
+            router.get('/ia/status', [IaController, 'status'])
+            router.post('/ia/consultas/:id/painel', [IaController, 'painel']).where('id', router.matchers.number())
+            router.post('/ia/consultas/:id/resumo', [IaController, 'resumo']).where('id', router.matchers.number())
+            router.post('/ia/consultas/:id/sugestoes', [IaController, 'sugestoes']).where('id', router.matchers.number())
+            router.post('/ia/consultas/:id/transcricao', [IaController, 'transcricao']).where('id', router.matchers.number())
+            router.post('/ia/consultas/:id/perguntar', [IaController, 'perguntar']).where('id', router.matchers.number())
+            router.post('/ia/sugestoes/:id/decidir', [IaController, 'decidir']).where('id', router.matchers.number())
+          })
+          .use(middleware.role(['doctor']))
 
         // ---- Documentos (SÓ médico/admin, secretária BLOQUEADA) ----
         router

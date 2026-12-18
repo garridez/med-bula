@@ -1,11 +1,22 @@
 <script setup lang="ts">
 import { useApi } from '~/composables/useApi'
+import { useAuthStore } from '~/stores/auth'
 import { useSignature } from '~/composables/useSignature'
+import { useMedicalRecords } from '~/composables/useMedicalRecords'
+import { useProntuarioRegistro } from '~/composables/useProntuarioRegistro'
+import { useProntuarioModelos, type ListaDeModelos, type ModeloProntuario } from '~/composables/useProntuarioModelos'
+import { usePatientHistory } from '~/composables/usePatientHistory'
+import type { SugestaoIa } from '~/composables/useIa'
 import {
-  useMedicalRecords,
-  type MedicalRecord,
-  type Vitals,
-} from '~/composables/useMedicalRecords'
+  clonar,
+  todosOsBlocos,
+  validarEstrutura,
+  registroTemConteudo,
+  BASE_DA_LETRA,
+  type Estrutura,
+  type LetraSoap,
+  type RegistroLegivel,
+} from '~/utils/prontuario'
 import {
   useDocuments,
   type Document,
@@ -28,6 +39,9 @@ const apptsApi = useAppointments()
 const confirmar = useConfirmar()
 const aviso = useAviso()
 const atendimento = useAtendimento()
+const modelosApi = useProntuarioModelos()
+const historicoApi = usePatientHistory()
+const auth = useAuthStore()
 
 const appointmentId = computed(() => Number(route.params.id))
 
@@ -95,28 +109,290 @@ async function iniciarAtendimento() {
   }
 }
 
-// Prontuário
-const record = ref<MedicalRecord | null>(null)
-const soap = reactive({
-  subjective: '',
-  objective: '',
-  assessment: '',
-  plan: '',
-  notes: '',
+// Prontuário em blocos: estado do registro e salvamento por bloco.
+const reg = useProntuarioRegistro(() => appointmentId.value)
+const record = reg.record
+const recordSaved = reg.salvo
+const travado = reg.travado
+// Consulta encerrada (finalizada, cancelada, falta) não aceita escrita, com ou sem registro.
+watch(
+  () => ['completed', 'cancelled', 'no_show', 'expired'].includes(appointment.value?.status ?? ''),
+  (v) => (reg.bloqueado.value = v),
+  { immediate: true }
+)
+
+// ---- Modelo de prontuário (como a tela é montada) ----
+const modelos = ref<ListaDeModelos | null>(null)
+const modeloAtual = computed<ModeloProntuario | null>(() => {
+  const m = modelos.value
+  if (!m) return null
+  const todos = [...m.meus, ...m.prontos]
+  return (
+    todos.find((x) => x.ref === reg.modeloRef.value) ??
+    todos.find((x) => x.ref === m.padrao) ??
+    m.prontos.find((x) => x.ref === 'p:soap') ??
+    todos[0] ??
+    null
+  )
 })
-const vitals = reactive<Vitals>({
-  bp: '',
-  hr: undefined,
-  rr: undefined,
-  temp: undefined,
-  spo2: undefined,
-  weight: undefined,
-  height: undefined,
+
+// Personalizar: trabalha em uma cópia; nada muda até "Salvar modelo".
+const editando = ref(false)
+const rascunhoModelo = reactive({ nome: '', estrutura: { linhas: [] } as Estrutura, ref: '', padrao: true, original: '' })
+const blocoSelecionado = ref<string | null>(null)
+const salvandoModelo = ref(false)
+const estruturaNaTela = computed<Estrutura>(() =>
+  editando.value ? rascunhoModelo.estrutura : (modeloAtual.value?.estrutura ?? { linhas: [] })
+)
+const modeloMudou = computed(
+  () => JSON.stringify({ n: rascunhoModelo.nome, e: rascunhoModelo.estrutura }) !== rascunhoModelo.original
+)
+
+async function carregarModelos() {
+  const res = await modelosApi.listar()
+  modelos.value = res.data
+}
+
+function trocarModelo(ref: string) {
+  if (!ref || ref === reg.modeloRef.value) return
+  reg.mudarModelo(ref)
+}
+
+async function tornarPadrao() {
+  const ref = modeloAtual.value?.ref
+  if (!ref || !modelos.value) return
+  try {
+    const res = await modelosApi.definirPadrao(ref)
+    modelos.value.padrao = res.padrao
+    aviso.sucesso(`"${modeloAtual.value?.nome}" agora é o seu modelo padrão.`)
+  } catch (e: any) {
+    aviso.erro(mensagemErro(e, 'Não foi possível definir o modelo padrão.'))
+  }
+}
+
+async function personalizar() {
+  const m = modeloAtual.value
+  if (!m) return
+  await reg.salvar()
+  rascunhoModelo.nome = m.ref.startsWith('m:') ? m.nome : `${m.nome} (meu)`
+  rascunhoModelo.estrutura = clonar(m.estrutura)
+  rascunhoModelo.ref = m.ref
+  rascunhoModelo.padrao = true
+  rascunhoModelo.original = JSON.stringify({ n: rascunhoModelo.nome, e: rascunhoModelo.estrutura })
+  blocoSelecionado.value = null
+  activeTab.value = 'prontuario'
+  editando.value = true
+}
+
+async function descartarModelo() {
+  if (modeloMudou.value) {
+    const ok = await confirmar({
+      titulo: 'Descartar as mudanças do modelo?',
+      mensagem: 'O modelo volta a ser como estava. O prontuário do paciente não é afetado.',
+      confirmar: 'Descartar',
+      cancelar: 'Continuar editando',
+    })
+    if (!ok) return
+  }
+  editando.value = false
+}
+
+async function salvarModelo() {
+  const nome = rascunhoModelo.nome.trim()
+  if (nome.length < 2) return aviso.erro('Dê um nome ao modelo.')
+  const problema = validarEstrutura(rascunhoModelo.estrutura)
+  if (problema) return aviso.erro(problema)
+  salvandoModelo.value = true
+  try {
+    const corpo = { nome, estrutura: rascunhoModelo.estrutura, padrao: rascunhoModelo.padrao }
+    const res = rascunhoModelo.ref.startsWith('m:')
+      ? await modelosApi.alterar(Number(rascunhoModelo.ref.slice(2)), corpo)
+      : await modelosApi.criar(corpo)
+    await carregarModelos()
+    editando.value = false
+    // O registro passa a carregar a fotografia do modelo salvo.
+    if (reg.modeloRef.value === res.data.ref) {
+      reg.modeloRef.value = ''
+    }
+    reg.mudarModelo(res.data.ref)
+    aviso.sucesso('Modelo salvo.')
+  } catch (e: any) {
+    aviso.erro(mensagemErro(e, 'Não foi possível salvar o modelo.'))
+  } finally {
+    salvandoModelo.value = false
+  }
+}
+
+async function apagarModelo() {
+  if (!rascunhoModelo.ref.startsWith('m:')) return
+  const ok = await confirmar({
+    titulo: 'Apagar este modelo?',
+    mensagem: 'Os prontuários já escritos com ele continuam iguais: cada registro guarda os próprios blocos.',
+    confirmar: 'Apagar modelo',
+    perigo: true,
+  })
+  if (!ok) return
+  try {
+    await modelosApi.apagar(Number(rascunhoModelo.ref.slice(2)))
+    await carregarModelos()
+    editando.value = false
+    if (modelos.value) reg.mudarModelo(modelos.value.padrao)
+    aviso.sucesso('Modelo apagado.')
+  } catch (e: any) {
+    aviso.erro(mensagemErro(e, 'Não foi possível apagar o modelo.'))
+  }
+}
+
+async function comecarDeUmPronto(m: ModeloProntuario) {
+  if (modeloMudou.value) {
+    const ok = await confirmar({
+      titulo: `Trocar o desenho pelo de "${m.nome}"?`,
+      mensagem: 'As mudanças que você fez neste modelo e ainda não salvou serão substituídas.',
+      confirmar: 'Trocar',
+    })
+    if (!ok) return
+  }
+  rascunhoModelo.estrutura = clonar(m.estrutura)
+  blocoSelecionado.value = null
+}
+
+/** "+ frase" no atendimento: guarda a frase no modelo do médico (cria a cópia dele, se o modelo for um pronto). */
+async function guardarFrase(blocoId: string, frase: string) {
+  const m = modeloAtual.value
+  if (!m) return
+  const estrutura = clonar(m.estrutura)
+  const bloco = todosOsBlocos(estrutura).find((b) => b.id === blocoId)
+  if (!bloco) return
+  if ((bloco.frases ?? []).includes(frase)) return
+  bloco.frases = [...(bloco.frases ?? []), frase]
+  try {
+    if (m.ref.startsWith('m:')) {
+      await modelosApi.alterar(Number(m.ref.slice(2)), { nome: m.nome, estrutura })
+      await carregarModelos()
+      aviso.sucesso('Frase guardada neste bloco.')
+    } else {
+      const nome = `${m.nome} (meu)`
+      const res = await modelosApi.criar({ nome, estrutura, padrao: true })
+      await carregarModelos()
+      reg.mudarModelo(res.data.ref)
+      aviso.sucesso(`Frase guardada. Criei o modelo "${nome}" para você, já como padrão.`)
+    }
+  } catch (e: any) {
+    aviso.erro(mensagemErro(e, 'Não foi possível guardar a frase.'))
+  }
+}
+
+// Blocos com valor gravado que o modelo em uso não mostra (vieram de outro modelo).
+const blocosDeOutroModelo = computed(() => {
+  const naTela = new Set(todosOsBlocos(modeloAtual.value?.estrutura).map((b) => b.id))
+  return Object.keys(reg.blocos).filter((id) => !naTela.has(id)).length
 })
-const recordSaved = ref(false)
+const soapAberto = ref(false)
+const registroNaTela = computed<RegistroLegivel>(() => ({
+  ...reg.campos,
+  vitals: reg.vitais,
+  blocks: reg.blocos,
+  cids: reg.cids.value,
+  layoutSnapshot: {
+    modelo: { ref: modeloAtual.value?.ref ?? '', nome: modeloAtual.value?.nome ?? '' },
+    blocos: [
+      ...todosOsBlocos(modeloAtual.value?.estrutura),
+      ...(record.value?.layoutSnapshot?.blocos ?? []).filter(
+        (b) => !todosOsBlocos(modeloAtual.value?.estrutura).some((x) => x.id === b.id)
+      ),
+    ],
+  },
+}))
+
+// Consulta anterior: "Última consulta" de cada bloco e os sinais vitais de antes.
+const anterior = ref<{ data: string; registro: RegistroLegivel } | null>(null)
+async function carregarAnterior() {
+  if (!appointment.value) return
+  try {
+    const res = await historicoApi.fetch(appointment.value.patientId, { limit: 8, excludeAppointmentId: appointment.value.id })
+    const limite = new Date(appointment.value.scheduledAt).getTime()
+    const item = res.data.find((c) => new Date(c.scheduledAt).getTime() < limite && c.record && registroTemConteudo(c.record))
+    anterior.value = item?.record
+      ? { data: new Date(item.scheduledAt).toLocaleDateString('pt-BR'), registro: item.record }
+      : null
+  } catch {
+    anterior.value = null
+  }
+}
+
+const pacienteAdulto = computed(() => {
+  const idade = ageFromBirthDate(appointment.value?.patient?.birthDate || null)
+  return idade !== null && idade >= 18
+})
+
+// Atalhos: Alt + S, O, A, P leva o cursor ao bloco.
+const grade = ref<{ focarLetra: (l: LetraSoap) => void; inserirNaLetra: (l: LetraSoap, t: string) => void } | null>(null)
+function aoTeclarNaTela(e: KeyboardEvent) {
+  if (!e.altKey || e.ctrlKey || e.metaKey || editando.value || activeTab.value !== 'prontuario') return
+  const letra = e.key.toUpperCase()
+  if (letra === 'S' || letra === 'O' || letra === 'A' || letra === 'P') {
+    e.preventDefault()
+    grade.value?.focarLetra(letra)
+  }
+}
+onMounted(() => window.addEventListener('keydown', aoTeclarNaTela))
+onBeforeUnmount(() => window.removeEventListener('keydown', aoTeclarNaTela))
+
+// ---- Coluna da direita: Paciente | IA ----
+const abaLateral = ref<'paciente' | 'ia'>('paciente')
+const avisosIa = ref(0)
+const versaoDocumentos = ref(0)
+const rascunhoDaReceita = computed(() =>
+  prescriptionItems.value
+    .map((i: any) => [i.medicationTitle, i.activeIngredient, i.freeText].filter(Boolean).join('\n'))
+    .filter((t: string) => t.trim())
+)
+const especialidadeDoMedico = computed(() => appointment.value?.doctor?.specialty || auth.user?.specialty || null)
+
+/** A IA só propõe; isto escreve no bloco quando o médico aceita. */
+function aplicarSugestao(s: SugestaoIa): boolean {
+  if (travado.value) return false
+  if (s.tipo === 'cid') {
+    const code = String(s.dados?.code ?? '').toUpperCase()
+    if (!code) return false
+    if (!reg.cids.value.some((c) => c.code === code)) {
+      reg.mudarCids([...reg.cids.value, { code, description: String(s.dados?.description ?? '') }])
+    }
+    return true
+  }
+  if (s.tipo === 'vitais') {
+    for (const [k, v] of Object.entries(s.dados ?? {})) reg.mudarVital(k, v as string | number)
+    return true
+  }
+  const letra: LetraSoap | null = s.tipo === 'orientacao' ? 'P' : s.bloco
+  if (!letra) return false
+  const base = BASE_DA_LETRA[letra] as 'subjective' | 'objective' | 'assessment' | 'plan'
+  const texto = s.tipo === 'orientacao' ? `Orientações ao paciente: ${s.texto}` : s.texto
+  const atual = reg.campos[base]
+  reg.mudarCampo(base, atual.trim() ? `${atual.replace(/\s+$/, '')}\n${texto}` : texto)
+  return true
+}
+
+// ---- Retorno: o prazo escolhido no Plano abre a agenda já preenchida ----
+const retorno = ref<{ date: string; doctorId?: number } | null>(null)
+function marcarRetorno(dias: number) {
+  const quando = new Date()
+  quando.setDate(quando.getDate() + dias)
+  const base = appointment.value ? new Date(appointment.value.scheduledAt) : new Date()
+  quando.setHours(base.getHours(), base.getMinutes(), 0, 0)
+  retorno.value = { date: quando.toISOString(), doctorId: appointment.value?.doctorId }
+}
+function retornoMarcado(a: Appointment) {
+  retorno.value = null
+  aviso.sucesso(`Retorno marcado para ${formatDateTimeBR(a.scheduledAt)}.`)
+}
 
 // Documentos
 const documents = ref<Document[]>([])
+watch(
+  () => documents.value.map((d) => `${d.id}:${d.status}`).join(','),
+  () => versaoDocumentos.value++
+)
 const activeTab = ref<'prontuario' | 'prescription' | 'exam_request' | 'medical_certificate'>(
   'prontuario'
 )
@@ -260,18 +536,14 @@ async function loadAll() {
       await iniciarAtendimento()
     }
 
-    // Existing record (if any)
-    const recordsRes = await recordsApi.listByAppointment(appointmentId.value)
-    if (recordsRes.data.length > 0) {
-      record.value = recordsRes.data[0]
-      soap.subjective = record.value.subjective ?? ''
-      soap.objective = record.value.objective ?? ''
-      soap.assessment = record.value.assessment ?? ''
-      soap.plan = record.value.plan ?? ''
-      soap.notes = record.value.notes ?? ''
-      Object.assign(vitals, record.value.vitals ?? {})
-      recordSaved.value = true
-    }
+    // Modelos do médico e o registro da consulta (se já existir)
+    const [, recordsRes] = await Promise.all([
+      carregarModelos(),
+      recordsApi.listByAppointment(appointmentId.value),
+    ])
+    reg.carregar(recordsRes.data[0] ?? null)
+    if (!reg.modeloRef.value && modelos.value) reg.modeloRef.value = modelos.value.padrao
+    void carregarAnterior()
 
     // Existing documents
     const docsRes = await docsApi.listByAppointment(appointmentId.value)
@@ -303,63 +575,21 @@ onMounted(() => {
 })
 onBeforeUnmount(() => timerInterval && clearInterval(timerInterval))
 
-// --- Save record ---
+// --- Salvar o prontuário ---
+// O salvamento é por bloco e automático (useProntuarioRegistro). Estes dois
+// são para quem precisa do registro gravado agora (finalizar, sair da tela).
 async function saveRecord(): Promise<boolean> {
-  if (!appointment.value) return false
-  saving.value = true
-  error.value = null
-  try {
-    const res = await recordsApi.upsert({
-      patientId: appointment.value.patientId,
-      appointmentId: appointment.value.id,
-      subjective: soap.subjective || null,
-      objective: soap.objective || null,
-      assessment: soap.assessment || null,
-      plan: soap.plan || null,
-      notes: soap.notes || null,
-      vitals: hasAnyVital() ? cleanVitals() : null,
-    })
-    record.value = res.data
-    recordSaved.value = true
-    return true
-  } catch (e: any) {
-    error.value = mensagemErro(e, 'Não foi possível salvar o prontuário. Confira a conexão.')
-    return false
-  } finally {
-    saving.value = false
-  }
+  return reg.salvar()
 }
-
-function hasAnyVital() {
-  return Object.values(vitals).some((v) => v !== '' && v !== undefined && v !== null)
-}
-function cleanVitals(): Vitals {
-  const c: Vitals = {}
-  if (vitals.bp) c.bp = vitals.bp
-  if (vitals.hr !== undefined && vitals.hr !== null) c.hr = Number(vitals.hr)
-  if (vitals.rr !== undefined && vitals.rr !== null) c.rr = Number(vitals.rr)
-  if (vitals.temp !== undefined && vitals.temp !== null) c.temp = Number(vitals.temp)
-  if (vitals.spo2 !== undefined && vitals.spo2 !== null) c.spo2 = Number(vitals.spo2)
-  if (vitals.weight !== undefined && vitals.weight !== null) c.weight = Number(vitals.weight)
-  if (vitals.height !== undefined && vitals.height !== null) c.height = Number(vitals.height)
-  return c
-}
-
-// --- Auto-save record on field blur (debounced) ---
-let saveTimer: any = null
-watch([soap, vitals], () => {
-  if (loading.value) return
-  recordSaved.value = false
-  clearTimeout(saveTimer)
-  saveTimer = setTimeout(saveRecord, 1500)
-}, { deep: true })
-
-/** Salva já o que estiver pendente no prontuário (sem esperar o intervalo). */
 function salvarPendente() {
-  if (loading.value || !appointment.value || recordSaved.value) return
-  clearTimeout(saveTimer)
-  void saveRecord()
+  if (loading.value || !appointment.value || !reg.haPendencia()) return
+  void reg.salvar()
 }
+watch(reg.erro, (msg) => {
+  if (!msg) return
+  aviso.erro(msg)
+  reg.erro.value = null
+})
 
 // --- Minimizar a consulta ---
 // O médico sai da tela, usa o resto do sistema e volta pela barra do rodapé.
@@ -561,8 +791,7 @@ async function cancelDocument(doc: Document) {
 // --- Finalizar o atendimento ---
 async function finish() {
   if (!appointment.value) return
-  clearTimeout(saveTimer)
-  if (!recordSaved.value && !(await saveRecord())) return
+  if (!(await saveRecord())) return
 
   const semAssinatura = documents.value.filter((d) => d.status === 'awaiting_signature').length
   const ok = await confirmar({
@@ -724,8 +953,9 @@ definePageMeta({ layout: false })
       </div>
 
       <div class="flex flex-wrap items-center gap-2.5">
-        <span v-if="saving" class="text-[13px] text-slate-500">Salvando…</span>
-        <span v-else-if="recordSaved" class="text-[13px] font-semibold text-emerald-700">Prontuário salvo</span>
+        <span v-if="saving || reg.salvando.value" class="text-[13px] text-slate-600">Salvando…</span>
+        <span v-else-if="travado" class="text-[13px] font-semibold text-slate-700">Prontuário finalizado</span>
+        <span v-else-if="recordSaved && record" class="text-[13px] font-semibold text-emerald-700">Prontuário salvo</span>
         <AssinaturaAtiva />
 
         <template v-if="emAtendimento">
@@ -763,228 +993,97 @@ definePageMeta({ layout: false })
       </div>
     </header>
 
-    <div class="flex-1 grid grid-cols-1 lg:grid-cols-[320px_1fr] overflow-hidden bg-[#f6f7f9]">
-      <!-- Sidebar: paciente + sinais vitais + histórico -->
-      <aside class="overflow-y-auto p-5 space-y-4 lg:border-r lg:border-slate-200">
-        <!-- Resumo clínico da ficha -->
-        <section class="card p-[18px]">
-          <div class="flex items-center justify-between mb-2.5">
-            <h2 class="section-title">Resumo do paciente</h2>
-            <NuxtLink :to="`/pacientes/${appointment.patientId}`" class="text-[13px] font-bold text-bula-700 hover:text-bula-800">
-              Abrir ficha
-            </NuxtLink>
-          </div>
-          <dl class="space-y-2.5 text-[13px] leading-snug">
-            <div v-for="campo in resumoPaciente" :key="campo.rotulo">
-              <dt class="font-semibold text-slate-500">{{ campo.rotulo }}</dt>
-              <dd class="text-slate-900 whitespace-pre-line" :class="{ 'font-bold text-bula-700': campo.alerta }">{{ campo.valor }}</dd>
-            </div>
-            <p v-if="!resumoPaciente.length" class="text-slate-500">
-              Ficha sem antecedentes, alergias ou medicamentos em uso registrados.
-            </p>
-          </dl>
-        </section>
-
-        <!-- Sinais vitais -->
-        <section class="card p-[18px]">
-          <h2 class="section-title mb-3">Sinais vitais</h2>
-          <div class="space-y-2">
-            <div class="grid grid-cols-2 gap-2">
-              <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">PA (mmHg)</label>
-                <input v-model="vitals.bp" v-mask="'pa'" type="text" placeholder="120/80" class="input !py-2 font-bold placeholder:font-normal" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">FC (bpm)</label>
-                <CampoNumero v-model="vitals.hr" :inteiros="3" :max="300" placeholder="72" class="input !py-2 font-bold placeholder:font-normal" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">FR (irpm)</label>
-                <CampoNumero v-model="vitals.rr" :inteiros="2" :max="80" placeholder="16" class="input !py-2 font-bold placeholder:font-normal" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">Temp (°C)</label>
-                <CampoNumero v-model="vitals.temp" :casas="1" :inteiros="2" :max="45" placeholder="36,5" class="input !py-2 font-bold placeholder:font-normal" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">SpO₂ (%)</label>
-                <CampoNumero v-model="vitals.spo2" :inteiros="3" :max="100" placeholder="98" class="input !py-2 font-bold placeholder:font-normal" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">Peso (kg)</label>
-                <CampoNumero v-model="vitals.weight" :casas="2" :inteiros="3" :max="500" placeholder="70,5" class="input !py-2 font-bold placeholder:font-normal" />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- Documentos emitidos -->
-        <section v-if="documents.length" class="card p-[18px]">
-          <div class="flex items-center justify-between gap-3 mb-3">
-            <h2 class="section-title">Documentos ({{ documents.length }})</h2>
-            <button
-              v-if="documents.some((d) => d.status === 'awaiting_signature')"
-              type="button"
-              @click="openSignature(documents.filter((d) => d.status === 'awaiting_signature').map((d) => d.id))"
-              class="text-[13px] font-bold text-bula-700 hover:text-bula-800 whitespace-nowrap"
-            >
-              Assinar todos
-            </button>
-          </div>
-          <div class="space-y-2.5">
-            <div
-              v-for="doc in documents"
-              :key="doc.id"
-              class="p-3 bg-white rounded-2xl border border-slate-200"
-            >
-              <div class="flex items-start gap-2">
-                <svg class="w-4 h-4 mt-0.5 text-bula-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="docTypeIcon(doc.type)" />
-                </svg>
-                <div class="flex-1 min-w-0">
-                  <p class="text-sm font-bold text-slate-900 leading-snug">
-                    {{ tituloDoDocumento(doc) }}
-                  </p>
-                  <p v-if="doc.sncrTipo" class="text-xs text-slate-600 mt-0.5 leading-snug">
-                    {{ medicamentoDoDocumento(doc) }}
-                    <span class="block font-semibold text-slate-800">
-                      {{ doc.sncrNumero ? `N.º ${doc.sncrNumero}` : 'Sem número do SNCR (transição)' }}
-                      <span v-if="doc.sncrAmbiente === 'hmg'" class="text-amber-700"> · treinamento</span>
-                    </span>
-                  </p>
-                  <div class="flex flex-wrap gap-1.5 mt-1.5">
-                    <span class="badge" :class="docStatusColor(doc.status)">
-                      {{ docStatusLabel(doc.status) }}
-                    </span>
-                    <EnvioWhatsappSelo v-if="doc.whatsapp" :envio="doc.whatsapp" />
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  @click="cancelDocument(doc)"
-                  class="w-7 h-7 -mr-1 -mt-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center shrink-0"
-                  title="Cancelar documento"
-                  aria-label="Cancelar documento"
-                >
-                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-              <div class="flex items-center gap-2 mt-2.5">
-                <button
-                  @click="openPdf(doc)"
-                  type="button"
-                  class="flex-1 text-center text-[13px] font-bold text-slate-800 bg-white border border-slate-300 rounded-lg px-2 h-9 hover:bg-slate-50"
-                >
-                  Ver PDF
-                </button>
-                <button
-                  v-if="doc.status === 'awaiting_signature'"
-                  type="button"
-                  @click="openSignature([doc.id])"
-                  :disabled="assinatura.assinando.value"
-                  class="flex-1 text-[13px] font-bold text-white bg-bula-500 rounded-lg px-2 h-9 hover:bg-bula-600 disabled:opacity-60"
-                >
-                  {{ assinatura.assinando.value ? 'Assinando…' : 'Assinar' }}
-                </button>
-                <button
-                  v-if="doc.status === 'signed' || doc.status === 'delivered'"
-                  type="button"
-                  @click="sendWhatsApp(doc)"
-                  :disabled="sendingWa === doc.id"
-                  class="flex-1 text-[13px] font-bold text-emerald-800 bg-emerald-50 rounded-lg px-2 h-9 hover:bg-emerald-100 disabled:opacity-50"
-                >
-                  {{ sendingWa === doc.id ? 'Enviando…' : doc.whatsapp ? 'Reenviar' : 'Enviar' }}
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- Histórico de consultas anteriores -->
-        <section class="card p-[18px]">
-          <h2 class="section-title mb-3">Consultas anteriores</h2>
-          <PatientHistoryList
-            v-if="appointment?.patientId"
-            :patient-id="appointment.patientId"
-            :exclude-appointment-id="Number(route.params.id)"
-            :limit="10"
-            somente-passadas
-          />
-        </section>
-      </aside>
-
-      <!-- Main content -->
-      <main class="overflow-y-auto p-5">
-        <div class="card">
-        <!-- Tabs -->
-        <div class="flex flex-wrap gap-1 border-b border-slate-200 px-3 pt-2" role="tablist" aria-label="Partes da consulta">
-          <button
-            v-for="tab in tabs"
-            :key="tab.id"
-            @click="activeTab = tab.id"
-            role="tab"
-            :aria-selected="activeTab === tab.id"
-            class="h-11 px-4 text-[14.5px] border-b-[2.5px] -mb-px transition"
-            :class="
-              activeTab === tab.id
-                ? 'border-bula-500 text-bula-700 font-extrabold'
-                : 'border-transparent text-slate-600 font-semibold hover:text-slate-900'
-            "
-          >
-            {{ tab.label }}
+    <!-- Em tela larga a consulta ocupa a janela, sem rolagem de página. Em tela
+         estreita (tablet, celular) os blocos empilham e a página rola. -->
+    <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_348px] lg:grid-rows-[minmax(0,1fr)] content-start bg-[#f6f7f9] overflow-y-auto lg:overflow-hidden">
+      <main class="min-w-0 lg:min-h-0 flex flex-col">
+        <!-- Personalizar o modelo: nada do paciente muda aqui -->
+        <div v-if="editando" class="shrink-0 bg-marinho-900 text-white px-4 lg:px-5 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h2 class="text-[15px] font-extrabold">Personalizando o modelo</h2>
+          <label class="flex items-center gap-2 text-[13px] text-marinho-100">
+            Nome
+            <input v-model="rascunhoModelo.nome" type="text" maxlength="80" class="h-9 w-48 rounded-lg border border-marinho-600 bg-marinho-700 px-3 text-sm font-semibold text-white placeholder:text-marinho-100" placeholder="Nome do modelo" />
+          </label>
+          <label class="flex items-center gap-2 text-[13px] text-white cursor-pointer">
+            <input v-model="rascunhoModelo.padrao" type="checkbox" class="w-[17px] h-[17px] accent-white" />
+            Usar como meu padrão
+          </label>
+          <span class="flex-1 min-w-[4px] text-[12.5px] leading-tight text-marinho-100"><span class="hidden min-[1700px]:inline">Mudar o modelo não altera nenhum prontuário já escrito.</span></span>
+          <button v-if="rascunhoModelo.ref.startsWith('m:')" type="button" class="h-9 px-3 rounded-lg text-[13px] font-bold text-marinho-100 hover:text-white hover:bg-marinho-700" @click="apagarModelo">Apagar modelo</button>
+          <button type="button" class="h-9 px-4 rounded-lg border border-marinho-100 text-[13.5px] font-bold text-white hover:bg-marinho-700" @click="descartarModelo">Descartar</button>
+          <button type="button" class="h-9 px-4 rounded-lg bg-white text-[13.5px] font-extrabold text-marinho-900 hover:bg-marinho-50 disabled:opacity-60" :disabled="salvandoModelo" @click="salvarModelo">
+            {{ salvandoModelo ? 'Salvando…' : 'Salvar modelo' }}
           </button>
         </div>
 
-        <div class="p-5 lg:p-6">
-        <Transition name="fade" mode="out-in">
-          <div :key="activeTab">
-            <!-- Prontuário SOAP -->
-            <div v-if="activeTab === 'prontuario'" class="space-y-4 max-w-6xl">
-              <div>
-                <label class="flex items-center gap-2.5 mb-2">
-                  <span class="w-[26px] h-[26px] rounded-lg bg-marinho-900 text-white text-[13px] font-extrabold flex items-center justify-center" aria-hidden="true">S</span>
-                  <span class="text-[14.5px] font-extrabold text-slate-900">Subjetivo</span>
-                  <span class="text-[13px] text-slate-500">queixas, sintomas relatados</span>
-                </label>
-                <textarea v-model="soap.subjective" rows="3" class="input resize-y leading-relaxed" placeholder="Paciente refere…" />
-              </div>
-              <div>
-                <label class="flex items-center gap-2.5 mb-2">
-                  <span class="w-[26px] h-[26px] rounded-lg bg-marinho-900 text-white text-[13px] font-extrabold flex items-center justify-center" aria-hidden="true">O</span>
-                  <span class="text-[14.5px] font-extrabold text-slate-900">Objetivo</span>
-                  <span class="text-[13px] text-slate-500">exame físico, sinais clínicos</span>
-                </label>
-                <textarea v-model="soap.objective" rows="3" class="input resize-y leading-relaxed" placeholder="Ao exame: bom estado geral, …" />
-              </div>
-              <div>
-                <label class="flex items-center gap-2.5 mb-2">
-                  <span class="w-[26px] h-[26px] rounded-lg bg-marinho-900 text-white text-[13px] font-extrabold flex items-center justify-center" aria-hidden="true">A</span>
-                  <span class="text-[14.5px] font-extrabold text-slate-900">Avaliação</span>
-                  <span class="text-[13px] text-slate-500">hipótese diagnóstica</span>
-                </label>
-                <textarea v-model="soap.assessment" rows="2" class="input resize-y leading-relaxed" placeholder="Hipótese: …" />
-              </div>
-              <div>
-                <label class="flex items-center gap-2.5 mb-2">
-                  <span class="w-[26px] h-[26px] rounded-lg bg-marinho-900 text-white text-[13px] font-extrabold flex items-center justify-center" aria-hidden="true">P</span>
-                  <span class="text-[14.5px] font-extrabold text-slate-900">Plano</span>
-                  <span class="text-[13px] text-slate-500">conduta, tratamento, retorno</span>
-                </label>
-                <textarea v-model="soap.plan" rows="3" class="input resize-y leading-relaxed" placeholder="Solicitar exames, prescrever…" />
-              </div>
-              <div>
-                <label class="label">Observações</label>
-                <textarea v-model="soap.notes" rows="2" class="input resize-y leading-relaxed" placeholder="Anotações que não entram nos campos acima" />
-              </div>
-              <p class="text-xs text-slate-500">
-                O prontuário é salvo automaticamente enquanto você escreve.
-              </p>
-            </div>
+        <!-- Abas da consulta -->
+        <div v-else class="shrink-0 bg-white border-b border-slate-200 px-3 lg:px-4 flex flex-wrap items-center gap-x-1">
+          <div class="flex flex-wrap gap-1" role="tablist" aria-label="Partes da consulta">
+            <button
+              v-for="tab in tabs"
+              :key="tab.id"
+              @click="activeTab = tab.id"
+              role="tab"
+              :aria-selected="activeTab === tab.id"
+              class="h-12 px-3.5 text-[14.5px] border-b-[3px] -mb-px transition"
+              :class="
+                activeTab === tab.id
+                  ? 'border-bula-500 text-bula-700 font-extrabold'
+                  : 'border-transparent text-slate-600 font-semibold hover:text-slate-900'
+              "
+            >
+              {{ tab.label }}
+            </button>
+          </div>
+          <span class="flex-1" />
+          <div v-if="activeTab === 'prontuario'" class="flex flex-wrap items-center gap-2 py-1.5">
+            <span v-if="!travado" class="hidden 2xl:inline text-[12.5px] text-slate-600">Alt + S, O, A, P pula entre os blocos · / abre suas frases</span>
+            <button v-if="blocosDeOutroModelo && !travado" type="button" class="h-9 px-3 rounded-lg bg-amber-50 border border-amber-300 text-[12.5px] font-bold text-amber-900 hover:bg-amber-100" @click="soapAberto = true">
+              {{ blocosDeOutroModelo === 1 ? '1 campo de outro modelo' : `${blocosDeOutroModelo} campos de outro modelo` }}
+            </button>
+            <button type="button" class="h-9 px-3 rounded-lg border border-slate-300 bg-white text-[13px] font-semibold text-slate-800 hover:bg-slate-50" @click="soapAberto = true">Ver como SOAP corrido</button>
+            <template v-if="!travado && modelos">
+              <label class="sr-only" for="modelo-prontuario">Modelo de prontuário</label>
+              <select id="modelo-prontuario" :value="modeloAtual?.ref" class="h-9 max-w-[220px] rounded-lg border border-slate-300 bg-white px-2.5 text-[13px] font-semibold text-slate-900" @change="trocarModelo(($event.target as HTMLSelectElement).value)">
+                <optgroup v-if="modelos.meus.length" label="Meus modelos">
+                  <option v-for="m in modelos.meus" :key="m.ref" :value="m.ref">{{ m.nome }}{{ m.ref === modelos.padrao ? ' (padrão)' : '' }}</option>
+                </optgroup>
+                <optgroup label="Modelos prontos">
+                  <option v-for="m in modelos.prontos" :key="m.ref" :value="m.ref">{{ m.nome }}{{ m.ref === modelos.padrao ? ' (padrão)' : '' }}</option>
+                </optgroup>
+              </select>
+              <button v-if="modeloAtual && modeloAtual.ref !== modelos.padrao" type="button" class="h-9 px-3 rounded-lg text-[13px] font-bold text-bula-700 hover:bg-bula-50" @click="tornarPadrao">Tornar padrão</button>
+              <button type="button" class="h-9 px-3.5 rounded-lg bg-marinho-900 text-[13px] font-bold text-white hover:bg-marinho-800" @click="personalizar">Personalizar</button>
+            </template>
+          </div>
+        </div>
 
+        <!-- Prontuário em blocos: ocupa a tela, sem rolagem de página -->
+        <div v-if="activeTab === 'prontuario'" class="p-3.5 lg:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
+          <div class="lg:h-full lg:min-h-[540px]">
+            <ProntuarioGrade
+              ref="grade"
+              v-model:selecionado="blocoSelecionado"
+              :estrutura="estruturaNaTela"
+              :registro="reg"
+              @update:estrutura="rascunhoModelo.estrutura = $event"
+              :editando="editando"
+              :anterior="anterior"
+              :altura-da-ficha="appointment.patient?.heightCm ?? null"
+              :adulto="pacienteAdulto"
+              :biblioteca="modelos?.biblioteca ?? []"
+              @aba="activeTab = $event"
+              @retorno="marcarRetorno"
+              @nova-frase="guardarFrase"
+              @aviso="aviso.erro($event)"
+            />
+          </div>
+        </div>
+
+        <div v-else class="p-4 lg:p-5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
+          <div class="card p-5 lg:p-6">
             <!-- Receita -->
-            <div v-else-if="activeTab === 'prescription'" class="space-y-3 max-w-6xl">
+            <div v-if="activeTab === 'prescription'" class="space-y-3 max-w-6xl">
               <p class="text-sm text-slate-600">
                 Busque o medicamento pelo nome ou escreva em texto livre. Ao emitir, a receita vai para a
                 assinatura digital. Medicamento controlado sai em receita própria.
@@ -1084,12 +1183,184 @@ definePageMeta({ layout: false })
               </button>
             </div>
           </div>
-        </Transition>
-
-        </div>
         </div>
       </main>
+
+      <!-- Coluna da direita: biblioteca (personalizando) ou Paciente | IA -->
+      <aside class="lg:min-h-0 flex flex-col gap-3 p-3.5 pt-0 lg:p-4 lg:pl-0 lg:overflow-hidden">
+        <ProntuarioBiblioteca
+          v-if="editando"
+          v-model:estrutura="rascunhoModelo.estrutura"
+          v-model:selecionado="blocoSelecionado"
+          :biblioteca="modelos?.biblioteca ?? []"
+          :prontos="modelos?.prontos ?? []"
+          @carregar-pronto="comecarDeUmPronto"
+          @aviso="aviso.erro($event)"
+        />
+        <template v-else>
+          <div class="shrink-0 grid grid-cols-2 gap-1 rounded-xl bg-slate-200 p-1" role="tablist" aria-label="Painel lateral">
+            <button type="button" role="tab" :aria-selected="abaLateral === 'paciente'" class="h-9 rounded-lg text-[13.5px] font-bold transition-colors" :class="abaLateral === 'paciente' ? 'bg-white text-slate-900' : 'text-slate-700 hover:text-slate-900'" @click="abaLateral = 'paciente'">Paciente</button>
+            <button type="button" role="tab" :aria-selected="abaLateral === 'ia'" class="h-9 rounded-lg text-[13.5px] font-bold transition-colors" :class="abaLateral === 'ia' ? 'bg-marinho-900 text-white' : 'text-slate-700 hover:text-slate-900'" @click="abaLateral = 'ia'">
+              IA<template v-if="avisosIa"> · {{ avisosIa === 1 ? '1 aviso' : `${avisosIa} avisos` }}</template>
+            </button>
+          </div>
+
+          <div v-show="abaLateral === 'paciente'" class="lg:flex-1 lg:min-h-0 lg:overflow-y-auto space-y-3 pr-0.5">
+            <ProntuarioAdendos
+              v-if="travado || appointment.status === 'completed'"
+              :adendos="record?.adendos ?? []"
+              :finalizado-em="record?.finalizadoEm ?? null"
+              :pode-escrever="appointment.status === 'completed'"
+              :enviar="reg.registrarAdendo"
+            />
+        <!-- Resumo clínico da ficha -->
+        <section class="card p-[18px]">
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="section-title">Resumo do paciente</h2>
+            <NuxtLink :to="`/pacientes/${appointment.patientId}`" class="text-[13px] font-bold text-bula-700 hover:text-bula-800">
+              Abrir ficha
+            </NuxtLink>
+          </div>
+          <dl class="space-y-2.5 text-[13px] leading-snug">
+            <div v-for="campo in resumoPaciente" :key="campo.rotulo">
+              <dt class="font-semibold text-slate-500">{{ campo.rotulo }}</dt>
+              <dd class="text-slate-900 whitespace-pre-line" :class="{ 'font-bold text-bula-700': campo.alerta }">{{ campo.valor }}</dd>
+            </div>
+            <p v-if="!resumoPaciente.length" class="text-slate-500">
+              Ficha sem antecedentes, alergias ou medicamentos em uso registrados.
+            </p>
+          </dl>
+        </section>
+
+        <!-- Documentos emitidos -->
+        <section v-if="documents.length" class="card p-[18px]">
+          <div class="flex items-center justify-between gap-3 mb-3">
+            <h2 class="section-title">Documentos ({{ documents.length }})</h2>
+            <button
+              v-if="documents.some((d) => d.status === 'awaiting_signature')"
+              type="button"
+              @click="openSignature(documents.filter((d) => d.status === 'awaiting_signature').map((d) => d.id))"
+              class="text-[13px] font-bold text-bula-700 hover:text-bula-800 whitespace-nowrap"
+            >
+              Assinar todos
+            </button>
+          </div>
+          <div class="space-y-2.5">
+            <div
+              v-for="doc in documents"
+              :key="doc.id"
+              class="p-3 bg-white rounded-2xl border border-slate-200"
+            >
+              <div class="flex items-start gap-2">
+                <svg class="w-4 h-4 mt-0.5 text-bula-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="docTypeIcon(doc.type)" />
+                </svg>
+                <div class="flex-1 min-w-0">
+                  <p class="text-sm font-bold text-slate-900 leading-snug">
+                    {{ tituloDoDocumento(doc) }}
+                  </p>
+                  <p v-if="doc.sncrTipo" class="text-xs text-slate-600 mt-0.5 leading-snug">
+                    {{ medicamentoDoDocumento(doc) }}
+                    <span class="block font-semibold text-slate-800">
+                      {{ doc.sncrNumero ? `N.º ${doc.sncrNumero}` : 'Sem número do SNCR (transição)' }}
+                      <span v-if="doc.sncrAmbiente === 'hmg'" class="text-amber-700"> · treinamento</span>
+                    </span>
+                  </p>
+                  <div class="flex flex-wrap gap-1.5 mt-1.5">
+                    <span class="badge" :class="docStatusColor(doc.status)">
+                      {{ docStatusLabel(doc.status) }}
+                    </span>
+                    <EnvioWhatsappSelo v-if="doc.whatsapp" :envio="doc.whatsapp" />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  @click="cancelDocument(doc)"
+                  class="w-7 h-7 -mr-1 -mt-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center shrink-0"
+                  title="Cancelar documento"
+                  aria-label="Cancelar documento"
+                >
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+              <div class="flex items-center gap-2 mt-2.5">
+                <button
+                  @click="openPdf(doc)"
+                  type="button"
+                  class="flex-1 text-center text-[13px] font-bold text-slate-800 bg-white border border-slate-300 rounded-lg px-2 h-9 hover:bg-slate-50"
+                >
+                  Ver PDF
+                </button>
+                <button
+                  v-if="doc.status === 'awaiting_signature'"
+                  type="button"
+                  @click="openSignature([doc.id])"
+                  :disabled="assinatura.assinando.value"
+                  class="flex-1 text-[13px] font-bold text-white bg-bula-500 rounded-lg px-2 h-9 hover:bg-bula-600 disabled:opacity-60"
+                >
+                  {{ assinatura.assinando.value ? 'Assinando…' : 'Assinar' }}
+                </button>
+                <button
+                  v-if="doc.status === 'signed' || doc.status === 'delivered'"
+                  type="button"
+                  @click="sendWhatsApp(doc)"
+                  :disabled="sendingWa === doc.id"
+                  class="flex-1 text-[13px] font-bold text-emerald-800 bg-emerald-50 rounded-lg px-2 h-9 hover:bg-emerald-100 disabled:opacity-50"
+                >
+                  {{ sendingWa === doc.id ? 'Enviando…' : doc.whatsapp ? 'Reenviar' : 'Enviar' }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Histórico de consultas anteriores -->
+        <section class="card p-[18px]">
+          <h2 class="section-title mb-3">Consultas anteriores</h2>
+          <PatientHistoryList
+            v-if="appointment?.patientId"
+            :patient-id="appointment.patientId"
+            :exclude-appointment-id="Number(route.params.id)"
+            :limit="10"
+            somente-passadas
+          />
+        </section>
+          </div>
+
+          <div v-show="abaLateral === 'ia'" class="lg:flex-1 lg:min-h-0">
+            <ProntuarioPainelIa
+              :consulta-id="appointment.id"
+              :rascunho="rascunhoDaReceita"
+              :versao-documentos="versaoDocumentos"
+              :encerrada="encerrada || travado"
+              :visivel="abaLateral === 'ia'"
+              :especialidade="especialidadeDoMedico"
+              :antes-de-pedir="saveRecord"
+              :aplicar="aplicarSugestao"
+              @avisos="avisosIa = $event"
+              @alerta="abaLateral = 'ia'"
+              @abrir-receita="activeTab = 'prescription'"
+            />
+          </div>
+        </template>
+      </aside>
     </div>
+
+    <!-- O registro lido como SOAP corrido -->
+    <Modal :open="soapAberto" title="Prontuário como SOAP corrido" size="lg" @close="soapAberto = false">
+      <p class="text-[13px] text-slate-600 mb-4">Cada bloco aparece debaixo da sua letra, na ordem S, O, A, P. É assim que o registro é lido fora desta tela.</p>
+      <ProntuarioSoapCorrido :registro="registroNaTela" :adendos="record?.adendos" />
+    </Modal>
+
+    <AppointmentModal
+      :open="!!retorno"
+      :initial-slot="retorno"
+      :initial-patient="appointment.patient ? { id: appointment.patientId, fullName: appointment.patient.fullName } : null"
+      @close="retorno = null"
+      @saved="retornoMarcado"
+    />
 
     <SignatureModal
       :open="sigModalOpen"

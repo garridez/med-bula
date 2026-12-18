@@ -62,6 +62,9 @@ services:
       WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v22.0}
       WHATSAPP_TEMPLATE_DOCUMENTO: ${WHATSAPP_TEMPLATE_DOCUMENTO:-medbula_documento_paciente}
       WHATSAPP_TEMPLATE_IDIOMA: ${WHATSAPP_TEMPLATE_IDIOMA:-pt_BR}
+      # IA no prontuário: sem chave fica desligada (ver backend/start/env.ts)
+      IA_API_KEY: ${IA_API_KEY:-}
+      IA_MODEL: ${IA_MODEL:-}
       WHATSAPP_LIMITE_CLINICA_DIA: ${WHATSAPP_LIMITE_CLINICA_DIA:-200}
       RUN_SEED: ${RUN_SEED:-true}
       # Libera o seeder de demonstração (usuários com senha fixa).

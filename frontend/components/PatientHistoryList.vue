@@ -101,11 +101,6 @@ async function openDoc(doc: { id: string }) {
   }
 }
 
-const hasRecord = (rec: HistoryAppointment['record']) =>
-  !!(
-    rec &&
-    (rec.subjective || rec.objective || rec.assessment || rec.plan)
-  )
 </script>
 
 <template>
@@ -188,41 +183,7 @@ const hasRecord = (rec: HistoryAppointment['record']) =>
             v-if="expandedId === a.id"
             class="px-3 py-2 border-t border-slate-100 bg-slate-50 text-xs space-y-2"
           >
-            <div v-if="hasRecord(a.record)">
-              <div v-if="a.record?.subjective" class="mb-1.5">
-                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-0.5">
-                  S · Subjetivo
-                </div>
-                <p class="text-slate-700 whitespace-pre-wrap">
-                  {{ a.record.subjective }}
-                </p>
-              </div>
-              <div v-if="a.record?.objective" class="mb-1.5">
-                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-0.5">
-                  O · Objetivo
-                </div>
-                <p class="text-slate-700 whitespace-pre-wrap">
-                  {{ a.record.objective }}
-                </p>
-              </div>
-              <div v-if="a.record?.assessment" class="mb-1.5">
-                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-0.5">
-                  A · Avaliação
-                </div>
-                <p class="text-slate-700 whitespace-pre-wrap">
-                  {{ a.record.assessment }}
-                </p>
-              </div>
-              <div v-if="a.record?.plan">
-                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-0.5">
-                  P · Plano
-                </div>
-                <p class="text-slate-700 whitespace-pre-wrap">{{ a.record.plan }}</p>
-              </div>
-            </div>
-            <p v-else class="text-slate-400 italic text-[11px]">
-              Sem prontuário registrado.
-            </p>
+            <ProntuarioSoapCorrido :registro="a.record" :adendos="a.record?.adendos" compacto />
 
             <div v-if="a.documents.length > 0" class="pt-2 border-t border-slate-200">
               <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">

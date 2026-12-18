@@ -261,7 +261,13 @@ export default class PatientsController {
       return { data: [] }
     }
 
-    const records = await MedicalRecord.query().whereIn('appointment_id', apptIds)
+    const records = await MedicalRecord.query()
+      .whereIn('appointment_id', apptIds)
+      .orderBy('id', 'desc')
+      .preload('adendos', (q) =>
+        q.orderBy('created_at', 'asc').orderBy('id', 'asc').preload('doctor', (d) => d.select('id', 'fullName'))
+      )
+    // Em ordem decrescente de id: o Map fica com o primeiro registro da consulta.
     const recordsByAppt = new Map(records.map((r) => [r.appointmentId, r]))
 
     const documents = await Document.query()
@@ -299,7 +305,18 @@ export default class PatientsController {
               objective: rec.objective,
               assessment: rec.assessment,
               plan: rec.plan,
+              notes: rec.notes,
               vitals: rec.vitals,
+              blocks: rec.blocks,
+              cids: rec.cids,
+              layoutSnapshot: rec.layoutSnapshot,
+              finalizadoEm: rec.finalizadoEm,
+              adendos: rec.adendos.map((ad) => ({
+                id: ad.id,
+                texto: ad.texto,
+                createdAt: ad.createdAt,
+                doctor: ad.doctor ? { id: ad.doctor.id, fullName: ad.doctor.fullName } : null,
+              })),
             }
           : null,
         documents: (docsByAppt.get(a.id) ?? []).map((d) => ({

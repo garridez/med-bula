@@ -74,6 +74,9 @@ onMounted(() => {
         >
           <div
             v-if="open"
+            role="dialog"
+            aria-modal="true"
+            :aria-label="title || undefined"
             class="w-full bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col
                    max-h-[90vh]"
             :class="sizeClass"

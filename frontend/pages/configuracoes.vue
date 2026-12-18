@@ -57,6 +57,11 @@ async function load() {
   } finally {
     loading.value = false
   }
+  // Quem chega pelo aviso do Início cai direto na especialidade.
+  if (useRoute().hash === '#especialidade') {
+    await nextTick()
+    document.getElementById('especialidade')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 }
 
 async function saveProfile() {
@@ -72,7 +77,12 @@ async function saveProfile() {
     if (showProfessionalFields.value) {
       body.crm = profile.value.crm
       body.crmUf = profile.value.crmUf
-      body.specialty = profile.value.specialty
+      // A especialidade é a da lista do CFM; o texto `specialty` acompanha a principal.
+      if (profile.value.generalista) body.generalista = true
+      else {
+        body.generalista = false
+        body.especialidades = (profile.value.especialidades ?? []).map(({ codigo, rqe, principal }) => ({ codigo, rqe, principal }))
+      }
     }
     if (canEditOwnPrice.value) {
       body.consultationPrice = profile.value.consultationPrice
@@ -87,6 +97,8 @@ async function saveProfile() {
       crmUf: profile.value.crmUf,
       crmVerificado: !!profile.value.crmVerificadoEm,
       specialty: profile.value.specialty,
+      especialidades: profile.value.especialidades ?? null,
+      generalista: !!profile.value.generalista,
       consultationPrice: profile.value.consultationPrice,
     })
     profileMsg.value = { type: 'ok', text: 'Dados atualizados.' }
@@ -250,9 +262,14 @@ onMounted(load)
                 nem emite receita controlada. Fale com o suporte.
               </p>
             </div>
-            <div class="md:col-span-2">
-              <label class="label">Especialidade</label>
-              <input v-model="profile.specialty" type="text" maxlength="120" class="input" />
+            <div id="especialidade" class="md:col-span-2 scroll-mt-24">
+              <span class="label">Especialidade</span>
+              <EspecialidadeEditor
+                :especialidades="profile.especialidades ?? []"
+                :generalista="!!profile.generalista"
+                @update:especialidades="profile.especialidades = $event"
+                @update:generalista="profile.generalista = $event"
+              />
             </div>
           </template>
 

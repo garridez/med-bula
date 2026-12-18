@@ -15,6 +15,12 @@ export interface ProfileData {
   crmVerificacaoFonte: 'manual' | 'cfm' | null
   senhaTemporaria?: boolean
   specialty: string | null
+  /** Especialidades da lista do CFM, com RQE opcional e uma principal. */
+  especialidades?: Array<{ codigo: string; rqe: string | null; principal: boolean; nome?: string }>
+  generalista?: boolean
+  /** false: médico que ainda não disse a especialidade (a tela pergunta). */
+  especialidadeInformada?: boolean
+  especialidadePrincipal?: string | null
   consultationPrice: number | null
   signatureProvider: string | null
   clinic: {

@@ -22,9 +22,11 @@ const inputs = ref<HTMLInputElement[]>([])
 
 watch(
   () => props.modelValue,
-  (v) => {
+  (v, antes) => {
     const incoming = (v || '').slice(0, len.value).split('')
     digits.value = Array.from({ length: len.value }, (_, i) => incoming[i] || '')
+    // Código recusado: a tela limpa o campo. Volta o cursor para a 1ª casa.
+    if (!v && antes) nextTick(() => inputs.value[0]?.focus())
   },
   { immediate: true }
 )
@@ -32,7 +34,9 @@ watch(
 function syncOut() {
   const v = digits.value.join('')
   emit('update:modelValue', v)
-  if (v.length === len.value && !v.includes('')) emit('complete', v)
+  // v é string: includes('') é sempre true e travava o envio. Casa vazia some
+  // no join, então o tamanho já diz se as 4 foram preenchidas.
+  if (v.length === len.value) emit('complete', v)
 }
 
 function onInput(e: Event, idx: number) {

@@ -1,4 +1,5 @@
 import { useApi } from '~/composables/useApi'
+import type { LayoutSnapshot } from '~/utils/prontuario'
 
 export interface HistoryDoctor {
   id: number
@@ -13,7 +14,13 @@ export interface HistoryRecord {
   objective: string | null
   assessment: string | null
   plan: string | null
+  notes: string | null
   vitals: Record<string, unknown> | null
+  blocks: Record<string, unknown> | null
+  cids: Array<{ code: string; description?: string | null }> | null
+  layoutSnapshot: LayoutSnapshot | null
+  finalizadoEm: string | null
+  adendos: Array<{ id: number; texto: string; createdAt: string; doctor?: { id: number; fullName: string } | null }>
 }
 
 export interface HistoryDocument {

@@ -49,6 +49,23 @@ export default class User extends compose(BaseModel, AuthFinder) {
   @column()
   declare specialty: string | null
 
+  /**
+   * Especialidades da lista do CFM (app/utils/especialidades_cfm.ts), com
+   * RQE opcional e uma principal. `specialty` (texto) acompanha a principal.
+   */
+  @column({
+    prepare: (v) => (v ? JSON.stringify(v) : null),
+    consume: (v) => (typeof v === 'string' ? JSON.parse(v) : v),
+  })
+  declare especialidades: Array<{ codigo: string; rqe: string | null; principal: boolean }> | null
+
+  @column()
+  declare generalista: boolean
+
+  /** Modelo de prontuário padrão do médico: 'm:<id>' ou 'p:<chave>'. */
+  @column()
+  declare modeloProntuario: string | null
+
   @column()
   declare address: string | null
 
