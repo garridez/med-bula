@@ -50,8 +50,10 @@ export interface LoteSncr {
 
 export interface ResumoSncr {
   ambiente: 'hmg' | 'prd'
-  saldo: Record<TipoSncr, { disponivel: number; usado: number; inutilizado: number }>
+  /** disponivel: só o que serve ao CRM atual; outroCrm: pedido com CRM ou UF antigos. */
+  saldo: Record<TipoSncr, { disponivel: number; usado: number; inutilizado: number; outroCrm: number }>
   lotes: LoteSncr[]
+  crmVerificado: boolean
 }
 
 /**

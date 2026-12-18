@@ -38,6 +38,13 @@ export default await Env.create(new URL('../', import.meta.url), {
   // ativa (com SNCR_AMBIENTE=prd, número real).
   SNCR_EMISSAO: Env.schema.enum.optional(['desligada', 'treinamento', 'ativa'] as const),
 
+  // Web service do CFM (consulta de CRM). A chave vem do contrato com o CFM
+  // (SEI-Medicina) e, em produção, do segredo med-bula/cfm. Sem chave, a
+  // verificação de CRM é só a manual. CFM_WS_URL só para teste ou se o CFM
+  // mudar o endereço.
+  CFM_WS_CHAVE: Env.schema.string.optional(),
+  CFM_WS_URL: Env.schema.string.optional(),
+
   WHATSAPP_PROVIDER: Env.schema.enum.optional(['mock', 'zapi', 'twilio', 'meta'] as const),
 
   // Arquivos (imagens e anexos). 'local' em dev, 's3' em produção.

@@ -11,7 +11,7 @@ import PdfService from '#services/pdf_service'
 import { sha256Base64 } from '#utils/hash'
 import { itensControlados, type ItemControlado } from '#services/sncr/classificacao'
 import { ambienteSncr, origemFrontend } from '#services/sncr/sncr_client'
-import { cnpjPlataforma, SncrErro } from '#services/sncr/lotes_service'
+import { cnpjPlataforma, prescritorDe, SncrErro } from '#services/sncr/lotes_service'
 import { ROTULO_TIPO, type AmbienteSncr, type TipoSncr } from '#services/sncr/tipos'
 import {
   camposEmitente,
@@ -87,13 +87,18 @@ export interface PlanoReceita {
   ambiente: AmbienteSncr
 }
 
-async function estoque(doctorId: number, ambiente: AmbienteSncr): Promise<Map<string, number>> {
+/** Números disponíveis por tipo, só os pedidos com o CRM e a UF atuais. */
+async function estoque(user: User, ambiente: AmbienteSncr): Promise<Map<string, number>> {
+  const prescritor = prescritorDe(user)
+  if (!prescritor) return new Map()
   const linhas: Array<{ tipo: string; total: string }> = await db
-    .from('sncr_numeros')
-    .where({ doctor_id: doctorId, ambiente, status: 'disponivel' })
-    .select('tipo')
+    .from('sncr_numeros as n')
+    .join('sncr_lotes as l', 'l.id', 'n.lote_id')
+    .where({ 'n.doctor_id': user.id, 'n.ambiente': ambiente, 'n.status': 'disponivel' })
+    .where({ 'l.documento': prescritor.documento, 'l.uf': prescritor.uf })
+    .select('n.tipo')
     .count('* as total')
-    .groupBy('tipo')
+    .groupBy('n.tipo')
   return new Map(linhas.map((l) => [l.tipo, Number(l.total)]))
 }
 
@@ -131,7 +136,7 @@ export async function planejarReceita(
     for (const r of rows) meds.set(r.id, r)
   }
 
-  const disponivel = modo === 'desligada' ? new Map<string, number>() : await estoque(ctx.user.id, ambiente)
+  const disponivel = modo === 'desligada' ? new Map<string, number>() : await estoque(ctx.user, ambiente)
   const pedidosPorTipo = new Map<string, number>()
   const controlados: ItemControladoPlanejado[] = []
   let precisaEmitente = false
@@ -196,6 +201,9 @@ export async function planejarReceita(
     if (!(ctx.user.address || ctx.clinic.address)) faltam.push('endereço do consultório')
     if (!(ctx.user.phone || ctx.clinic.phone)) faltam.push('telefone')
     if (faltam.length) problemas.push(`Complete seu cadastro em Configurações: ${faltam.join(', ')} (vão impressos na receita controlada).`)
+    if (ctx.user.crm && ctx.user.crmUf && !ctx.user.crmVerificadoEm) {
+      problemas.push('Seu CRM ainda não foi verificado pelo med.bula: receita controlada só sai com CRM verificado. Fale com o suporte.')
+    }
   }
   if (precisaCpfEndereco) {
     const faltam: string[] = []
@@ -293,15 +301,19 @@ export async function emitirReceita(plano: PlanoReceita, ctx: ContextoEmissao): 
 
     const emitente = camposEmitente(ctx.user, ctx.clinic)!
     const paciente = camposPaciente(ctx.patient)
+    const prescritor = prescritorDe(ctx.user)
 
     for (const c of plano.controlados) {
       let numero: { id: number; numero: string } | null = null
       if (c.modo === 'numerado') {
+        // Só número pedido com o CRM e a UF que vão impressos na receita.
         const r = await trx.rawQuery(
-          `SELECT id, numero FROM sncr_numeros
-            WHERE doctor_id = ? AND ambiente = ? AND tipo = ? AND status = 'disponivel'
-            ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`,
-          [ctx.user.id, plano.ambiente, c.tipo]
+          `SELECT n.id, n.numero FROM sncr_numeros n
+             JOIN sncr_lotes l ON l.id = n.lote_id
+            WHERE n.doctor_id = ? AND n.ambiente = ? AND n.tipo = ? AND n.status = 'disponivel'
+              AND l.documento = ? AND l.uf = ?
+            ORDER BY n.id LIMIT 1 FOR UPDATE OF n SKIP LOCKED`,
+          [ctx.user.id, plano.ambiente, c.tipo, prescritor?.documento ?? '', prescritor?.uf ?? '']
         )
         numero = r.rows?.[0] ?? null
         if (!numero) {

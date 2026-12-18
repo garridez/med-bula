@@ -156,6 +156,15 @@ onMounted(carregar)
               antes de pedir.
             </p>
 
+            <p
+              v-else-if="!resumo.crmVerificado"
+              class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-3"
+            >
+              Seu CRM {{ cfg.prescritor.documento }}/{{ cfg.prescritor.uf }} ainda não foi verificado pelo
+              med.bula. Sem a verificação, o pedido de números e a receita controlada ficam bloqueados.
+              Fale com o suporte.
+            </p>
+
             <template v-else>
               <p class="text-sm text-slate-600 mt-1">
                 CRM {{ cfg.prescritor.documento }}/{{ cfg.prescritor.uf }}
@@ -241,6 +250,12 @@ onMounted(carregar)
                 </tr>
               </tbody>
             </table>
+            <p
+              v-if="cfg.tipos.some((t) => (resumo!.saldo[t.tipo]?.outroCrm ?? 0) > 0)"
+              class="text-xs text-slate-500 mt-3"
+            >
+              Números pedidos com outro CRM ou UF não entram na conta: não saem em receita com o CRM atual.
+            </p>
           </div>
         </div>
 

@@ -260,7 +260,7 @@ const fmtDate = (iso: string | null) =>
               Usuários ({{ clinic.users.length }})
             </h2>
             <p class="text-[11px] text-slate-500 mt-0.5">
-              Click em "Personificar" pra entrar como esse usuário.
+              "Editar" muda cadastro, CRM e senha. "Personificar" entra como o usuário.
             </p>
           </div>
           <table class="w-full text-sm">
@@ -271,7 +271,7 @@ const fmtDate = (iso: string | null) =>
                 <th class="px-4 py-2.5 font-semibold">Papel</th>
                 <th class="px-4 py-2.5 font-semibold">Último login</th>
                 <th class="px-4 py-2.5 font-semibold">Status</th>
-                <th class="px-4 py-2.5 font-semibold w-32 text-right"></th>
+                <th class="px-4 py-2.5 font-semibold w-44 text-right"></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
@@ -300,7 +300,13 @@ const fmtDate = (iso: string | null) =>
                     {{ u.isActive ? 'Ativo' : 'Inativo' }}
                   </span>
                 </td>
-                <td class="px-4 py-3 text-right">
+                <td class="px-4 py-3 text-right whitespace-nowrap">
+                  <NuxtLink
+                    :to="`/admin/usuarios/${u.id}`"
+                    class="text-xs text-slate-700 hover:text-slate-900 font-medium mr-3"
+                  >
+                    Editar
+                  </NuxtLink>
                   <button
                     v-if="u.isActive"
                     @click="impersonate(u.id, u.fullName)"

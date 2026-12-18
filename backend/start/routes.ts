@@ -92,6 +92,21 @@ router
             router.patch('/admin/clinics/:id', [AdminController, 'updateClinic'])
             router.delete('/admin/clinics/:id', [AdminController, 'destroyClinic'])
             router.post('/admin/impersonate', [AdminController, 'impersonate'])
+            router
+              .get('/admin/users/:id', [AdminController, 'showUser'])
+              .where('id', router.matchers.number())
+            router
+              .patch('/admin/users/:id', [AdminController, 'updateUser'])
+              .where('id', router.matchers.number())
+            router
+              .post('/admin/users/:id/password', [AdminController, 'resetPassword'])
+              .where('id', router.matchers.number())
+            router
+              .post('/admin/users/:id/crm/verificacao', [AdminController, 'verifyCrm'])
+              .where('id', router.matchers.number())
+            router
+              .delete('/admin/users/:id/crm/verificacao', [AdminController, 'removeCrmVerification'])
+              .where('id', router.matchers.number())
 
             // Catálogo da landing e pedidos de contato
             router.get('/admin/plans', [PlansController, 'index'])

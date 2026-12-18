@@ -55,6 +55,7 @@ services:
       SNCR_API_URL: ${SNCR_API_URL:-}
       SNCR_CNPJ_PLATAFORMA: ${SNCR_CNPJ_PLATAFORMA:-}
       SNCR_EMISSAO: ${SNCR_EMISSAO:-desligada}
+      CFM_WS_CHAVE: ${CFM_WS_CHAVE:-}
       WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-mock}
       RUN_SEED: ${RUN_SEED:-true}
       # Libera o seeder de demonstração (usuários com senha fixa).

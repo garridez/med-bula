@@ -19,6 +19,10 @@ export interface AuthUser {
   isDoctor?: boolean
   isAdmin?: boolean
   isSuperAdmin?: boolean
+  /** CRM conferido pelo med.bula (exigido para SNCR e receita controlada). */
+  crmVerificado?: boolean
+  /** Senha redefinida pelo suporte: só pode trocar a senha. */
+  senhaTemporaria?: boolean
   clinic?: {
     id: number
     name: string

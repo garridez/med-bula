@@ -62,7 +62,7 @@ services:
       # aqui no painel tem precedência sobre o segredo.
       - AWS_REGION=${AWS_REGION:-us-east-1}
       # (Literal de propósito, sem ${...}: são só nomes de segredo, não valores.)
-      - 'SECRETS_MANAGER_MAP=APP_KEY=med-bula/app-key#value,DB_USER=med-bula/aurora-master#username,DB_PASSWORD=med-bula/aurora-master#password,?SUPER_ADMIN_PASSWORD=med-bula/super-admin#password,?VIDAAS_CLIENT_ID=med-bula/vidaas#client_id,?VIDAAS_CLIENT_SECRET=med-bula/vidaas#client_secret'
+      - 'SECRETS_MANAGER_MAP=APP_KEY=med-bula/app-key#value,DB_USER=med-bula/aurora-master#username,DB_PASSWORD=med-bula/aurora-master#password,?SUPER_ADMIN_PASSWORD=med-bula/super-admin#password,?VIDAAS_CLIENT_ID=med-bula/vidaas#client_id,?VIDAAS_CLIENT_SECRET=med-bula/vidaas#client_secret,?CFM_WS_CHAVE=med-bula/cfm#chave'
       - APP_KEY=${APP_KEY:-}
 
       # ---- Aurora PostgreSQL ----
@@ -112,6 +112,11 @@ services:
       # Receita controlada eletrônica: desligada | treinamento (só com hmg,
       # PDF "sem validade") | ativa (só com prd, número real).
       - SNCR_EMISSAO=${SNCR_EMISSAO:-desligada}
+
+      # ---- Web service do CFM (consulta de CRM) ----
+      # A chave vem do segredo med-bula/cfm (chave "chave"). Deixe vazio no
+      # painel: valor aqui passaria por cima do segredo.
+      - CFM_WS_CHAVE=${CFM_WS_CHAVE:-}
 
       # ---- WhatsApp ---- ('mock' só loga no console)
       - WHATSAPP_PROVIDER=${WHATSAPP_PROVIDER:-mock}

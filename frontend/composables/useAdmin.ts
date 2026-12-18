@@ -69,6 +69,67 @@ export type UpdateClinicBody = Partial<CreateClinicBody['clinic']> & {
   isActive?: boolean
 }
 
+export interface AdminAuditoria {
+  id: number
+  acao: 'editar_usuario' | 'redefinir_senha' | 'verificar_crm' | 'remover_verificacao_crm' | 'personificar'
+  detalhes: Record<string, any>
+  adminNome: string | null
+  createdAt: string
+}
+
+export interface DadosCfm {
+  crm: string
+  uf: string
+  nome: string
+  situacao: string
+  situacaoTexto: string
+  tipoInscricao: string | null
+  tipoInscricaoTexto: string | null
+  dataAtualizacao: string | null
+  especialidades: string[]
+}
+
+export interface AdminUser {
+  id: number
+  clinicId: number | null
+  fullName: string
+  email: string
+  phone: string | null
+  cpf: string | null
+  role: UserRole
+  crm: string | null
+  crmUf: string | null
+  specialty: string | null
+  address: string | null
+  isActive: boolean
+  lastLoginAt: string | null
+  createdAt: string
+  crmVerificadoEm: string | null
+  crmVerificadoPor: number | null
+  crmVerificadoPorNome: string | null
+  crmVerificacaoFonte: 'manual' | 'cfm' | null
+  crmVerificacaoObs: string | null
+  crmVerificacaoDados: DadosCfm | null
+  senhaTemporariaAte: string | null
+  sessoesAbertas: number
+  cfmConfigurado: boolean
+  auditoria: AdminAuditoria[]
+  clinic: { id: number; name: string; plan: 'consultorio' | 'clinica' } | null
+}
+
+export interface UpdateUserBody {
+  fullName?: string
+  email?: string
+  phone?: string | null
+  cpf?: string | null
+  address?: string | null
+  crm?: string | null
+  crmUf?: string | null
+  specialty?: string | null
+  role?: Exclude<UserRole, 'super_admin'>
+  isActive?: boolean
+}
+
 export function useAdmin() {
   const api = useApi()
   return {
@@ -99,5 +160,16 @@ export function useAdmin() {
         { userId }
       ),
     metrics: () => api.get<AdminMetrics>('/api/admin/metrics'),
+    showUser: (id: number) => api.get<{ data: AdminUser }>(`/api/admin/users/${id}`),
+    updateUser: (id: number, body: UpdateUserBody) =>
+      api.patch<{ data: AdminUser }>(`/api/admin/users/${id}`, body),
+    resetPassword: (id: number) =>
+      api.post<{ senhaTemporaria: string; validaAte: string }>(`/api/admin/users/${id}/password`),
+    verifyCrm: (id: number, body: { fonte: 'manual' | 'cfm'; observacao?: string }) =>
+      api.post<{ data: AdminUser }>(`/api/admin/users/${id}/crm/verificacao`, body),
+    removeCrmVerification: (id: number, motivo?: string) =>
+      api.delete<{ data: AdminUser }>(`/api/admin/users/${id}/crm/verificacao`, {
+        body: { motivo },
+      }),
   }
 }

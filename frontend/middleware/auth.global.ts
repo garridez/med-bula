@@ -45,9 +45,16 @@ export default defineNuxtRouteMiddleware((to) => {
     return navigateTo('/login')
   }
   if (auth.isAuthenticated && to.path === '/login') {
-    return navigateTo(auth.homeRoute)
+    return navigateTo(auth.user?.senhaTemporaria ? '/trocar-senha' : auth.homeRoute)
   }
   if (!auth.isAuthenticated) return
+
+  // Senha redefinida pelo suporte: o backend recusa tudo até a troca.
+  if (auth.user?.senhaTemporaria) {
+    if (to.path !== '/trocar-senha') return navigateTo('/trocar-senha')
+    return
+  }
+  if (to.path === '/trocar-senha') return navigateTo(auth.homeRoute)
 
   for (const [prefix, allow] of Object.entries(ROUTE_RULES)) {
     if (to.path === prefix || to.path.startsWith(prefix + '/')) {

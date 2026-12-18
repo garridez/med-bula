@@ -72,7 +72,14 @@ export default class SncrController {
   async resumo({ auth }: HttpContext) {
     const user = auth.getUserOrFail()
     const r = await resumo(user)
-    return { data: { ambiente: r.ambiente, saldo: r.saldo, lotes: r.lotes.map(lotePublico) } }
+    return {
+      data: {
+        ambiente: r.ambiente,
+        saldo: r.saldo,
+        lotes: r.lotes.map(lotePublico),
+        crmVerificado: r.crmVerificado,
+      },
+    }
   }
 
   async criar({ auth, request, response }: HttpContext) {

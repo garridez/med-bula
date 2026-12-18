@@ -24,6 +24,9 @@ export default class ProfileController {
         address: user.address,
         crm: user.crm,
         crmUf: user.crmUf,
+        crmVerificadoEm: user.crmVerificadoEm,
+        crmVerificacaoFonte: user.crmVerificacaoFonte,
+        senhaTemporaria: !!user.senhaTemporariaAte,
         specialty: user.specialty,
         consultationPrice: user.consultationPrice,
         signatureProvider: user.signatureProvider,
@@ -85,7 +88,13 @@ export default class ProfileController {
       return response.badRequest({ error: 'Senha atual incorreta' })
     }
 
+    if (newPassword === currentPassword) {
+      return response.badRequest({ error: 'A nova senha precisa ser diferente da atual.' })
+    }
+
     user.password = newPassword
+    // Senha redefinida pelo super admin deixa de ser temporária aqui.
+    user.senhaTemporariaAte = null
     await user.save()
     return { ok: true }
   }

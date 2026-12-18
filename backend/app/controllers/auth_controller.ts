@@ -27,6 +27,12 @@ export default class AuthController {
     if (!user.isActive) {
       return response.forbidden({ error: 'Usuário inativo' })
     }
+    if (user.senhaTemporariaAte && user.senhaTemporariaAte < DateTime.now()) {
+      return response.forbidden({
+        error: 'A senha temporária venceu. Peça uma nova ao suporte do med.bula.',
+        code: 'SENHA_TEMPORARIA_VENCIDA',
+      })
+    }
 
     user.lastLoginAt = DateTime.now()
     await user.save()

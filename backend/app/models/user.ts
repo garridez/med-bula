@@ -78,6 +78,29 @@ export default class User extends compose(BaseModel, AuthFinder) {
   @column()
   declare isActive: boolean
 
+  /** CRM conferido (manual no portal do CFM ou pelo web service). Ver migration 0030. */
+  @column.dateTime()
+  declare crmVerificadoEm: DateTime | null
+
+  @column()
+  declare crmVerificadoPor: number | null
+
+  @column()
+  declare crmVerificacaoFonte: 'manual' | 'cfm' | null
+
+  @column()
+  declare crmVerificacaoObs: string | null
+
+  @column({
+    prepare: (v) => (v ? JSON.stringify(v) : null),
+    consume: (v) => (typeof v === 'string' ? JSON.parse(v) : v),
+  })
+  declare crmVerificacaoDados: Record<string, unknown> | null
+
+  /** Senha redefinida pelo super admin: até trocar, o usuário só troca a senha. */
+  @column.dateTime()
+  declare senhaTemporariaAte: DateTime | null
+
   @column.dateTime()
   declare lastLoginAt: DateTime | null
 
@@ -106,6 +129,8 @@ export default class User extends compose(BaseModel, AuthFinder) {
       isDoctor: this.role === 'doctor',
       isAdmin: this.role === 'admin' || this.role === 'super_admin',
       isSuperAdmin: this.role === 'super_admin',
+      crmVerificado: !!this.crmVerificadoEm,
+      senhaTemporaria: !!this.senhaTemporariaAte,
     }
   }
 }

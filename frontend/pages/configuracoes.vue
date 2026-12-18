@@ -30,11 +30,24 @@ const canEditOwnPrice = computed(
 )
 const showProfessionalFields = computed(() => auth.isDoctor)
 
+// CRM e UF como estão gravados: mudar qualquer um apaga a verificação.
+const crmGravado = ref<{ crm: string; uf: string }>({ crm: '', uf: '' })
+const crmMudou = computed(
+  () =>
+    !!profile.value &&
+    ((profile.value.crm ?? '').replace(/\D+/g, '') !== crmGravado.value.crm ||
+      (profile.value.crmUf ?? '').trim().toUpperCase() !== crmGravado.value.uf)
+)
+function lembrarCrm(p: ProfileData) {
+  crmGravado.value = { crm: p.crm ?? '', uf: (p.crmUf ?? '').toUpperCase() }
+}
+
 async function load() {
   loading.value = true
   try {
     const res = await profileApi.me()
     profile.value = res.data
+    lembrarCrm(res.data)
     if (canEditClinic.value && profile.value.clinic) {
       const cRes = await profileApi.getClinic()
       clinic.value = cRes.data
@@ -66,11 +79,13 @@ async function saveProfile() {
     }
     const res = await profileApi.update(body)
     profile.value = res.data
+    lembrarCrm(res.data)
     auth.setUser({
       ...auth.user!,
       fullName: profile.value.fullName,
       crm: profile.value.crm,
       crmUf: profile.value.crmUf,
+      crmVerificado: !!profile.value.crmVerificadoEm,
       specialty: profile.value.specialty,
       consultationPrice: profile.value.consultationPrice,
     })
@@ -215,6 +230,25 @@ onMounted(load)
             <div>
               <label class="label">UF</label>
               <input v-model="profile.crmUf" v-mask="'uf'" type="text" class="input uppercase" />
+            </div>
+            <div class="md:col-span-2 -mt-2">
+              <p
+                v-if="crmMudou && profile.crmVerificadoEm"
+                class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+              >
+                Ao salvar, a verificação do seu CRM é apagada. O suporte do med.bula precisa verificar de novo
+                antes de você pedir números ao SNCR ou emitir receita controlada.
+              </p>
+              <p v-else-if="profile.crmVerificadoEm" class="text-xs text-emerald-700">
+                CRM verificado pelo med.bula.
+              </p>
+              <p
+                v-else-if="profile.crm"
+                class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+              >
+                CRM ainda não verificado pelo med.bula. Sem a verificação, você não pede números ao SNCR
+                nem emite receita controlada. Fale com o suporte.
+              </p>
             </div>
             <div class="md:col-span-2">
               <label class="label">Especialidade</label>

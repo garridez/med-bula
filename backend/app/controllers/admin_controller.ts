@@ -7,7 +7,40 @@ import {
   createClinicValidator,
   updateClinicValidator,
   impersonateValidator,
+  updateUserAdminValidator,
+  verificarCrmValidator,
+  removerVerificacaoCrmValidator,
 } from '#validators/admin'
+import { registrarAuditoria, auditoriaDoUsuario } from '#services/admin/auditoria'
+import { cfmConfigurado } from '#services/crm/cfm_client'
+import {
+  VerificacaoErro,
+  removerVerificacao,
+  verificarManual,
+  verificarPeloCfm,
+} from '#services/crm/verificacao'
+import { gerarSenhaTemporaria } from '#utils/senha'
+
+/** Validade da senha temporária gerada pelo super admin. */
+const DIAS_SENHA_TEMPORARIA = 7
+
+/** Campos que o super admin edita em um usuário, e como aparecem na auditoria. */
+const CAMPOS_USUARIO = [
+  'fullName',
+  'email',
+  'phone',
+  'cpf',
+  'address',
+  'crm',
+  'crmUf',
+  'specialty',
+  'role',
+  'isActive',
+] as const
+
+async function revogarSessoes(userId: number, client: any = db) {
+  await client.from('auth_access_tokens').where('tokenable_id', userId).delete()
+}
 
 /**
  * Drop 5e, Painel do super_admin (dono do SaaS).
@@ -227,6 +260,13 @@ export default class AdminController {
     console.log(
       `[IMPERSONATE] super_admin ${me.id} (${me.email}) -> user ${target.id} (${target.email})`
     )
+    await registrarAuditoria({
+      adminId: me.id,
+      alvoUserId: target.id,
+      acao: 'personificar',
+      detalhes: { email: target.email, role: target.role },
+      ip: request.ip(),
+    })
 
     return response.ok({
       token: token.value!.release(),
@@ -237,6 +277,199 @@ export default class AdminController {
       },
       impersonatedBy: { id: me.id, email: me.email },
     })
+  }
+
+  // ============================================================
+  // USUÁRIOS (editar, redefinir senha, verificar CRM)
+  // ============================================================
+
+  /**
+   * GET /api/admin/users/:id
+   * Cadastro completo, verificação do CRM, sessões abertas e o que o super
+   * admin já fez com este usuário.
+   */
+  async showUser({ params, response }: HttpContext) {
+    const user = await User.find(params.id)
+    if (!user) return response.notFound({ error: 'Usuário não encontrado' })
+    if (user.clinicId) await user.load('clinic')
+
+    const verificador = user.crmVerificadoPor ? await User.find(user.crmVerificadoPor) : null
+    const sessoes = await db
+      .from('auth_access_tokens')
+      .where('tokenable_id', user.id)
+      .where((q) => q.whereNull('expires_at').orWhere('expires_at', '>', DateTime.now().toSQL()!))
+      .count('* as total')
+      .first()
+
+    return {
+      data: {
+        ...user.serialize(),
+        clinic: user.clinic ? user.clinic.serialize() : null,
+        crmVerificadoPorNome: verificador?.fullName ?? null,
+        sessoesAbertas: Number(sessoes?.total ?? 0),
+        auditoria: await auditoriaDoUsuario(user.id),
+        cfmConfigurado: cfmConfigurado(),
+      },
+    }
+  }
+
+  /**
+   * PATCH /api/admin/users/:id
+   * Mudar CRM ou UF apaga a verificação (trigger da 0030). Mudar e-mail,
+   * papel ou desativar derruba as sessões abertas do usuário.
+   */
+  async updateUser(ctx: HttpContext) {
+    const { params, request, auth, response } = ctx
+    const me = auth.getUserOrFail()
+    const user = await User.find(params.id)
+    if (!user) return response.notFound({ error: 'Usuário não encontrado' })
+
+    const data = (await request.validateUsing(updateUserAdminValidator)) as Record<string, any>
+
+    if (user.role === 'super_admin' && data.role !== undefined && data.role !== user.role) {
+      return response.unprocessableEntity({ error: 'O papel de super admin não muda por aqui.' })
+    }
+    if (user.id === me.id && data.isActive === false) {
+      return response.unprocessableEntity({ error: 'Você não pode desativar a sua própria conta.' })
+    }
+
+    const antes: Record<string, unknown> = {}
+    const depois: Record<string, unknown> = {}
+    for (const campo of CAMPOS_USUARIO) {
+      if (data[campo] === undefined) continue
+      const novo = data[campo] ?? null
+      const velho = (user as any)[campo] ?? null
+      if (novo !== velho) {
+        antes[campo] = velho
+        depois[campo] = novo
+      }
+    }
+    if (!Object.keys(depois).length) return this.showUser(ctx)
+
+    if (depois.email) {
+      const dup = await User.query()
+        .whereRaw('lower(email) = ?', [String(depois.email).toLowerCase()])
+        .whereNot('id', user.id)
+        .first()
+      if (dup) return response.conflict({ error: 'Esse e-mail já é de outro usuário.' })
+    }
+
+    const crmMudou = 'crm' in depois || 'crmUf' in depois
+    const apagaVerificacao = crmMudou && !!user.crmVerificadoEm
+    const revogar =
+      user.id !== me.id && ('email' in depois || 'role' in depois || depois.isActive === false)
+
+    // CPF não vai inteiro para a auditoria.
+    if ('cpf' in depois) {
+      antes.cpf = antes.cpf ? 'preenchido' : null
+      depois.cpf = depois.cpf ? 'alterado' : null
+    }
+
+    await db.transaction(async (trx) => {
+      user.useTransaction(trx)
+      for (const campo of Object.keys(depois)) (user as any)[campo] = data[campo] ?? null
+      await user.save()
+      if (revogar) await revogarSessoes(user.id, trx)
+      await registrarAuditoria(
+        {
+          adminId: me.id,
+          alvoUserId: user.id,
+          acao: 'editar_usuario',
+          detalhes: {
+            antes,
+            depois,
+            ...(apagaVerificacao ? { verificacaoCrmApagada: true } : {}),
+            ...(revogar ? { sessoesEncerradas: true } : {}),
+          },
+          ip: request.ip(),
+        },
+        trx
+      )
+    })
+
+    return this.showUser(ctx)
+  }
+
+  /**
+   * POST /api/admin/users/:id/password
+   * Gera uma senha temporária (mostrada uma vez, nunca gravada em claro nem
+   * na auditoria), derruba as sessões e obriga a troca no próximo login.
+   */
+  async resetPassword({ params, request, auth, response }: HttpContext) {
+    const me = auth.getUserOrFail()
+    const user = await User.find(params.id)
+    if (!user) return response.notFound({ error: 'Usuário não encontrado' })
+    if (user.id === me.id) {
+      return response.unprocessableEntity({ error: 'Para trocar a sua senha, use Configurações.' })
+    }
+    if (!user.isActive) {
+      return response.unprocessableEntity({ error: 'Usuário inativo: ative antes de redefinir a senha.' })
+    }
+
+    const senha = gerarSenhaTemporaria()
+    const validaAte = DateTime.now().plus({ days: DIAS_SENHA_TEMPORARIA })
+
+    await db.transaction(async (trx) => {
+      user.useTransaction(trx)
+      user.password = senha
+      user.senhaTemporariaAte = validaAte
+      await user.save()
+      await revogarSessoes(user.id, trx)
+      await registrarAuditoria(
+        {
+          adminId: me.id,
+          alvoUserId: user.id,
+          acao: 'redefinir_senha',
+          detalhes: { validaAte: validaAte.toISO() },
+          ip: request.ip(),
+        },
+        trx
+      )
+    })
+
+    return response.ok({ senhaTemporaria: senha, validaAte: validaAte.toISO() })
+  }
+
+  /**
+   * POST /api/admin/users/:id/crm/verificacao
+   * Body: { fonte: 'manual', observacao } ou { fonte: 'cfm' }
+   */
+  async verifyCrm(ctx: HttpContext) {
+    const { params, request, auth, response } = ctx
+    const me = auth.getUserOrFail()
+    const user = await User.find(params.id)
+    if (!user) return response.notFound({ error: 'Usuário não encontrado' })
+    const { fonte, observacao } = await request.validateUsing(verificarCrmValidator)
+
+    try {
+      if (fonte === 'manual') {
+        await verificarManual(user, me, observacao ?? '', request.ip())
+      } else {
+        const r = await verificarPeloCfm(user, me, request.ip())
+        if (!r.verificado) {
+          return response.unprocessableEntity({ error: r.motivo, code: 'CRM_NAO_CONFERE', cfm: r.dados })
+        }
+      }
+    } catch (err) {
+      if (err instanceof VerificacaoErro) {
+        return response.status(err.status).send({ error: err.message, ...err.extra })
+      }
+      throw err
+    }
+    return this.showUser(ctx)
+  }
+
+  /**
+   * DELETE /api/admin/users/:id/crm/verificacao
+   */
+  async removeCrmVerification(ctx: HttpContext) {
+    const { params, request, auth, response } = ctx
+    const me = auth.getUserOrFail()
+    const user = await User.find(params.id)
+    if (!user) return response.notFound({ error: 'Usuário não encontrado' })
+    const { motivo } = await request.validateUsing(removerVerificacaoCrmValidator)
+    await removerVerificacao(user, me, motivo ?? '', request.ip())
+    return this.showUser(ctx)
   }
 
   // ============================================================

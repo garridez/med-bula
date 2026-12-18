@@ -53,3 +53,35 @@ export const impersonateValidator = vine.compile(
     userId: vine.number().positive(),
   })
 )
+
+/**
+ * Super admin edita um usuário (pages/admin/usuarios/[id].vue). Papel
+ * super_admin não se cria nem se tira por aqui.
+ */
+export const updateUserAdminValidator = vine.compile(
+  vine.object({
+    fullName: vine.string().trim().minLength(2).maxLength(200).optional(),
+    email: vine.string().trim().email().normalizeEmail().maxLength(254).optional(),
+    phone: campoTelefone(),
+    cpf: campoCpf(),
+    address: vine.string().trim().maxLength(300).optional().nullable(),
+    crm: campoCrm(),
+    crmUf: campoUf(),
+    specialty: vine.string().trim().maxLength(120).optional().nullable(),
+    role: vine.enum(['admin', 'doctor', 'secretary']).optional(),
+    isActive: vine.boolean().optional(),
+  })
+)
+
+export const verificarCrmValidator = vine.compile(
+  vine.object({
+    fonte: vine.enum(['manual', 'cfm']),
+    observacao: vine.string().trim().maxLength(500).optional(),
+  })
+)
+
+export const removerVerificacaoCrmValidator = vine.compile(
+  vine.object({
+    motivo: vine.string().trim().maxLength(500).optional(),
+  })
+)

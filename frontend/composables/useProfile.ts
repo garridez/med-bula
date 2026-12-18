@@ -10,6 +10,10 @@ export interface ProfileData {
   address: string | null
   crm: string | null
   crmUf: string | null
+  /** CRM conferido pelo med.bula. Mudar CRM ou UF apaga a verificação. */
+  crmVerificadoEm: string | null
+  crmVerificacaoFonte: 'manual' | 'cfm' | null
+  senhaTemporaria?: boolean
   specialty: string | null
   consultationPrice: number | null
   signatureProvider: string | null

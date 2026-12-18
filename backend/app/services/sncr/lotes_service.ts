@@ -118,10 +118,21 @@ async function arrumarPedidosParados(doctorId: number) {
     })
 }
 
-async function saldoDisponivel(doctorId: number, ambiente: AmbienteSncr, tipo: TipoSncr) {
+/**
+ * Números disponíveis que servem ao CRM atual do médico. Número pedido com
+ * outro CRM ou UF (o médico corrigiu o cadastro depois) não sai em receita.
+ */
+async function saldoDisponivel(
+  doctorId: number,
+  ambiente: AmbienteSncr,
+  tipo: TipoSncr,
+  prescritor: PrescritorSncr
+) {
   const r = await db
-    .from('sncr_numeros')
-    .where({ doctor_id: doctorId, ambiente, tipo, status: 'disponivel' })
+    .from('sncr_numeros as n')
+    .join('sncr_lotes as l', 'l.id', 'n.lote_id')
+    .where({ 'n.doctor_id': doctorId, 'n.ambiente': ambiente, 'n.tipo': tipo, 'n.status': 'disponivel' })
+    .where({ 'l.documento': prescritor.documento, 'l.uf': prescritor.uf })
     .count('* as total')
     .first()
   return Number(r?.total ?? 0)
@@ -134,6 +145,13 @@ export async function criarPedido(user: User, tipo: TipoSncr, quantidade: number
       422,
       'Cadastre o número do CRM e a UF no seu perfil (Configurações) antes de pedir números ao SNCR.',
       'SNCR_SEM_CRM'
+    )
+  }
+  if (!user.crmVerificadoEm) {
+    throw new SncrErro(
+      422,
+      'Seu CRM ainda não foi verificado pelo med.bula. Fale com o suporte: sem essa verificação, o med.bula não pede números ao SNCR.',
+      'SNCR_CRM_NAO_VERIFICADO'
     )
   }
   const ambiente = ambienteSncr()
@@ -158,7 +176,7 @@ export async function criarPedido(user: User, tipo: TipoSncr, quantidade: number
     throw new SncrErro(409, `Já há um pedido de ${ROTULO_TIPO[tipo]} em andamento. Espere a resposta.`)
   }
 
-  const disponiveis = await saldoDisponivel(user.id, ambiente, tipo)
+  const disponiveis = await saldoDisponivel(user.id, ambiente, tipo, prescritor)
   if (disponiveis >= SALDO_QUE_BLOQUEIA_PEDIDO[tipo]) {
     throw new SncrErro(
       409,
@@ -457,20 +475,33 @@ export async function resumo(user: User) {
   await arrumarPedidosParados(user.id)
   const ambiente = ambienteSncr()
 
-  const linhas: Array<{ tipo: TipoSncr; status: string; total: string | number }> = await db
-    .from('sncr_numeros')
-    .where({ doctor_id: user.id, ambiente })
-    .select('tipo', 'status')
+  const prescritor = prescritorDe(user)
+  const linhas: Array<{ tipo: TipoSncr; status: string; do_crm: boolean; total: string | number }> = await db
+    .from('sncr_numeros as n')
+    .join('sncr_lotes as l', 'l.id', 'n.lote_id')
+    .where({ 'n.doctor_id': user.id, 'n.ambiente': ambiente })
+    .select(
+      'n.tipo',
+      'n.status',
+      db.raw('(l.documento = ? AND l.uf = ?) as do_crm', [prescritor?.documento ?? '', prescritor?.uf ?? ''])
+    )
     .count('* as total')
-    .groupBy('tipo', 'status')
+    .groupBy('n.tipo', 'n.status', 'do_crm')
 
+  // 'disponivel' conta só o que serve ao CRM atual; 'outroCrm' é o que foi
+  // pedido com CRM ou UF antigos e não sai mais em receita.
   const saldo = Object.fromEntries(
-    TIPOS_SNCR.map((t) => [t, { disponivel: 0, usado: 0, inutilizado: 0 }])
-  ) as Record<TipoSncr, { disponivel: number; usado: number; inutilizado: number }>
+    TIPOS_SNCR.map((t) => [t, { disponivel: 0, usado: 0, inutilizado: 0, outroCrm: 0 }])
+  ) as Record<TipoSncr, { disponivel: number; usado: number; inutilizado: number; outroCrm: number }>
   for (const l of linhas) {
     const s = saldo[l.tipo]
-    if (s && (l.status === 'disponivel' || l.status === 'usado' || l.status === 'inutilizado')) {
-      s[l.status] = Number(l.total)
+    if (!s) continue
+    const total = Number(l.total)
+    if (l.status === 'disponivel') {
+      if (l.do_crm) s.disponivel += total
+      else s.outroCrm += total
+    } else if (l.status === 'usado' || l.status === 'inutilizado') {
+      s[l.status] += total
     }
   }
 
@@ -479,5 +510,5 @@ export async function resumo(user: User) {
     .orderBy('created_at', 'desc')
     .limit(20)
 
-  return { ambiente, saldo, lotes }
+  return { ambiente, saldo, lotes, crmVerificado: !!user.crmVerificadoEm }
 }
