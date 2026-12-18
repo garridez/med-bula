@@ -84,6 +84,8 @@ export interface PlanoReceita {
   comuns: PrescriptionItem[]
   controlados: ItemControladoPlanejado[]
   problemas: string[]
+  /** O que falta na ficha do paciente (a tela abre o cadastro dele para completar). */
+  pendenciasPaciente: Array<'cpf' | 'endereco' | 'nascimento' | 'sexo'>
   /** Itens controlados e o receituário de cada um (vai na resposta 422) */
   classificados: ItemControlado[]
   modoEmissao: ModoEmissao
@@ -119,10 +121,11 @@ export async function planejarReceita(
   const classificados = await itensControlados(itens)
   const porIndice = new Map(classificados.map((c) => [c.indice, c]))
   const problemas: string[] = []
+  const pendenciasPaciente: PlanoReceita['pendenciasPaciente'] = []
 
   const comuns = itens.filter((_, i) => !porIndice.has(i))
   if (!classificados.length) {
-    return { comuns, controlados: [], problemas, classificados, modoEmissao: modo, ambiente }
+    return { comuns, controlados: [], problemas, pendenciasPaciente, classificados, modoEmissao: modo, ambiente }
   }
 
   if (ctx.user.role !== 'doctor') {
@@ -220,18 +223,30 @@ export async function planejarReceita(
   }
   if (precisaCpfEndereco) {
     const faltam: string[] = []
-    if ((ctx.patient.cpf ?? '').replace(/\D+/g, '').length !== 11) faltam.push('CPF')
-    if (!enderecoPaciente(ctx.patient)) faltam.push('endereço completo (rua, cidade e UF)')
+    if ((ctx.patient.cpf ?? '').replace(/\D+/g, '').length !== 11) {
+      faltam.push('CPF')
+      pendenciasPaciente.push('cpf')
+    }
+    if (!enderecoPaciente(ctx.patient)) {
+      faltam.push('endereço completo (rua, cidade e UF)')
+      pendenciasPaciente.push('endereco')
+    }
     if (faltam.length) problemas.push(`Complete o cadastro do paciente: ${faltam.join(' e ')} (obrigatórios na Notificação de Receita e na Receita de Controle Especial).`)
   }
   if (precisaIdadeSexo) {
     const faltam: string[] = []
-    if (!ctx.patient.birthDate) faltam.push('data de nascimento')
-    if (!ctx.patient.gender) faltam.push('sexo')
+    if (!ctx.patient.birthDate) {
+      faltam.push('data de nascimento')
+      pendenciasPaciente.push('nascimento')
+    }
+    if (!ctx.patient.gender) {
+      faltam.push('sexo')
+      pendenciasPaciente.push('sexo')
+    }
     if (faltam.length) problemas.push(`Complete o cadastro do paciente: ${faltam.join(' e ')} (vão na receita de antimicrobiano).`)
   }
 
-  return { comuns, controlados, problemas: [...new Set(problemas)], classificados, modoEmissao: modo, ambiente }
+  return { comuns, controlados, problemas: [...new Set(problemas)], pendenciasPaciente, classificados, modoEmissao: modo, ambiente }
 }
 
 /** Mesmo formato do documents_controller (link /r/:token). */

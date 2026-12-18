@@ -127,6 +127,7 @@ export default class DocumentsController {
           error: plano.problemas.join(' '),
           code: 'SNCR_PENDENCIAS',
           problemas: plano.problemas,
+          pendenciasPaciente: plano.pendenciasPaciente,
           itens: plano.classificados,
         })
       }

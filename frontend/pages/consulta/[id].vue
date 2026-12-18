@@ -15,6 +15,7 @@ import {
 import { useAppointments, type Appointment } from '~/composables/useAppointments'
 import { formatDateTimeBR, ageFromBirthDate, initials } from '~/utils/format'
 import { mensagemErro } from '~/utils/erros'
+import type { Patient } from '~/composables/usePatients'
 import { ROTULO_CURTO_SNCR } from '~/utils/sncr'
 import type { DadosEnvio } from '~/components/EnviarDocumentoModal.vue'
 
@@ -365,10 +366,37 @@ async function emitPrescription() {
     // Drop C, abre modal de assinatura imediatamente com a receita recém-emitida
     openSignature(novos.map((d) => d.id))
   } catch (e: any) {
-    error.value = mensagemErro(e, 'Não foi possível emitir a receita.')
+    // Falta dado na ficha do paciente (CPF, endereço, nascimento, sexo): abre
+    // o cadastro dele aqui mesmo, e a receita sai assim que for salvo.
+    const faltaNoPaciente: string[] = e?.data?.pendenciasPaciente ?? []
+    if (e?.data?.code === 'SNCR_PENDENCIAS' && faltaNoPaciente.length) {
+      const outros = ((e.data.problemas ?? []) as string[]).filter(
+        (t) => !t.startsWith('Complete o cadastro do paciente')
+      )
+      if (outros.length) error.value = outros.join(' ')
+      abrirCadastroDoPaciente(faltaNoPaciente)
+    } else {
+      error.value = mensagemErro(e, 'Não foi possível emitir a receita.')
+    }
   } finally {
     saving.value = false
   }
+}
+
+// --- Completar o cadastro do paciente sem sair da consulta ---
+const cadastroAberto = ref(false)
+const cadastroFaltas = ref<string[]>([])
+
+function abrirCadastroDoPaciente(faltas: string[]) {
+  cadastroFaltas.value = faltas
+  cadastroAberto.value = true
+}
+
+async function aoSalvarCadastro(salvo: Patient) {
+  if (appointment.value?.patient) Object.assign(appointment.value.patient, salvo)
+  cadastroAberto.value = false
+  aviso.sucesso('Cadastro do paciente salvo.')
+  await emitPrescription()
 }
 
 async function emitExam() {
@@ -982,6 +1010,15 @@ definePageMeta({ layout: false })
       @signed="onSigned"
     />
     <EnviarDocumentoModal :open="!!envio" :dados="envio" @close="envio = null" />
+
+    <PatientEditModal
+      :open="cadastroAberto"
+      :patient-id="appointment?.patientId ?? null"
+      :faltas="cadastroFaltas"
+      texto-salvar="Salvar e emitir a receita"
+      @close="cadastroAberto = false"
+      @saved="aoSalvarCadastro"
+    />
   </div>
 </template>
 

@@ -14,7 +14,8 @@ import { mensagemErro } from '~/utils/erros'
 /**
  * Números do SNCR (Anvisa) para receituário controlado.
  *
- * O médico pede um lote: escolhe o tipo, entra no gov.br e volta em
+ * Um cartão por tipo, com o que já está no med.bula e o que resta na
+ * vigilância. O médico pede mais no cartão: entra no gov.br e volta em
  * /sncr/retorno, onde o pedido é feito. Notificações (azul, amarela,
  * retinoides, talidomida) dependem de cota liberada antes pela vigilância
  * sanitária; Controle Especial e Retenção vêm em blocos de 1.000.
@@ -29,13 +30,65 @@ const resumo = ref<ResumoSncr | null>(null)
 const carregando = ref(true)
 const erro = ref('')
 
-const tipo = ref<TipoSncr>('RCE')
+// Um cartão por tipo de receituário. "Pedir mais" abre o pedido no próprio cartão.
+const aberto = ref<TipoSncr | null>(null)
 const quantidade = ref(10)
 const enviando = ref(false)
+const erroPedido = ref('')
 
-const tipoEhNotificacao = computed(
-  () => !!cfg.value?.tipos.find((t) => t.tipo === tipo.value)?.notificacao
-)
+interface CartaoSncr {
+  tipo: TipoSncr
+  titulo: string
+  exemplos: string
+  cor?: 'azul' | 'amarela'
+  notificacao: boolean
+  /** Receituário que o med.bula ainda não emite: não deixa gastar a cota à toa. */
+  semEmissao?: boolean
+}
+
+// Na ordem em que o médico mais usa.
+const DESCRICAO: Record<TipoSncr, { titulo: string; exemplos: string; cor?: 'azul' | 'amarela'; semEmissao?: boolean }> = {
+  RCE: { titulo: 'Controle especial', exemplos: 'Sertralina, quetiapina, tramadol' },
+  RET: { titulo: 'Retenção', exemplos: 'Antibióticos e GLP-1' },
+  NRB: { titulo: 'Psicotrópico (B)', exemplos: 'Clonazepam, alprazolam, zolpidem', cor: 'azul' },
+  NRB2: { titulo: 'Anorexígeno (B2)', exemplos: 'Sibutramina', cor: 'azul' },
+  NRA: { titulo: 'Entorpecente (A)', exemplos: 'Morfina, metilfenidato, lisdexanfetamina', cor: 'amarela' },
+  NRR: { titulo: 'Retinoide', exemplos: 'Isotretinoína, acitretina', semEmissao: true },
+  NRT: { titulo: 'Talidomida', exemplos: 'Talidomida', semEmissao: true },
+}
+const ORDEM: TipoSncr[] = ['RCE', 'RET', 'NRB', 'NRB2', 'NRA', 'NRR', 'NRT']
+
+const cartoes = computed<CartaoSncr[]>(() => {
+  const doServidor = new Map((cfg.value?.tipos ?? []).map((t) => [t.tipo, t]))
+  return ORDEM.filter((t) => doServidor.has(t)).map((t) => ({
+    tipo: t,
+    notificacao: doServidor.get(t)!.notificacao,
+    ...DESCRICAO[t],
+  }))
+})
+
+const OPCOES_QUANTIDADE = computed(() => {
+  const min = cfg.value?.limites.nrMinPorPedido ?? 10
+  const max = cfg.value?.limites.nrMaxPorPedido ?? 50
+  return [10, 20, 30, 50].filter((q) => q >= min && q <= max)
+})
+
+const podePedir = computed(() => !!cfg.value?.prescritor && !!resumo.value?.crmVerificado)
+
+/** Por que este tipo não pode ser pedido agora (ou vazio). */
+function bloqueio(c: CartaoSncr): string {
+  if (c.semEmissao) return 'Ainda não sai pelo med.bula: use o receituário físico.'
+  if (!c.notificacao && !cfg.value?.cnpjConfigurado) {
+    return 'O CNPJ da empresa ainda não foi configurado no servidor. Enquanto isso, esta receita sai sem número.'
+  }
+  return ''
+}
+
+function abrir(c: CartaoSncr) {
+  erroPedido.value = ''
+  quantidade.value = OPCOES_QUANTIDADE.value[0] ?? 10
+  aberto.value = aberto.value === c.tipo ? null : c.tipo
+}
 
 async function carregar() {
   carregando.value = true
@@ -51,13 +104,13 @@ async function carregar() {
   }
 }
 
-async function pedir() {
+async function pedir(c: CartaoSncr) {
   if (!cfg.value) return
   enviando.value = true
-  erro.value = ''
+  erroPedido.value = ''
   try {
-    const qtd = tipoEhNotificacao.value ? quantidade.value : null
-    const { data: lote } = await sncr.criarPedido(tipo.value, qtd)
+    const qtd = c.notificacao ? quantidade.value : null
+    const { data: lote } = await sncr.criarPedido(c.tipo, qtd)
     const retorno = `${window.location.origin}${cfg.value.retornoPath}`
     sessionStorage.setItem(
       CHAVE_PEDIDO_SNCR,
@@ -65,7 +118,7 @@ async function pedir() {
     )
     window.location.href = urlLoginSncr(cfg.value.apiUrl, retorno, lote.id)
   } catch (e) {
-    erro.value = mensagemErro(e, 'Não foi possível criar o pedido.')
+    erroPedido.value = mensagemErro(e, 'Não foi possível criar o pedido.')
     enviando.value = false
   }
 }
@@ -149,132 +202,151 @@ onMounted(carregar)
           </template>
         </div>
 
-        <div class="grid gap-6 md:grid-cols-2">
-          <!-- Pedido -->
-          <div class="card p-6">
-            <h2 class="section-title">Pedir números</h2>
+        <p v-if="!cfg.prescritor" class="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
+          Cadastre o número do CRM e a UF em
+          <NuxtLink to="/configuracoes" class="underline font-semibold">Configurações</NuxtLink>
+          antes de pedir números.
+        </p>
+        <p
+          v-else-if="!resumo.crmVerificado"
+          class="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900"
+        >
+          Seu CRM {{ cfg.prescritor.documento }}/{{ cfg.prescritor.uf }} ainda não foi verificado pelo
+          med.bula. Sem a verificação, o pedido de números e a receita controlada ficam bloqueados.
+          Fale com o suporte.
+        </p>
 
-            <p v-if="!cfg.prescritor" class="text-sm text-red-700 mt-3">
-              Cadastre o número do CRM e a UF em
-              <NuxtLink to="/configuracoes" class="underline">Configurações</NuxtLink>
-              antes de pedir.
-            </p>
+        <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <h2 class="section-title">Suas numerações</h2>
+          <p v-if="cfg.prescritor" class="text-sm text-slate-600">
+            CRM {{ cfg.prescritor.documento }}/{{ cfg.prescritor.uf }}
+          </p>
+        </div>
 
-            <p
-              v-else-if="!resumo.crmVerificado"
-              class="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-3"
-            >
-              Seu CRM {{ cfg.prescritor.documento }}/{{ cfg.prescritor.uf }} ainda não foi verificado pelo
-              med.bula. Sem a verificação, o pedido de números e a receita controlada ficam bloqueados.
-              Fale com o suporte.
-            </p>
-
-            <template v-else>
-              <p class="text-sm text-slate-600 mt-1">
-                CRM {{ cfg.prescritor.documento }}/{{ cfg.prescritor.uf }}
-              </p>
-
-              <div class="mt-4">
-                <label class="label" for="sncr-tipo">Tipo</label>
-                <select id="sncr-tipo" v-model="tipo" class="input">
-                  <option v-for="t in cfg.tipos" :key="t.tipo" :value="t.tipo">
-                    {{ t.rotulo }}
-                  </option>
-                </select>
+        <div class="grid gap-4 md:grid-cols-2 items-start">
+          <section
+            v-for="c in cartoes"
+            :key="c.tipo"
+            class="card p-5 min-h-[176px]"
+            :class="c.semEmissao ? 'opacity-70' : ''"
+            :aria-label="c.titulo"
+          >
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h3 class="text-[15px] font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                  {{ c.titulo }}
+                  <span
+                    v-if="c.cor === 'azul'"
+                    class="badge bg-blue-50 text-blue-800 border border-blue-200"
+                  >Receita azul</span>
+                  <span
+                    v-else-if="c.cor === 'amarela'"
+                    class="badge bg-amber-50 text-amber-900 border border-amber-200"
+                  >Receita amarela</span>
+                </h3>
+                <p class="text-xs text-slate-500 mt-0.5">{{ c.exemplos }}</p>
               </div>
+              <button
+                v-if="!bloqueio(c)"
+                type="button"
+                class="btn-secondary shrink-0"
+                :disabled="!podePedir || enviando"
+                :aria-expanded="aberto === c.tipo"
+                @click="abrir(c)"
+              >
+                {{ aberto === c.tipo ? 'Fechar' : 'Pedir mais' }}
+              </button>
+            </div>
 
-              <div v-if="tipoEhNotificacao" class="mt-4">
-                <label class="label" for="sncr-qtd">Quantidade</label>
-                <input
-                  id="sncr-qtd"
-                  v-model.number="quantidade"
-                  type="number"
-                  :min="cfg.limites.nrMinPorPedido"
-                  :max="cfg.limites.nrMaxPorPedido"
-                  class="input"
-                />
-                <p class="text-xs text-slate-500 mt-1.5">
-                  De {{ cfg.limites.nrMinPorPedido }} a {{ cfg.limites.nrMaxPorPedido }} por pedido,
-                  até {{ cfg.limites.nrMaxPorDia }} por dia. Só sai o que a vigilância sanitária
-                  já liberou para o seu CRM.
+            <div class="mt-4 flex items-end gap-6">
+              <div>
+                <p class="text-[28px] leading-none font-extrabold tracking-tight text-slate-900 tabular-nums">
+                  {{ (resumo.saldo[c.tipo]?.disponivel ?? 0).toLocaleString('pt-BR') }}
+                </p>
+                <p class="text-xs text-slate-600 mt-1">
+                  {{ (resumo.saldo[c.tipo]?.disponivel ?? 0) === 1 ? 'numeração' : 'numerações' }} no med.bula
                 </p>
               </div>
-              <p v-else class="text-xs text-slate-500 mt-3">
-                Vem um bloco de {{ cfg.limites.brancaPorPedido.toLocaleString('pt-BR') }} números. O SNCR permite
-                {{ cfg.limites.brancaPedidosPorMes }} pedidos por mês de cada tipo, somando
-                todas as plataformas que você usa.
-              </p>
-
+              <div v-if="c.notificacao && !c.semEmissao">
+                <template v-if="resumo.naVigilancia?.[c.tipo]">
+                  <p class="text-[17px] leading-none font-bold text-slate-700 tabular-nums">
+                    {{ resumo.naVigilancia[c.tipo]!.saldo.toLocaleString('pt-BR') }}
+                  </p>
+                  <p class="text-xs text-slate-600 mt-1">
+                    na vigilância, em {{ diaCurto(resumo.naVigilancia[c.tipo]!.em) }}
+                  </p>
+                </template>
+                <p v-else class="text-xs text-slate-500">Saldo na vigilância aparece depois do primeiro pedido.</p>
+              </div>
               <p
-                v-if="!tipoEhNotificacao && !cfg.cnpjConfigurado"
-                class="text-xs text-red-700 mt-3"
+                v-if="(resumo.saldo[c.tipo]?.usado ?? 0) > 0"
+                class="ml-auto text-xs text-slate-500"
               >
-                O CNPJ da empresa ainda não foi configurado no servidor. Este tipo fica
-                indisponível até lá.
+                {{ (resumo.saldo[c.tipo]?.usado ?? 0).toLocaleString('pt-BR') }}
+                {{ (resumo.saldo[c.tipo]?.usado ?? 0) === 1 ? 'usada' : 'usadas' }}
+              </p>
+            </div>
+
+            <p v-if="bloqueio(c)" class="mt-3 text-xs text-slate-600">{{ bloqueio(c) }}</p>
+
+            <!-- Pedido deste tipo -->
+            <div v-if="aberto === c.tipo" class="mt-4 pt-4 border-t border-slate-200">
+              <template v-if="c.notificacao">
+                <p class="label">Quantas numerações pedir</p>
+                <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Quantidade">
+                  <button
+                    v-for="q in OPCOES_QUANTIDADE"
+                    :key="q"
+                    type="button"
+                    role="radio"
+                    :aria-checked="quantidade === q"
+                    class="h-10 min-w-[52px] px-3 rounded-lg border text-sm font-bold"
+                    :class="
+                      quantidade === q
+                        ? 'border-bula-500 bg-bula-50 text-bula-700'
+                        : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                    "
+                    @click="quantidade = q"
+                  >
+                    {{ q }}
+                  </button>
+                </div>
+                <p class="text-xs text-slate-500 mt-2">
+                  Até {{ cfg.limites.nrMaxPorDia }} por dia. Sai da cota que a vigilância sanitária liberou
+                  para o seu CRM, a mesma que os outros sistemas que você usa.
+                </p>
+              </template>
+              <p v-else class="text-xs text-slate-600">
+                Vem um bloco de {{ cfg.limites.brancaPorPedido.toLocaleString('pt-BR') }} numerações. O SNCR permite
+                {{ cfg.limites.brancaPedidosPorMes }} pedidos por mês, somando todos os sistemas que você usa.
               </p>
 
-              <button
-                type="button"
-                class="btn-primary w-full mt-5"
-                :disabled="enviando || (!tipoEhNotificacao && !cfg.cnpjConfigurado)"
-                @click="pedir"
-              >
+              <p v-if="erroPedido" class="mt-3 p-2.5 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+                {{ erroPedido }}
+              </p>
+
+              <button type="button" class="btn-primary w-full mt-4" :disabled="enviando" @click="pedir(c)">
                 {{ enviando ? 'Abrindo o gov.br…' : 'Entrar com gov.br e pedir' }}
               </button>
               <p class="text-xs text-slate-500 mt-2">
-                O acesso do gov.br ao SNCR vale 30 segundos: o pedido sai assim que você volta.
+                Entre com a sua própria conta gov.br. O acesso ao SNCR vale 30 segundos: o pedido sai assim
+                que você volta.
               </p>
-            </template>
-          </div>
-
-          <!-- Saldo -->
-          <div class="card p-6">
-            <h2 class="section-title">Seus números no med.bula</h2>
-            <table class="w-full text-sm mt-3">
-              <thead>
-                <tr class="text-left text-xs text-slate-500">
-                  <th class="py-1.5 font-semibold">Tipo</th>
-                  <th class="py-1.5 font-semibold text-right">Disponíveis</th>
-                  <th class="py-1.5 font-semibold text-right">Usados</th>
-                  <th class="py-1.5 font-semibold text-right">Na vigilância</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="t in cfg.tipos"
-                  :key="t.tipo"
-                  class="border-t border-slate-100"
-                >
-                  <td class="py-2">{{ ROTULO_CURTO_SNCR[t.tipo] }}</td>
-                  <td class="py-2 text-right font-semibold">
-                    {{ (resumo.saldo[t.tipo]?.disponivel ?? 0).toLocaleString('pt-BR') }}
-                  </td>
-                  <td class="py-2 text-right text-slate-500">
-                    {{ (resumo.saldo[t.tipo]?.usado ?? 0).toLocaleString('pt-BR') }}
-                  </td>
-                  <td class="py-2 text-right">
-                    <template v-if="resumo.naVigilancia?.[t.tipo]">
-                      <span class="font-semibold">{{ resumo.naVigilancia[t.tipo]!.saldo.toLocaleString('pt-BR') }}</span>
-                      <span class="block text-[11px] text-slate-500">em {{ diaCurto(resumo.naVigilancia[t.tipo]!.em) }}</span>
-                    </template>
-                    <span v-else class="text-slate-400 text-xs">sem pedido ainda</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <p class="text-xs text-slate-500 mt-3">
-              "Disponíveis" são os números já trazidos para o med.bula, prontos para sair em receita.
-              "Na vigilância" é o que ainda resta da sua cota no SNCR: a Anvisa só informa esse saldo
-              na resposta de um pedido, por isso vale o do último.
-            </p>
-            <p
-              v-if="cfg.tipos.some((t) => (resumo!.saldo[t.tipo]?.outroCrm ?? 0) > 0)"
-              class="text-xs text-slate-500 mt-3"
-            >
-              Números pedidos com outro CRM ou UF não entram na conta: não saem em receita com o CRM atual.
-            </p>
-          </div>
+            </div>
+          </section>
         </div>
+
+        <p class="text-xs text-slate-500 mt-4">
+          "No med.bula" são as numerações já trazidas, prontas para sair em receita. "Na vigilância" é o
+          que ainda resta da sua cota no SNCR: a Anvisa só informa esse saldo na resposta de um pedido,
+          por isso vale o do último. Numeração puxada por outro sistema fica nele.
+        </p>
+        <p
+          v-if="cfg.tipos.some((t) => (resumo!.saldo[t.tipo]?.outroCrm ?? 0) > 0)"
+          class="text-xs text-slate-500 mt-2"
+        >
+          Números pedidos com outro CRM ou UF não entram na conta: não saem em receita com o CRM atual.
+        </p>
 
         <!-- Pedidos -->
         <div class="card mt-6 overflow-hidden">
@@ -289,7 +361,7 @@ onMounted(carregar)
               <tr v-for="l in resumo.lotes" :key="l.id" class="border-t border-slate-100 align-top">
                 <td class="px-6 py-3 whitespace-nowrap text-slate-500">{{ quando(l) }}</td>
                 <td class="py-3 pr-4">
-                  <div class="font-medium text-slate-900">{{ ROTULO_CURTO_SNCR[l.tipo] }}</div>
+                  <div class="font-medium text-slate-900">{{ DESCRICAO[l.tipo]?.titulo ?? ROTULO_CURTO_SNCR[l.tipo] }}</div>
                   <div v-if="l.mensagem" class="text-xs text-slate-500 mt-0.5">{{ l.mensagem }}</div>
                   <details v-if="l.respostaCrua" class="mt-1">
                     <summary class="text-xs font-semibold text-slate-600 cursor-pointer">Ver a resposta do SNCR</summary>

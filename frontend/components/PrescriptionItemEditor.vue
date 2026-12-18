@@ -69,6 +69,15 @@ const posologySource = ref<'direct' | 'fallback' | null>(null)
 const posologySourceName = ref<string | null>(null)
 const loadingPosologies = ref(false)
 const showPosologyDropdown = ref(false)
+// As sugestões aparecem sozinhas, logo abaixo do campo, assim que o
+// medicamento é escolhido: um clique preenche posologia e quantidade.
+const todasSugestoes = ref(false)
+const LIMITE_SUGESTOES = 4
+const sugestoesVisiveis = computed(() =>
+  todasSugestoes.value ? posologySuggestions.value : posologySuggestions.value.slice(0, LIMITE_SUGESTOES)
+)
+const posologiaEl = ref<HTMLTextAreaElement | null>(null)
+const quantidadeEl = ref<HTMLInputElement | null>(null)
 
 const freeTextValue = ref(props.modelValue.freeText ?? '')
 
@@ -173,6 +182,9 @@ async function selectMedication(med: MedicationSearchResult) {
   showResults.value = false
   emitUpdate()
   await loadPosologies(med.id)
+  // O cursor já fica na posologia: dá para digitar ou clicar numa sugestão.
+  await nextTick()
+  posologiaEl.value?.focus()
 }
 
 function mapCliquerxToType(t: string | null): PrescriptionItem['prescriptionType'] {
@@ -193,10 +205,14 @@ async function loadPosologies(medId: string) {
     posologySuggestions.value = res.data
     posologySource.value = res.source
     posologySourceName.value = res.sourceMedicationTitle ?? null
+    todasSugestoes.value = false
+    // Mais de uma sugestão e campo vazio: mostra todas para escolher.
+    showPosologyDropdown.value = res.data.length > 1 && !local.posology
     // Auto-preenche posologia se houver exatamente 1 sugestão e o campo tá vazio
     if (res.data.length === 1 && !local.posology) {
       local.posology = res.data[0].content
-      if (res.data[0].usageQuantity != null) {
+      // O catálogo manda 0 quando não há quantidade: não é quantidade.
+      if (Number(res.data[0].usageQuantity) > 0) {
         local.usageQuantity = res.data[0].usageQuantity
         garantirUnidade()
       }
@@ -211,12 +227,16 @@ async function loadPosologies(medId: string) {
 
 function pickPosology(p: MedicationPosology) {
   local.posology = p.content
-  if (p.usageQuantity != null) {
+  if (Number(p.usageQuantity) > 0) {
     local.usageQuantity = p.usageQuantity
     garantirUnidade()
   }
   showPosologyDropdown.value = false
   emitUpdate()
+  // Falta só a quantidade: o cursor vai para ela.
+  if (usoComQuantidade.value && !local.usageQuantity) {
+    nextTick(() => quantidadeEl.value?.focus())
+  }
 }
 
 function clearMedication() {
@@ -257,6 +277,8 @@ function onFreeTextInput() {
 
 function onPosologyInput(e: Event) {
   local.posology = (e.target as HTMLTextAreaElement).value
+  // Começou a escrever: as sugestões saem da frente. Apagou tudo: voltam.
+  showPosologyDropdown.value = !local.posology && posologySuggestions.value.length > 1
   emitUpdate()
 }
 
@@ -504,62 +526,84 @@ const categoryColors: Record<string, string> = {
               <!-- Posology -->
               <div class="mt-3 relative">
                 <div class="flex items-center justify-between mb-1">
-                  <label class="text-[11px] font-medium text-slate-500 uppercase tracking-wide">
+                  <label class="text-[11px] font-medium text-slate-500 uppercase tracking-wide" :for="`posologia-${index}`">
                     Posologia
                   </label>
                   <button
-                    v-if="posologySuggestions.length > 0"
+                    v-if="posologySuggestions.length > 0 && !showPosologyDropdown"
                     type="button"
-                    @click="showPosologyDropdown = !showPosologyDropdown"
-                    class="text-[11px] text-bula-600 hover:text-bula-700 font-medium"
+                    @click="showPosologyDropdown = true"
+                    class="text-xs text-bula-700 hover:text-bula-800 font-bold"
                   >
-                    {{ posologySuggestions.length === 1 ? '1 sugestão' : `${posologySuggestions.length} sugestões` }}
-                    {{ showPosologyDropdown ? '▲' : '▼' }}
+                    {{ posologySuggestions.length === 1 ? 'Ver a sugestão' : `Ver as ${posologySuggestions.length} sugestões` }}
                   </button>
                 </div>
                 <!-- A altura não depende do foco: quando encolhia ao perder o foco, o
                      botão "Emitir receita" subia debaixo do cursor e o primeiro clique
                      se perdia. -->
                 <textarea
+                  :id="`posologia-${index}`"
+                  ref="posologiaEl"
                   :value="local.posology ?? ''"
                   maxlength="1000"
                   @input="onPosologyInput"
-                  placeholder="Digite a posologia ou escolha uma sugestão…"
+                  :placeholder="posologySuggestions.length > 1 ? 'Escolha uma sugestão abaixo ou digite a posologia…' : 'Digite a posologia…'"
                   :rows="local.posology && local.posology.length > 50 ? 3 : 2"
                   class="w-full px-3 py-2 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-bula-200 focus:border-bula-300 resize-y transition-all"
                 />
 
-                <!-- Posology suggestions dropdown -->
+                <!-- Sugestões de posologia: à vista, um clique preenche -->
                 <div
                   v-if="showPosologyDropdown && posologySuggestions.length > 0"
-                  class="absolute z-10 mt-1 w-full max-h-72 overflow-y-auto bg-white border border-slate-200 rounded-md shadow-lg"
+                  class="mt-2"
                 >
+                  <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <p class="text-[11px] font-semibold text-slate-600 uppercase tracking-wide">
+                      Sugestões: clique para preencher
+                    </p>
+                    <button
+                      type="button"
+                      class="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                      @click="showPosologyDropdown = false"
+                    >
+                      Esconder
+                    </button>
+                  </div>
                   <p
                     v-if="posologySource === 'fallback' && posologySourceName"
-                    class="px-3 py-1.5 text-[10px] bg-amber-50 text-amber-800 border-b border-amber-200"
+                    class="mb-1.5 px-2.5 py-1.5 rounded-md text-[11px] bg-amber-50 text-amber-900 border border-amber-200"
                   >
-                    ℹ Posologia da apresentação de referência ({{
-                      posologySourceName
-                    }})
+                    Posologia da apresentação de referência ({{ posologySourceName }}).
                   </p>
-                  <button
-                    v-for="p in posologySuggestions"
-                    :key="p.id"
-                    type="button"
-                    @click="pickPosology(p)"
-                    class="w-full px-3 py-2 text-left hover:bg-slate-50 border-b border-slate-100 last:border-0"
-                  >
-                    <div
-                      v-if="p.population || p.ageRange || p.indication"
-                      class="text-[10px] font-semibold text-slate-500 uppercase mb-0.5"
+                  <div class="grid gap-1.5 sm:grid-cols-2">
+                    <button
+                      v-for="p in sugestoesVisiveis"
+                      :key="p.id"
+                      type="button"
+                      @click="pickPosology(p)"
+                      class="px-3 py-2 text-left rounded-lg border transition-colors"
+                      :class="
+                        local.posology === p.content
+                          ? 'border-bula-400 bg-bula-50'
+                          : 'border-slate-200 bg-white hover:border-bula-300 hover:bg-bula-50/50'
+                      "
                     >
-                      <span v-if="p.population">{{ p.population }}</span>
-                      <span v-if="p.ageRange">· {{ p.ageRange }}</span>
-                      <span v-if="p.indication">· {{ p.indication }}</span>
-                    </div>
-                    <p class="text-xs text-slate-700 whitespace-pre-wrap">
-                      {{ p.content }}
-                    </p>
+                      <span
+                        v-if="p.population || p.ageRange || p.indication"
+                        class="block text-[10.5px] font-bold text-slate-600 uppercase tracking-wide mb-0.5"
+                      >
+                        {{ [p.indication, p.population, p.ageRange].filter(Boolean).join(' · ') }}
+                      </span>
+                      <span class="block text-[13px] text-slate-800 whitespace-pre-wrap leading-snug">{{ p.content }}</span>
+                    </button>
+                  </div>
+                  <button
+                    v-if="!todasSugestoes && posologySuggestions.length > LIMITE_SUGESTOES"
+                    type="button"
+                    class="mt-1.5 text-xs font-bold text-bula-700 hover:text-bula-800"
+                    @click="todasSugestoes = true"
+                  >
+                    Ver todas as {{ posologySuggestions.length }}
                   </button>
                 </div>
 
@@ -632,6 +676,7 @@ const categoryColors: Record<string, string> = {
                 min="1"
                 step="1"
                 inputmode="numeric"
+                ref="quantidadeEl"
                 :value="local.usageQuantity ?? ''"
                 placeholder="Ex.: 30"
                 class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm"

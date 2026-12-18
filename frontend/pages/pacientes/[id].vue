@@ -30,6 +30,13 @@ interface DocLite {
 }
 
 const patient = ref<Patient | null>(null)
+// Editar nome, CPF, nascimento, telefone e endereço sem voltar para a lista.
+const editando = ref(false)
+async function aoSalvarCadastro() {
+  editando.value = false
+  useAviso().sucesso('Cadastro do paciente salvo.')
+  await load()
+}
 const appointments = ref<AppointmentLite[]>([])
 const allDocs = ref<DocLite[]>([])
 const loading = ref(true)
@@ -384,6 +391,16 @@ const tabs = computed(() => {
               </svg>
               Agendar consulta
             </button>
+            <button
+              type="button"
+              @click="editando = true"
+              class="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium flex items-center gap-2"
+            >
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />
+              </svg>
+              Editar cadastro
+            </button>
           </div>
         </div>
 
@@ -655,6 +672,13 @@ const tabs = computed(() => {
       :initial-patient="{ id: patient.id, fullName: patient.fullName }"
       @close="showApptModal = false"
       @saved="onAppointmentSaved"
+    />
+
+    <PatientEditModal
+      :open="editando"
+      :patient-id="patient?.id ?? null"
+      @close="editando = false"
+      @saved="aoSalvarCadastro"
     />
   </div>
 </template>

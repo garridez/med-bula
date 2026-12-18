@@ -183,6 +183,36 @@ const avisoNascimento = computed(() =>
       </div>
     </div>
 
+    <!-- Endereço: vai impresso na receita controlada (Notificação de Receita e Controle Especial) -->
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="sm:col-span-2">
+        <label class="label">Endereço (rua, número e bairro)</label>
+        <input
+          :value="modelValue.address ?? ''"
+          @input="set('address', ($event.target as HTMLInputElement).value || null)"
+          type="text"
+          maxlength="300"
+          autocomplete="off"
+          placeholder="Rua das Flores, 120, Centro"
+          class="input"
+          :disabled="loading"
+        />
+      </div>
+      <div>
+        <label class="label">CEP</label>
+        <input
+          :value="modelValue.zipcode ?? ''"
+          @input="set('zipcode', ($event.target as HTMLInputElement).value || null)"
+          v-mask="'cep'"
+          type="text"
+          inputmode="numeric"
+          placeholder="00000-000"
+          class="input"
+          :disabled="loading"
+        />
+      </div>
+    </div>
+
     <!-- Cidade + UF -->
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
       <div class="sm:col-span-2">
