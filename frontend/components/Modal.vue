@@ -93,6 +93,8 @@ onMounted(() => {
                 </slot>
               </div>
               <button
+                type="button"
+                aria-label="Fechar"
                 @click="emit('close')"
                 class="p-1.5 -m-1.5 rounded-md text-slate-400 hover:text-slate-700
                        hover:bg-slate-100 transition shrink-0"

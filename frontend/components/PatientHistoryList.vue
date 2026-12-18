@@ -9,6 +9,8 @@ const props = defineProps<{
   patientId: number
   excludeAppointmentId?: number
   limit?: number
+  /** Só o que já aconteceu (na consulta, a lista é de "Consultas anteriores"). */
+  somentePassadas?: boolean
 }>()
 
 const historyApi = usePatientHistory()
@@ -27,7 +29,10 @@ async function load() {
       limit: props.limit ?? 10,
       excludeAppointmentId: props.excludeAppointmentId,
     })
-    items.value = res.data
+    const agora = Date.now()
+    items.value = props.somentePassadas
+      ? res.data.filter((c) => new Date(c.scheduledAt).getTime() <= agora)
+      : res.data
   } catch (e: any) {
     error.value = e?.data?.error || 'Erro ao carregar histórico'
   } finally {
@@ -83,7 +88,7 @@ const docStatusClasses: Record<string, string> = {
 const apptStatusLabels: Record<string, string> = {
   scheduled: 'Agendada',
   confirmed: 'Confirmada',
-  in_progress: 'Em andamento',
+  in_progress: 'Em atendimento',
   completed: 'Realizada',
   no_show: 'Faltou',
 }

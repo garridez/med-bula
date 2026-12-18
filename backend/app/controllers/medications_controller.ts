@@ -24,7 +24,11 @@ export default class MedicationsController {
   async search({ request }: HttpContext) {
     const q = (request.input('q', '') as string).trim()
     const limit = Math.min(Number(request.input('limit', 10)), 30)
-    const prescribableOnly = request.input('prescribable', 'true') === 'true'
+    // O catálogo deixa prescription_type vazio nos isentos de prescrição
+    // (paracetamol, Tylenol, Dorflex), nos suplementos (vitamina D) e nos
+    // dermocosméticos (protetor solar). O médico prescreve tudo isso: a busca
+    // só os esconde se a tela pedir (prescribable=true).
+    const prescribableOnly = request.input('prescribable', 'false') === 'true'
 
     if (q.length < 2) {
       return { data: [] }
@@ -60,7 +64,7 @@ export default class MedicationsController {
         )
       })
 
-    // Filtra meds prescritíveis (exclui cosméticos/suplementos sem prescrição_type)
+    // Só os que têm tipo de receita no catálogo
     if (prescribableOnly) {
       queryBuilder = queryBuilder.whereNotNull('prescription_type')
     }

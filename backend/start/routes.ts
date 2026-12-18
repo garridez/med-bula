@@ -219,6 +219,9 @@ router
             router.get('/signature/providers', [SignatureController, 'providers'])
             router.post('/signature/sessions', [SignatureController, 'createSession'])
             router.get('/signature/sessions/:id', [SignatureController, 'getSession'])
+            router.get('/signature/authorization', [SignatureController, 'authorization'])
+            router.delete('/signature/authorization', [SignatureController, 'endAuthorization'])
+            router.post('/signature/sign', [SignatureController, 'sign'])
           })
           .use(middleware.role(['doctor']))
 

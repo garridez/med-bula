@@ -198,7 +198,7 @@ onMounted(load)
               "
             />
             <p v-if="showProfessionalFields" class="text-xs text-slate-500 mt-1">
-              Esse CPF é usado pra autenticar com Vidaas. Não editável.
+              É o CPF do seu certificado digital (VIDaaS). Para alterar, fale com o suporte.
             </p>
           </div>
           <div>

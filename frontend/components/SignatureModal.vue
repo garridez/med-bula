@@ -4,12 +4,15 @@ import {
   type SignatureProviderMeta,
   type CreateSessionResult,
 } from '~/composables/useSignature'
+import { useAssinaturaAtiva } from '~/composables/useAssinaturaAtiva'
 
 const props = defineProps<{
   open: boolean
   documentIds: string[]
   /** Pré-seleciona provider (vem do médico). */
   defaultProvider?: string | null
+  /** Por que estes documentos pedem o QR code mesmo com a assinatura do dia. */
+  motivo?: 'exige_aprovacao' | 'sessao_encerrada' | null
 }>()
 
 const emit = defineEmits<{
@@ -18,8 +21,26 @@ const emit = defineEmits<{
 }>()
 
 const sig = useSignature()
+const assinatura = useAssinaturaAtiva()
+
+// "Manter a assinatura ativa hoje": escolha do médico, lembrada neste navegador.
+const CHAVE_MANTER = 'mb_assinatura_manter'
+const manter = ref(false)
+const podeOferecerManter = computed(
+  () => assinatura.podeManter.value && !assinatura.ativa.value && providersDisponiveis.value.length > 0
+)
+watch(manter, (v) => {
+  try {
+    localStorage.setItem(CHAVE_MANTER, v ? '1' : '0')
+  } catch {
+    /* segue sem lembrar */
+  }
+})
 
 const providers = ref<SignatureProviderMeta[]>([])
+const providersCarregados = ref(false)
+/** Só os que estão configurados no servidor. */
+const providersDisponiveis = computed(() => providers.value.filter((p) => p.available))
 const selectedProvider = ref<string>('')
 const session = ref<CreateSessionResult | null>(null)
 const status = ref<
@@ -34,8 +55,13 @@ watch(
   () => props.open,
   async (open) => {
     if (open) {
-      await loadProviders()
       reset()
+      try {
+        manter.value = localStorage.getItem(CHAVE_MANTER) === '1'
+      } catch {
+        manter.value = false
+      }
+      await Promise.all([loadProviders(), assinatura.atualizar()])
     } else {
       stopPolling()
       closePopup()
@@ -47,12 +73,14 @@ async function loadProviders() {
   try {
     const res = await sig.providers()
     providers.value = res.data
+    providersCarregados.value = true
+    const lista = providersDisponiveis.value
     selectedProvider.value =
-      props.defaultProvider && providers.value.find((p) => p.id === props.defaultProvider)
+      props.defaultProvider && lista.find((p) => p.id === props.defaultProvider)
         ? props.defaultProvider
-        : providers.value[0]?.id ?? ''
+        : lista[0]?.id ?? ''
   } catch (e: any) {
-    error.value = mensagemErro(e, 'Erro ao listar provedores')
+    error.value = mensagemErro(e, 'Não foi possível carregar a assinatura digital.')
   }
 }
 
@@ -81,6 +109,7 @@ async function startSession() {
     const res = await sig.createSession({
       provider: selectedProvider.value,
       documentIds: props.documentIds,
+      manter: podeOferecerManter.value && manter.value,
     })
     session.value = res.data
     status.value = 'pending'
@@ -134,6 +163,7 @@ function startPolling() {
       if (s === 'signed') {
         stopPolling()
         closePopup()
+        await assinatura.atualizar()
         emit('signed', props.documentIds)
       } else if (s === 'failed' || s === 'expired') {
         stopPolling()
@@ -160,17 +190,17 @@ const statusLabel = computed(() => {
     case 'idle':
       return ''
     case 'pending':
-      return 'Aguardando autenticação no Vidaas…'
+      return 'Aguardando a sua aprovação no VIDaaS…'
     case 'authenticated':
-      return 'Autenticado! Iniciando assinatura…'
+      return 'Certificado autorizado'
     case 'signing':
-      return 'Assinando documento(s)…'
+      return props.documentIds.length === 1 ? 'Assinando o documento…' : 'Assinando os documentos…'
     case 'signed':
-      return 'Documento(s) assinado(s) com sucesso!'
+      return props.documentIds.length === 1 ? 'Documento assinado.' : 'Documentos assinados.'
     case 'failed':
-      return 'Falha na assinatura'
+      return 'A assinatura não foi concluída'
     case 'expired':
-      return 'Sessão expirada'
+      return 'O tempo para assinar acabou'
   }
 })
 
@@ -198,21 +228,52 @@ const inProgress = computed(() =>
           com seu certificado digital.
         </p>
 
-        <div>
-          <label class="label">Provedor</label>
-          <select
-            v-model="selectedProvider"
-            class="input"
-            :disabled="loading || providers.length === 0"
-          >
-            <option v-for="p in providers" :key="p.id" :value="p.id">
+        <div v-if="providersDisponiveis.length > 1">
+          <label class="label">Certificado</label>
+          <select v-model="selectedProvider" class="input" :disabled="loading">
+            <option v-for="p in providersDisponiveis" :key="p.id" :value="p.id">
               {{ p.name }}
             </option>
           </select>
-          <p class="text-xs text-slate-500 mt-1.5">
-            Use seu certificado pessoal cadastrado no provedor escolhido.
-          </p>
         </div>
+        <p v-if="providersDisponiveis.length" class="text-sm text-slate-600">
+          Uma janela do <strong>{{ providersDisponiveis.find((p) => p.id === selectedProvider)?.name ?? 'certificado' }}</strong>
+          vai abrir. Você aprova a assinatura no aplicativo do seu celular.
+        </p>
+        <p
+          v-if="motivo === 'exige_aprovacao' && providersDisponiveis.length"
+          class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-700"
+        >
+          Notificação de receita (azul, amarela, retinoide ou talidomida) pede a sua aprovação
+          no aplicativo a cada receita, mesmo com a assinatura de hoje ativa.
+        </p>
+        <p
+          v-else-if="motivo === 'sessao_encerrada' && providersDisponiveis.length"
+          class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-700"
+        >
+          A assinatura de hoje não está mais ativa. Aprove de novo no aplicativo.
+        </p>
+
+        <label
+          v-if="podeOferecerManter"
+          class="flex items-start gap-3 p-3 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50"
+        >
+          <input v-model="manter" type="checkbox" class="mt-0.5 w-5 h-5 rounded border-slate-300 text-bula-600 focus:ring-bula-500" :disabled="loading" />
+          <span class="text-sm text-slate-700">
+            <strong class="block text-slate-900">Manter a assinatura ativa hoje</strong>
+            Os próximos documentos saem assinados sem novo QR code, até o fim do dia ou até você
+            ficar {{ assinatura.estado.value.inatividadeMin }} minutos sem usar o sistema.
+            Notificação de receita (azul e amarela) sempre pede o aplicativo.
+          </span>
+        </label>
+
+        <p
+          v-if="!providersDisponiveis.length && providersCarregados"
+          class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900"
+        >
+          A assinatura digital ainda não está ligada neste ambiente. Os documentos ficam em
+          "Aguardando assinatura" e podem ser assinados depois, em Documentos. Avise o suporte do med.bula.
+        </p>
 
         <div
           v-if="error"
@@ -235,13 +296,13 @@ const inProgress = computed(() =>
           <h3 class="font-semibold text-slate-900 text-base">{{ statusLabel }}</h3>
           <p v-if="status === 'pending'" class="text-sm text-slate-600 mt-2 px-4">
             Uma janela do <strong>{{ session.provider.name }}</strong> foi aberta.
-            Autentique e aprove a assinatura no seu celular pelo app Vidaas.
+            Entre com o seu CPF e aprove a assinatura no aplicativo do celular.
           </p>
           <p v-else-if="status === 'authenticated'" class="text-sm text-slate-600 mt-2">
-            O médico autenticou. Enviando documentos pra assinatura…
+            Certificado autorizado. Assinando…
           </p>
           <p v-else-if="status === 'signing'" class="text-sm text-slate-600 mt-2">
-            Aplicando assinatura ICP-Brasil PAdES_AD_RT.
+            Aplicando a assinatura ICP-Brasil.
           </p>
         </div>
 
@@ -251,7 +312,7 @@ const inProgress = computed(() =>
           @click="reopenPopup"
           class="text-xs text-slate-500 hover:text-slate-900 underline"
         >
-          Não abriu? Clique pra reabrir a janela
+          A janela não abriu? Clique para abrir de novo
         </button>
       </div>
 
@@ -274,6 +335,14 @@ const inProgress = computed(() =>
           </svg>
         </div>
         <h3 class="text-lg font-semibold text-slate-900">{{ statusLabel }}</h3>
+        <p v-if="status === 'signed' && session.manter && assinatura.ativa.value" class="text-sm text-slate-600 px-4">
+          A assinatura fica ativa até {{ assinatura.ate.value }}. Os próximos documentos saem
+          assinados sem novo QR code.
+        </p>
+        <p v-else-if="status === 'signed' && session.manter" class="text-sm text-slate-600 px-4">
+          O certificado não liberou a assinatura para os próximos documentos. O próximo pede o
+          QR code de novo.
+        </p>
         <p v-if="error" class="text-sm text-red-600 px-4">{{ error }}</p>
       </div>
     </div>
@@ -286,16 +355,16 @@ const inProgress = computed(() =>
         class="btn-secondary"
         :disabled="loading"
       >
-        Cancelar
+        Assinar depois
       </button>
       <button
         v-if="!session"
         type="button"
         @click="startSession"
         class="btn-primary"
-        :disabled="loading || !selectedProvider"
+        :disabled="loading || !selectedProvider || !providersDisponiveis.length"
       >
-        {{ loading ? 'Iniciando…' : 'Iniciar assinatura' }}
+        {{ loading ? 'Abrindo…' : 'Assinar agora' }}
       </button>
 
       <button v-else-if="inProgress" type="button" @click="emit('close')" class="btn-secondary">

@@ -107,11 +107,11 @@ const ICONE = {
   lock: '<circle cx="12" cy="16" r="1"/><rect x="3" y="10" width="18" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/>',
 }
 
-const destaques = [
+const destaques: Array<{ icone: string; titulo: string; texto: string; emBreve?: boolean }> = [
   { icone: ICONE.calendarDays, titulo: 'Agenda integrada', texto: 'Organize consultas e retornos.' },
   { icone: ICONE.clipboardPlus, titulo: 'Prontuário eletrônico', texto: 'Acompanhe o histórico clínico.' },
   { icone: ICONE.filePen, titulo: 'Prescrição digital', texto: 'Assine e envie a receita.' },
-  { icone: ICONE.video, titulo: 'Teleconsulta', texto: 'Atenda pelo prontuário.' },
+  { icone: ICONE.video, titulo: 'Teleconsulta', texto: 'Atenda pelo prontuário.', emBreve: true },
 ]
 
 const rotina = [

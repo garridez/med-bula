@@ -6,6 +6,47 @@ import DocumentDispensing from '#models/document_dispensing'
 import { whatsapp } from '#services/whatsapp_service'
 import { isValidCnpj, digitsOnlyCnpj, formatCnpj } from '#utils/cnpj'
 import env from '#start/env'
+import db from '@adonisjs/lucid/services/db'
+
+/** Erros seguidos no código do paciente antes de bloquear o link. */
+const OTP_MAX_FALHAS = 5
+const OTP_MINUTOS_BLOQUEIO = 15
+
+const NAO_ASSINADO =
+  'O médico ainda não assinou este documento digitalmente. Se você recebeu a via impressa e assinada, é ela que vale.'
+
+type ResultadoCodigo = 'ok' | 'errado' | 'bloqueado'
+
+/**
+ * Confere o código do paciente contando a tentativa ANTES de comparar, em um
+ * UPDATE só: pedidos em paralelo não passam do limite. Acertar zera a conta.
+ */
+async function conferirCodigo(document: Document, otp: string): Promise<ResultadoCodigo> {
+  const r = await db.rawQuery(
+    `UPDATE documents
+        SET otp_falhas = CASE WHEN otp_bloqueado_ate IS NOT NULL THEN 1 ELSE otp_falhas + 1 END,
+            otp_bloqueado_ate = CASE
+              WHEN (CASE WHEN otp_bloqueado_ate IS NOT NULL THEN 1 ELSE otp_falhas + 1 END) >= ?
+              THEN now() + (? * interval '1 minute') ELSE NULL END
+      WHERE id = ? AND (otp_bloqueado_ate IS NULL OR otp_bloqueado_ate <= now())
+      RETURNING id`,
+    [OTP_MAX_FALHAS, OTP_MINUTOS_BLOQUEIO, document.id]
+  )
+  if (!r.rows?.length) return 'bloqueado'
+
+  const phone = (document.patient?.phone ?? '').replace(/\D/g, '')
+  if (phone.length < 4 || otp !== phone.slice(-4)) return 'errado'
+
+  await db.from('documents').where('id', document.id).update({ otp_falhas: 0, otp_bloqueado_ate: null })
+  return 'ok'
+}
+
+const assinado = (d: Document) => d.status === 'signed' || d.status === 'delivered'
+
+/** "(31) •••••-••••": mostra só o DDD. Os 4 últimos dígitos são o código. */
+function dicaTelefone(phone: string): string {
+  return phone.length >= 10 ? `(${phone.slice(0, 2)}) •••••-••••` : 'telefone cadastrado'
+}
 
 const verifyValidator = vine.compile(
   vine.object({
@@ -33,7 +74,7 @@ const DISPENSING_META = {
     actor: 'farmácia',
     cnpjLabel: 'CNPJ da farmácia',
     nameLabel: 'Nome da farmácia (opcional)',
-    actionLabel: 'Dar baixa',
+    actionLabel: 'Registrar',
     description: 'Registre a dispensação dos medicamentos.',
   },
   exam_request: {
@@ -89,7 +130,7 @@ export default class DocumentDeliveryController {
     const patient = document.patient
     const phone = (patient?.phone ?? '').replace(/\D/g, '')
     const masked = patient?.fullName ? this.maskName(patient.fullName) : 'Paciente'
-    const phoneHint = phone.length >= 4 ? `••••${phone.slice(-4)}` : '••••'
+    const phoneHint = dicaTelefone(phone)
 
     const dispensing = DISPENSING_META[document.type] ?? DISPENSING_META.prescription
 
@@ -104,6 +145,7 @@ export default class DocumentDeliveryController {
         type: document.type,
         typeLabel: TYPE_LABELS[document.type] ?? 'seu documento',
         status: document.status,
+        assinado: assinado(document),
         patientName: masked,
         patientCpf: this.maskCpf(patient?.cpf ?? null),
         phoneHint,
@@ -135,8 +177,18 @@ export default class DocumentDeliveryController {
     if (phone.length < 4) {
       return response.badRequest({ error: 'Paciente sem telefone cadastrado' })
     }
-    if (otp !== phone.slice(-4)) {
-      return response.unauthorized({ error: 'Código incorreto' })
+    if (!assinado(document)) {
+      return response.conflict({ error: NAO_ASSINADO, code: 'NAO_ASSINADO' })
+    }
+    const resultado = await conferirCodigo(document, otp)
+    if (resultado === 'bloqueado') {
+      return response.tooManyRequests({
+        error: `Muitas tentativas. Espere ${OTP_MINUTOS_BLOQUEIO} minutos e tente de novo.`,
+        code: 'CODIGO_BLOQUEADO',
+      })
+    }
+    if (resultado === 'errado') {
+      return response.unauthorized({ error: 'Código incorreto. Confira os 4 últimos dígitos do seu telefone.' })
     }
 
     if (!document.firstViewedAt) document.firstViewedAt = DateTime.now()
@@ -236,10 +288,17 @@ export default class DocumentDeliveryController {
 
     let authorized = false
 
-    // Path 1: paciente (OTP = últimos 4 do telefone)
+    // Path 1: paciente (OTP = últimos 4 do telefone), só documento assinado
+    // e com o mesmo limite de tentativas do verify.
     if (otp) {
-      const phone = (document.patient?.phone ?? '').replace(/\D/g, '')
-      if (phone.length >= 4 && otp === phone.slice(-4)) authorized = true
+      if (!assinado(document)) {
+        return response.conflict({ error: NAO_ASSINADO, code: 'NAO_ASSINADO' })
+      }
+      const resultado = await conferirCodigo(document, otp)
+      if (resultado === 'bloqueado') {
+        return response.tooManyRequests({ error: 'Muitas tentativas. Tente mais tarde.' })
+      }
+      if (resultado === 'ok') authorized = true
     }
 
     // Path 2: farmácia/lab/empresa (dispensingId válido)
@@ -279,28 +338,38 @@ export default class DocumentDeliveryController {
       .first()
     if (!document) return response.notFound({ error: 'Documento não encontrado' })
 
+    if (!assinado(document)) {
+      return response.conflict({ error: 'Assine o documento antes de enviar ao paciente.' })
+    }
     const phone = (document.patient?.phone ?? '').replace(/\D/g, '')
-    if (phone.length < 4) {
+    if (phone.length < 10) {
       return response.badRequest({
-        error: 'Paciente sem telefone: não dá pra mandar WhatsApp',
+        error: 'Paciente sem telefone com DDD no cadastro. Complete a ficha para enviar pelo WhatsApp.',
       })
     }
 
     const frontendUrl = env.get('FRONTEND_URL', 'http://localhost:3000').split(',')[0].trim()
     const url = `${frontendUrl}/r/${document.deliveryToken}`
-
-    const result = await whatsapp.send({
-      to: phone,
-      template: 'document_delivery',
+    const msg = {
+      template: 'document_delivery' as const,
       variables: {
-        patientName: document.patient!.fullName,
+        patientName: document.patient!.fullName.split(' ')[0],
         doctorName: document.doctor?.fullName ?? '',
-        docTypeLabel: TYPE_LABELS[document.type] ?? 'documento',
+        docTypeLabel: TYPE_LABELS[document.type] ?? 'seu documento',
         url,
       },
-    })
+    }
+    const mensagem = whatsapp.texto(msg)
 
-    return { data: { ok: true, messageId: result.messageId, url } }
+    // Sem integração de envio, quem manda é o próprio médico, pelo WhatsApp
+    // dele: a tela abre a conversa com a mensagem pronta. Nunca dizer
+    // "enviado" sem ter enviado.
+    if (!whatsapp.enviaDeVerdade()) {
+      return { data: { ok: true, enviado: false, url, telefone: phone, mensagem } }
+    }
+
+    const result = await whatsapp.send({ to: phone, ...msg })
+    return { data: { ok: true, enviado: true, messageId: result.messageId, url, telefone: phone, mensagem } }
   }
 
   // ----- Helpers -----

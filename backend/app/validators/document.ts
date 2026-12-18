@@ -47,6 +47,8 @@ const prescriptionItemSchema = vine.object({
     ])
     .optional(),
   usageQuantity: vine.number().min(0).optional().nullable(),
+  // CID-10 do item. Obrigatório em anabolizante (lista C5, Lei 9.965/2000).
+  cid: vine.string().trim().maxLength(8).optional().nullable(),
 
   // Legados, aceita pra retrocompat, ignorado em criações novas
   name: vine.string().trim().maxLength(200).optional().nullable(),
@@ -87,7 +89,9 @@ export const createDocumentValidator = vine.compile(
       vine.union.if(
         (data) => (data as any).type === 'medical_certificate',
         vine.object({
-          reason: vine.string().trim().minLength(2).maxLength(300),
+          // Diagnóstico ou motivo só entram com autorização do paciente
+          // (Resolução CFM 1.658/2002), por isso é opcional.
+          reason: vine.string().trim().maxLength(300).optional().nullable(),
           daysOff: vine.number().min(0).max(365),
           cid: vine.string().trim().maxLength(20).optional().nullable(),
           notes: vine.string().trim().maxLength(500).optional().nullable(),

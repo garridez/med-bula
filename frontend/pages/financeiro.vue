@@ -20,53 +20,42 @@ const customFrom = ref('')
 const customTo = ref('')
 const selectedDoctorId = ref<number | null>(null)
 
+/** Data local (AAAA-MM-DD). toISOString() trocaria o dia depois das 21h. */
 function isoDate(d: Date) {
-  return d.toISOString().slice(0, 10)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** Do começo do primeiro dia ao fim do último, no horário de quem está usando. */
+function faixa(inicio: Date, fim: Date): { from: string; to: string } {
+  const de = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate(), 0, 0, 0, 0)
+  const ate = new Date(fim.getFullYear(), fim.getMonth(), fim.getDate(), 23, 59, 59, 999)
+  return { from: de.toISOString(), to: ate.toISOString() }
+}
+
+function dataDoCampo(valor: string, padrao: Date): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor)
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : padrao
 }
 
 function presetRange(p: Preset): { from: string; to: string } {
   const now = new Date()
-  if (p === 'today') {
-    const t = isoDate(now)
-    return { from: `${t}T00:00:00.000Z`, to: `${t}T23:59:59.999Z` }
-  }
+  if (p === 'today') return faixa(now, now)
   if (p === 'week') {
-    const day = now.getDay() // 0 dom .. 6 sab
-    const diffToMon = (day + 6) % 7
-    const monday = new Date(now)
-    monday.setDate(now.getDate() - diffToMon)
-    const sunday = new Date(monday)
-    sunday.setDate(monday.getDate() + 6)
-    return {
-      from: `${isoDate(monday)}T00:00:00.000Z`,
-      to: `${isoDate(sunday)}T23:59:59.999Z`,
-    }
+    const diffToMon = (now.getDay() + 6) % 7
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMon)
+    const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6)
+    return faixa(monday, sunday)
   }
   if (p === 'month') {
-    const first = new Date(now.getFullYear(), now.getMonth(), 1)
-    const last = new Date(now.getFullYear(), now.getMonth() + 1, 0)
-    return {
-      from: `${isoDate(first)}T00:00:00.000Z`,
-      to: `${isoDate(last)}T23:59:59.999Z`,
-    }
+    return faixa(new Date(now.getFullYear(), now.getMonth(), 1), new Date(now.getFullYear(), now.getMonth() + 1, 0))
   }
   if (p === 'last_month') {
-    const first = new Date(now.getFullYear(), now.getMonth() - 1, 1)
-    const last = new Date(now.getFullYear(), now.getMonth(), 0)
-    return {
-      from: `${isoDate(first)}T00:00:00.000Z`,
-      to: `${isoDate(last)}T23:59:59.999Z`,
-    }
+    return faixa(new Date(now.getFullYear(), now.getMonth() - 1, 1), new Date(now.getFullYear(), now.getMonth(), 0))
   }
   // custom
-  return {
-    from: customFrom.value
-      ? `${customFrom.value}T00:00:00.000Z`
-      : `${isoDate(now)}T00:00:00.000Z`,
-    to: customTo.value
-      ? `${customTo.value}T23:59:59.999Z`
-      : `${isoDate(now)}T23:59:59.999Z`,
-  }
+  const de = dataDoCampo(customFrom.value, now)
+  const ate = dataDoCampo(customTo.value, de > now ? de : now)
+  return ate < de ? faixa(ate, de) : faixa(de, ate)
 }
 
 async function load() {
@@ -80,7 +69,7 @@ async function load() {
     }
     report.value = await reportsApi.financial(params)
   } catch (e: any) {
-    error.value = e?.data?.error || 'Erro ao carregar relatório'
+    error.value = mensagemErro(e, 'Não foi possível carregar o financeiro.')
   } finally {
     loading.value = false
   }
@@ -110,20 +99,25 @@ const deltaPct = computed(() => {
   if (!report.value) return null
   const prev = report.value.previousPeriod.totalRevenue
   const cur = report.value.summary.totalRevenue
-  if (prev === 0) return cur > 0 ? 100 : 0
+  // Sem faturamento no período anterior não há base de comparação.
+  if (prev === 0) return null
   return ((cur - prev) / prev) * 100
 })
 
 const methodLabels: Record<string, string> = {
   cash: 'Dinheiro',
-  pix_manual: 'PIX',
+  pix: 'Pix',
+  pix_manual: 'Pix',
+  card: 'Cartão',
   card_manual: 'Cartão',
   deposit: 'Depósito',
   unknown: 'Outro',
 }
 const methodColors: Record<string, string> = {
   cash: 'bg-emerald-500',
+  pix: 'bg-cyan-500',
   pix_manual: 'bg-cyan-500',
+  card: 'bg-indigo-500',
   card_manual: 'bg-indigo-500',
   deposit: 'bg-amber-500',
   unknown: 'bg-slate-400',
@@ -264,7 +258,7 @@ const statusBadge = (s: string) => {
 
         <div class="ml-auto text-xs text-slate-500">
           <template v-if="report">
-            {{ fmtDate(report.range.from) }} → {{ fmtDate(report.range.to) }}
+            {{ fmtDate(report.range.from) }} a {{ fmtDate(report.range.to) }}
           </template>
         </div>
       </div>
@@ -298,7 +292,7 @@ const statusBadge = (s: string) => {
             >
               <span v-if="deltaPct >= 0">▲</span>
               <span v-else>▼</span>
-              {{ Math.abs(deltaPct).toFixed(1) }}% vs período anterior
+              {{ Math.abs(deltaPct).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) }}% em relação ao período anterior
             </div>
           </div>
 
@@ -310,7 +304,7 @@ const statusBadge = (s: string) => {
               {{ fmtBRL(report.summary.totalCopay) }}
             </div>
             <div class="mt-1 text-xs text-slate-500">
-              Soma do suplemento de convênio + particular
+              Particular mais suplemento de convênio
             </div>
           </div>
 
@@ -322,7 +316,7 @@ const statusBadge = (s: string) => {
               {{ report.summary.paidCount }}
             </div>
             <div class="mt-1 text-xs text-slate-500">
-              {{ report.summary.completedCount }} realizadas no total
+              {{ plural(report.summary.completedCount, 'consulta realizada', 'consultas realizadas') }}
             </div>
           </div>
 
@@ -345,7 +339,7 @@ const statusBadge = (s: string) => {
           <!-- Quebra por método -->
           <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <h2 class="text-sm font-semibold text-slate-900 mb-4">
-              Recebimento por método
+              Recebido por forma de pagamento
             </h2>
             <div
               v-if="report.byMethod.length === 0"
@@ -382,7 +376,7 @@ const statusBadge = (s: string) => {
           <!-- Por dia -->
           <div class="bg-white rounded-2xl border border-slate-200 p-5">
             <h2 class="text-sm font-semibold text-slate-900 mb-4">
-              Receita por dia
+              Faturamento por dia
             </h2>
             <div
               v-if="dailyBars.length === 0"
@@ -437,7 +431,7 @@ const statusBadge = (s: string) => {
               Pagamentos do período
             </h2>
             <span class="text-xs text-slate-500">
-              {{ report.payments.length }} consulta(s)
+              {{ plural(report.payments.length, 'consulta', 'consultas') }}
             </span>
           </div>
           <div

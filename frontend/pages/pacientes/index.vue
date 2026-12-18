@@ -3,6 +3,9 @@ import { usePatients, type Patient, type PatientInput } from '~/composables/useP
 import { maskCPF, maskPhone, ageFromBirthDate, initials } from '~/utils/format'
 import { cpfValido, telefoneValido, nascimentoValido } from '~/utils/mascaras'
 
+const confirmar = useConfirmar()
+const aviso = useAviso()
+
 const patientsApi = usePatients()
 
 const patients = ref<Patient[]>([])
@@ -121,19 +124,26 @@ async function save() {
     await load()
   } catch (e: any) {
     error.value =
-      mensagemErro(e, 'Erro ao salvar paciente')
+      mensagemErro(e, 'Não foi possível salvar o paciente.')
   } finally {
     saving.value = false
   }
 }
 
 async function remove(p: Patient) {
-  if (!confirm(`Remover ${p.fullName}? (Pode ser reativado depois.)`)) return
+  const ok = await confirmar({
+    titulo: `Remover ${p.fullName} da lista?`,
+    mensagem: 'O prontuário e os documentos continuam guardados. Cadastrar o mesmo CPF de novo reativa o paciente.',
+    confirmar: 'Remover paciente',
+    perigo: true,
+  })
+  if (!ok) return
   try {
     await patientsApi.remove(p.id)
+    aviso.sucesso('Paciente removido da lista.')
     await load()
   } catch (e: any) {
-    alert(mensagemErro(e, 'Erro ao remover'))
+    aviso.erro(mensagemErro(e, 'Não foi possível remover o paciente.'))
   }
 }
 </script>

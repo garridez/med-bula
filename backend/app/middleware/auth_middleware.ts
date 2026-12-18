@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import type { Authenticators } from '@adonisjs/auth/types'
+import { ehPersonificacao, tocar } from '#services/signature/autorizacao'
 
 /**
  * Rotas liberadas enquanto o usuário está com senha temporária (redefinida
@@ -35,6 +36,21 @@ export default class AuthMiddleware {
           error: 'Troque a senha temporária antes de continuar.',
           code: 'SENHA_TEMPORARIA',
         })
+      }
+    }
+    // Assinatura do dia: conta como uso do sistema qualquer pedido do próprio
+    // médico, menos as consultas de status da própria assinatura (a tela as
+    // repete sozinha). Depois de 30 minutos parado, a assinatura cai.
+    if (user?.role === 'doctor') {
+      const token = user.currentAccessToken
+      const consultaDeStatus =
+        ctx.request.method() === 'GET' && (ctx.route?.pattern ?? '').startsWith('/api/signature/')
+      if (token && !consultaDeStatus && !ehPersonificacao(token)) {
+        try {
+          await tocar(user.id, Number(token.identifier))
+        } catch {
+          /* não impede o pedido */
+        }
       }
     }
     return next()

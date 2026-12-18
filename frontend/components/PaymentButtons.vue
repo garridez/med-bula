@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useApi } from '~/composables/useApi'
 
+const confirmar = useConfirmar()
+
 type PaymentMethod = 'cash' | 'pix_manual' | 'card_manual' | 'deposit'
 type PaymentStatus = 'none' | 'pending' | 'paid' | 'refunded'
 
@@ -74,7 +76,13 @@ async function mark(m: PaymentMethod) {
 }
 
 async function clear() {
-  if (!confirm('Reverter pagamento?')) return
+  const ok = await confirmar({
+    titulo: 'Desfazer o registro de pagamento?',
+    mensagem: 'A consulta volta a aparecer como não paga.',
+    confirmar: 'Desfazer pagamento',
+    perigo: true,
+  })
+  if (!ok) return
   loading.value = true
   error.value = null
   try {

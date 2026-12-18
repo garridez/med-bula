@@ -5,6 +5,8 @@ import { useDoctors } from '~/composables/useAppointments'
 import { numeroOuNulo } from '~/utils/mascaras'
 import { mensagemErro } from '~/utils/erros'
 
+const confirmar = useConfirmar()
+
 definePageMeta({ layout: 'default' })
 
 const auth = useAuthStore()
@@ -178,12 +180,13 @@ async function saveEditPrice(row: FlatRow) {
 }
 
 async function removeRow(row: FlatRow) {
-  if (
-    !confirm(
-      `Remover convênio "${row.insurance.name}" para ${row.doctorName}?`
-    )
-  )
-    return
+  const ok = await confirmar({
+    titulo: `Remover o convênio ${row.insurance.name}?`,
+    mensagem: `Ele deixa de aparecer para ${row.doctorName} nos próximos agendamentos. As consultas já marcadas não mudam.`,
+    confirmar: 'Remover convênio',
+    perigo: true,
+  })
+  if (!ok) return
   try {
     await insurancesApi.removeDoctorPrice(row.doctorInsuranceId)
     await load()
@@ -345,7 +348,7 @@ function fmtBRL(v: number) {
             class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-bula-200"
           />
           <p class="mt-1 text-[11px] text-slate-500">
-            Se o convênio já existe, só adiciona o preço pra esse médico.
+            Se o convênio já existir, só o preço deste médico é adicionado.
           </p>
         </div>
 

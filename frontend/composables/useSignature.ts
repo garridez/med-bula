@@ -30,6 +30,8 @@ export interface CreateSessionResult {
   qrDataUrl: string
   provider: { id: string; name: string }
   expiresAt: string
+  /** O médico pediu para manter a assinatura ativa hoje. */
+  manter?: boolean
 }
 
 export function useSignature() {
@@ -41,6 +43,7 @@ export function useSignature() {
       provider: string
       cpf?: string | null
       documentIds: string[]
+      manter?: boolean
     }) =>
       api.post<{ data: CreateSessionResult }>(
         '/api/signature/sessions',
@@ -49,7 +52,9 @@ export function useSignature() {
     getSession: (id: string) =>
       api.get<{ data: SignatureSession }>(`/api/signature/sessions/${id}`),
     sendToWhatsApp: (documentId: string) =>
-      api.post<{ data: { ok: true; messageId: string; url: string } }>(
+      api.post<{
+        data: { ok: true; enviado: boolean; url: string; telefone: string; mensagem: string }
+      }>(
         `/api/documents/${documentId}/send-whatsapp`
       ),
   }

@@ -1,3 +1,13 @@
+// Fora do defineNuxtConfig porque a tipagem de routeRules desta versão não
+// declara `headers` (o Nitro aceita e aplica).
+const regrasDeRota: Record<string, any> = {
+  '/**': { ssr: false, headers: { 'X-Robots-Tag': 'noindex, nofollow' } },
+  '/': { ssr: true, headers: { 'X-Robots-Tag': 'index, follow' } },
+  '/r/**': { ssr: true, headers: { 'X-Robots-Tag': 'noindex, nofollow, noarchive' } },
+  // Imagens da landing (inclusive a de compartilhamento) podem aparecer na busca.
+  '/landing/**': { headers: { 'X-Robots-Tag': 'index, follow' } },
+}
+
 export default defineNuxtConfig({
   compatibilityDate: '2024-09-01',
   devtools: { enabled: true },
@@ -18,13 +28,7 @@ export default defineNuxtConfig({
   // indexa) continuam com SSR.
   // X-Robots-Tag: só a landing pode ser indexada. App e links de receita
   // (/r/..., com nome do paciente) nunca.
-  routeRules: {
-    '/**': { ssr: false, headers: { 'X-Robots-Tag': 'noindex, nofollow' } },
-    '/': { ssr: true, headers: { 'X-Robots-Tag': 'index, follow' } },
-    '/r/**': { ssr: true, headers: { 'X-Robots-Tag': 'noindex, nofollow, noarchive' } },
-    // Imagens da landing (inclusive a de compartilhamento) podem aparecer na busca.
-    '/landing/**': { headers: { 'X-Robots-Tag': 'index, follow' } },
-  },
+  routeRules: regrasDeRota,
   runtimeConfig: {
     /** URL interna pra Nuxt server falar com o backend (dentro da network do Docker). */
     backendInternalUrl:
@@ -38,6 +42,9 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
+      // Sem isso o navegador trata a página como inglês: oferece tradução e
+      // mostra data e hora dos campos no formato americano.
+      htmlAttrs: { lang: 'pt-BR' },
       title: 'med.bula · Gestão de consultório',
       meta: [
         { charset: 'utf-8' },

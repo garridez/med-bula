@@ -59,6 +59,20 @@ export default class SignatureSession extends BaseModel {
   })
   declare metadata: Record<string, unknown> | null
 
+  /** O médico pediu para manter a assinatura ativa hoje (migration 0032). */
+  @column()
+  declare manter: boolean
+
+  /** Login (auth_access_tokens.id) em que o pedido foi feito. */
+  @column({ serializeAs: null })
+  declare loginTokenId: number | null
+
+  @column({ serializeAs: null })
+  declare ip: string | null
+
+  @column({ serializeAs: null })
+  declare userAgent: string | null
+
   @column.dateTime()
   declare expiresAt: DateTime
 

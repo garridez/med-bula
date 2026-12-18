@@ -36,6 +36,8 @@ export interface PrescriptionItem {
   prescriptionType?: PrescriptionType
   usageType?: UsageType
   usageQuantity?: number | null
+  /** CID-10 do item (anabolizante, lista C5). */
+  cid?: string | null
   // Legados (retrocompat de receitas antigas)
   name?: string
   dose?: string | null
@@ -53,7 +55,7 @@ export interface ExamItem {
 }
 
 export interface CertificatePayload {
-  reason: string
+  reason?: string | null
   daysOff: number
   cid?: string | null
   notes?: string | null

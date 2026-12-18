@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { PatientDiagnosis } from '~/composables/usePatients'
 
+const confirmar = useConfirmar()
+
 const props = defineProps<{
   modelValue: PatientDiagnosis[] | null
   canEdit?: boolean
@@ -57,7 +59,13 @@ async function addDiagnosis() {
 }
 
 async function removeDiagnosis(idx: number) {
-  if (!confirm('Remover esse diagnóstico do paciente?')) return
+  const ok = await confirmar({
+    titulo: 'Remover este diagnóstico?',
+    mensagem: 'Ele sai do resumo do paciente. O que foi escrito nos prontuários não muda.',
+    confirmar: 'Remover',
+    perigo: true,
+  })
+  if (!ok) return
   const next = list.value.filter((_, i) => i !== idx)
   saving.value = true
   try {

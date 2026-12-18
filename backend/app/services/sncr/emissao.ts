@@ -17,8 +17,11 @@ import {
   camposEmitente,
   camposPaciente,
   concentracaoDe,
+  ehAnabolizante,
   enderecoPaciente,
   formaDe,
+  formatarCpf,
+  normalizarCid,
   quantidadeTexto,
   type MedicamentoCatalogo,
 } from '#services/sncr/campos_receita'
@@ -131,7 +134,7 @@ export async function planejarReceita(
   if (ids.length) {
     const rows: MedicamentoCatalogo[] = await db
       .from('medications')
-      .select('id', 'title', 'subtitle', 'description', 'unit_singular', 'unit_plural')
+      .select('id', 'title', 'subtitle', 'description', 'unit_singular', 'unit_plural', 'list_type')
       .whereIn('id', ids)
     for (const r of rows) meds.set(r.id, r)
   }
@@ -142,6 +145,7 @@ export async function planejarReceita(
   let precisaEmitente = false
   let precisaCpfEndereco = false
   let precisaIdadeSexo = false
+  let precisaCpfPrescritor = false
 
   for (const c of classificados) {
     const item = itens[c.indice]
@@ -187,6 +191,14 @@ export async function planejarReceita(
       problemas.push(`${nome}: informe a quantidade (número inteiro) e o tipo de uso em comprimidos, embalagens ou unidades.`)
     }
     if (!item.posology?.trim()) problemas.push(`${nome}: informe a posologia.`)
+    if (ehAnabolizante(med)) {
+      precisaCpfPrescritor = true
+      if (!normalizarCid(item.cid)) {
+        problemas.push(`${nome}: informe o CID-10. Anabolizante só sai com o CID e o CPF do prescritor na receita (Lei 9.965/2000).`)
+      } else {
+        item.cid = normalizarCid(item.cid)
+      }
+    }
 
     precisaEmitente = true
     if (c.tipo === 'RET') precisaIdadeSexo = true
@@ -200,6 +212,7 @@ export async function planejarReceita(
     if (!ctx.user.crmUf) faltam.push('UF do CRM')
     if (!(ctx.user.address || ctx.clinic.address)) faltam.push('endereço do consultório')
     if (!(ctx.user.phone || ctx.clinic.phone)) faltam.push('telefone')
+    if (precisaCpfPrescritor && (ctx.user.cpf ?? '').replace(/\D+/g, '').length !== 11) faltam.push('seu CPF (vai na receita de anabolizante)')
     if (faltam.length) problemas.push(`Complete seu cadastro em Configurações: ${faltam.join(', ')} (vão impressos na receita controlada).`)
     if (ctx.user.crm && ctx.user.crmUf && !ctx.user.crmVerificadoEm) {
       problemas.push('Seu CRM ainda não foi verificado pelo med.bula: receita controlada só sai com CRM verificado. Fale com o suporte.')
@@ -322,7 +335,8 @@ export async function emitirReceita(plano: PlanoReceita, ctx: ContextoEmissao): 
       }
 
       const id = randomUUID()
-      const medicamento = (c.item.medicationTitle || c.med.title || '').trim()
+      // O nome impresso é o do catálogo, não o que a tela mandou.
+      const medicamento = (c.med.title || c.item.medicationTitle || '').trim()
       const doc = await Document.create(
         {
           ...base,
@@ -350,7 +364,9 @@ export async function emitirReceita(plano: PlanoReceita, ctx: ContextoEmissao): 
         concentracao: concentracaoDe(c.med) ?? '',
         forma: formaDe(c.med) ?? '',
         quantidade: quantidadeTexto(Number(c.item.usageQuantity), c.item.usageType, c.med) ?? '',
-        posologia: (c.item.posology ?? '').trim(),
+        posologia: ehAnabolizante(c.med)
+          ? `${(c.item.posology ?? '').trim().replace(/\.?$/, '.')} CID-10: ${normalizarCid(c.item.cid)}. CPF do prescritor: ${formatarCpf(ctx.user.cpf)}.`
+          : (c.item.posology ?? '').trim(),
       }
       const comum = {
         emitente,

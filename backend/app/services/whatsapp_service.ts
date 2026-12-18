@@ -20,30 +20,14 @@ export interface WhatsAppResult {
 class WhatsAppMockProvider {
   async send(msg: WhatsAppMessage): Promise<WhatsAppResult> {
     const id = `mock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-    const body = this.renderTemplate(msg.template, msg.variables)
-
-    logger.info(
-      {
-        whatsappMock: true,
-        to: msg.to,
-        template: msg.template,
-        body,
-        messageId: id,
-      },
-      `📱 [whatsapp:mock] -> ${msg.to}`
-    )
-
-    // Imprime visivelmente no stdout pra você conseguir copiar o link no terminal.
-    console.log('━'.repeat(72))
-    console.log(`📱  WHATSAPP MOCK  →  ${msg.to}`)
-    console.log(`    template: ${msg.template}`)
-    console.log(body.split('\n').map((l) => '    ' + l).join('\n'))
-    console.log('━'.repeat(72))
+    // Só o modelo e o id: telefone, nome do paciente e link do documento não
+    // vão para o log do servidor.
+    logger.info({ whatsappMock: true, template: msg.template, messageId: id }, '[whatsapp:mock]')
 
     return { messageId: id, provider: 'mock', ok: true }
   }
 
-  private renderTemplate(
+  renderTemplate(
     template: WhatsAppMessage['template'],
     vars: Record<string, string>
   ): string {
@@ -52,11 +36,11 @@ class WhatsAppMockProvider {
         return [
           `Olá, ${vars.patientName ?? 'paciente'}!`,
           ``,
-          `${vars.docTypeLabel ?? 'Seu documento'} do(a) ${vars.doctorName ?? 'seu médico(a)'} está pronto(a).`,
+          `${vars.doctorName || 'Seu médico'} enviou ${vars.docTypeLabel ?? 'seu documento'}. Acesse pelo link:`,
+          `${vars.url}`,
           ``,
-          `Acesse aqui: ${vars.url}`,
+          `Para abrir, digite os 4 últimos dígitos do seu telefone.`,
           ``,
-          `Pra abrir, digite os 4 últimos dígitos do seu telefone.`,
           `med.bula`,
         ].join('\n')
       case 'appointment_reminder':
@@ -80,9 +64,23 @@ class WhatsAppMockProvider {
 const mock = new WhatsAppMockProvider()
 
 export const whatsapp = {
+  /**
+   * Existe envio de verdade? Hoje não: só o provider 'mock', que apenas
+   * registra no log. Enquanto for assim, quem chama não pode dizer ao
+   * usuário que a mensagem foi enviada.
+   */
+  enviaDeVerdade(): boolean {
+    return false
+  },
+
+  /** Texto da mensagem, para mostrar na tela ou abrir no WhatsApp do próprio usuário. */
+  texto(msg: Pick<WhatsAppMessage, 'template' | 'variables'>): string {
+    return mock.renderTemplate(msg.template, msg.variables)
+  },
+
   send(msg: WhatsAppMessage): Promise<WhatsAppResult> {
     const provider = env.get('WHATSAPP_PROVIDER', 'mock')
-    // No futuro, switch por provider, por hora todos caem no mock
+    // No futuro, switch por provider; por ora todos caem no mock.
     void provider
     return mock.send(msg)
   },

@@ -20,11 +20,11 @@ export function useApi() {
     get: <T = unknown>(path: string, opts?: FetchOptions) =>
       call<T>(path, { ...opts, method: 'GET' }),
     post: <T = unknown>(path: string, body?: unknown, opts?: FetchOptions) =>
-      call<T>(path, { ...opts, method: 'POST', body }),
+      call<T>(path, { ...opts, method: 'POST', body: body as any }),
     put: <T = unknown>(path: string, body?: unknown, opts?: FetchOptions) =>
-      call<T>(path, { ...opts, method: 'PUT', body }),
+      call<T>(path, { ...opts, method: 'PUT', body: body as any }),
     patch: <T = unknown>(path: string, body?: unknown, opts?: FetchOptions) =>
-      call<T>(path, { ...opts, method: 'PATCH', body }),
+      call<T>(path, { ...opts, method: 'PATCH', body: body as any }),
     delete: <T = unknown>(path: string, opts?: FetchOptions) =>
       call<T>(path, { ...opts, method: 'DELETE' }),
   }

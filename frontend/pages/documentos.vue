@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import type { DadosEnvio } from '~/components/EnviarDocumentoModal.vue'
 import { useDocuments, type Document } from '~/composables/useDocuments'
 import { useSignature } from '~/composables/useSignature'
 import { formatDateTimeBR } from '~/utils/format'
+
+const aviso = useAviso()
+const envio = ref<DadosEnvio | null>(null)
 
 const docsApi = useDocuments()
 const sig = useSignature()
@@ -11,6 +15,23 @@ const filterType = ref<string>('all')
 const sendingWa = ref<string | null>(null)
 const sigModalOpen = ref(false)
 const sigDocIds = ref<string[]>([])
+const sigMotivo = ref<'exige_aprovacao' | 'sessao_encerrada' | null>(null)
+const assinatura = useAssinaturaAtiva()
+
+// Com a assinatura do dia ativa, sai direto; o que sobrar vai para o QR code.
+async function assinar(ids: string[]) {
+  if (!ids.length || assinatura.assinando.value) return
+  const r = await assinatura.assinar(ids)
+  if (r.assinados.length) {
+    aviso.sucesso(textoAssinados(r.assinados.length))
+    await load()
+  }
+  for (const f of r.falhas) aviso.erro(f.error)
+  if (!r.pendentes.length) return
+  sigDocIds.value = r.pendentes
+  sigMotivo.value = r.motivoPendente
+  sigModalOpen.value = true
+}
 
 async function load() {
   loading.value = true
@@ -64,24 +85,18 @@ const statusBadge = (s: string) =>
   } as any)[s] || 'bg-slate-100'
 
 function openSignFor(doc: Document) {
-  sigDocIds.value = [doc.id]
-  sigModalOpen.value = true
+  assinar([doc.id])
 }
 
 function signAllPending() {
-  const ids = filtered.value
-    .filter((d) => d.status === 'awaiting_signature')
-    .map((d) => d.id)
-  if (ids.length === 0) return
-  sigDocIds.value = ids
-  sigModalOpen.value = true
+  assinar(filtered.value.filter((d) => d.status === 'awaiting_signature').map((d) => d.id))
 }
 
 async function openPdf(doc: Document) {
   try {
     await docsApi.openPdf(doc.id)
   } catch (e: any) {
-    alert(mensagemErro(e, 'Erro ao abrir PDF'))
+    aviso.erro(mensagemErro(e, 'Não foi possível abrir o PDF.'))
   }
 }
 
@@ -89,11 +104,9 @@ async function sendWA(doc: Document) {
   sendingWa.value = doc.id
   try {
     const res = await sig.sendToWhatsApp(doc.id)
-    alert(
-      `📱 WhatsApp (mock) disparado!\n\nLink:\n${res.data.url}\n\nVeja no terminal do backend pra ver a mensagem.`
-    )
+    envio.value = { ...res.data, pacienteNome: doc.patient?.fullName }
   } catch (e: any) {
-    alert(e?.data?.error || 'Erro ao enviar')
+    aviso.erro(mensagemErro(e, 'Não foi possível preparar o envio.'))
   } finally {
     sendingWa.value = null
   }
@@ -117,8 +130,9 @@ const pendingCount = computed(
         v-if="pendingCount > 0"
         @click="signAllPending"
         class="btn-primary"
+        :disabled="assinatura.assinando.value"
       >
-        Assinar {{ pendingCount }} pendente{{ pendingCount === 1 ? '' : 's' }}
+        {{ assinatura.assinando.value ? 'Assinando…' : `Assinar ${pendingCount} pendente${pendingCount === 1 ? '' : 's'}` }}
       </button>
     </div>
 
@@ -147,7 +161,7 @@ const pendingCount = computed(
     <div v-if="loading" class="card p-12 text-center text-slate-500">Carregando…</div>
     <div v-else-if="filtered.length === 0" class="card p-12 text-center text-slate-500">
       <p class="font-medium mb-1">Nenhum documento ainda</p>
-      <p class="text-sm">Documentos emitidos durante consultas aparecem aqui.</p>
+      <p class="text-sm">Receitas, pedidos de exame e atestados emitidos nas consultas aparecem aqui.</p>
     </div>
     <div v-else class="card overflow-hidden">
       <table class="w-full">
@@ -184,15 +198,15 @@ const pendingCount = computed(
                 <button
                   @click="openPdf(doc)"
                   type="button"
-                  class="text-xs font-medium text-slate-600 hover:text-slate-900 px-2"
-                  title="Abrir PDF"
+                  class="text-[13px] font-bold text-slate-700 hover:text-slate-900 px-2"
                 >
-                  PDF
+                  Ver PDF
                 </button>
                 <button
                   v-if="doc.status === 'awaiting_signature'"
                   @click="openSignFor(doc)"
-                  class="text-xs font-semibold text-bula-600 hover:text-bula-700 px-2"
+                  type="button"
+                  class="text-[13px] font-bold text-bula-700 hover:text-bula-800 px-2"
                 >
                   Assinar
                 </button>
@@ -200,10 +214,11 @@ const pendingCount = computed(
                   v-if="doc.status === 'signed' || doc.status === 'delivered'"
                   @click="sendWA(doc)"
                   :disabled="sendingWa === doc.id"
-                  class="text-xs font-medium text-emerald-700 hover:text-emerald-800 px-2 disabled:opacity-50"
-                  title="Enviar via WhatsApp"
+                  type="button"
+                  class="text-[13px] font-bold text-emerald-700 hover:text-emerald-800 px-2 disabled:opacity-50"
+                  title="Enviar ao paciente pelo WhatsApp"
                 >
-                  {{ sendingWa === doc.id ? '…' : 'WhatsApp' }}
+                  {{ sendingWa === doc.id ? 'Preparando…' : 'Enviar' }}
                 </button>
               </div>
             </td>
@@ -212,14 +227,17 @@ const pendingCount = computed(
       </table>
     </div>
 
+    <EnviarDocumentoModal :open="!!envio" :dados="envio" @close="envio = null" />
     <SignatureModal
       :open="sigModalOpen"
       :document-ids="sigDocIds"
       default-provider="vidaas"
+      :motivo="sigMotivo"
       @close="sigModalOpen = false"
       @signed="
-        () => {
+        (ids: string[]) => {
           sigModalOpen = false
+          aviso.sucesso(textoAposQr(ids.length, assinatura.ativa.value ? assinatura.ate.value : ''))
           load()
         }
       "

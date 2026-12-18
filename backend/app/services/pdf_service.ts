@@ -11,36 +11,57 @@ import type {
   CertificatePayload,
 } from '#models/document'
 import { LOGO_PNG_BUFFER } from '#utils/logo'
+import { formatCnpj } from '#utils/cnpj'
+import { formatarCep, formatarTelefone, paraPdf } from '#utils/texto_pdf'
+import { formatarCpf } from '#services/sncr/campos_receita'
+import { porExtenso } from '#services/sncr/extenso'
 
+/**
+ * PDF dos documentos comuns: receita simples, pedido de exames e atestado.
+ * Receita controlada tem gerador próprio (app/services/sncr).
+ *
+ * O arquivo gerado aqui é o que o VIDaaS assina (PAdES): o texto não pode
+ * afirmar que já está assinado, porque o mesmo arquivo é visto antes da
+ * assinatura e também impresso. A faixa de assinatura diz como conferir.
+ */
 export interface PdfContext {
   document: Document
   patient: Patient
   doctor: User
   clinic: Clinic
-  /** URL pública pra QR code (baixa farmacêutica nas receitas) */
+  /** URL pública do QR code (registro de recebimento por farmácia, laboratório ou empresa) */
   publicUrl?: string
 }
 
-const COLOR_PRIMARY = '#e53935'
-const BLACK = '#000000'
-const COLOR_LINE = '#d1d5db'
-const COLOR_STRIP_BG = '#f3f4f6'
-const COLOR_AD_BG = '#fef2f2'
-const COLOR_GREEN_BG = '#d1fae5'
-const COLOR_GREEN_DARK = '#065f46'
+const COR_MARCA = '#e53935'
+const PRETO = '#111827'
+const CINZA = '#4b5563'
+const COR_LINHA = '#d1d5db'
+const FUNDO_FAIXA = '#f3f4f6'
+const FUNDO_ANUNCIO = '#fef2f2'
+const FUNDO_ASSINATURA = '#ecfdf5'
+const VERDE_ESCURO = '#065f46'
 
-const PAGE_LEFT = 50
-const PAGE_RIGHT = 545
-const CONTENT_WIDTH = PAGE_RIGHT - PAGE_LEFT
+const ESQ = 50
+const DIR = 545
+const LARGURA = DIR - ESQ
+const FUSO = 'America/Sao_Paulo'
 
-// Coordenadas fixas do footer, layout sempre amarrado nessas linhas pra
-// nunca ter desalinhamento mesmo se o conteúdo crescer.
-const FOOTER_TOP_Y = 680 // início da faixa cinza com info do médico
-const FOOTER_STRIP_HEIGHT = 55
-const SIGNATURE_LINE_Y = FOOTER_TOP_Y + FOOTER_STRIP_HEIGHT + 8 // 743
-const AD_STRIP_Y = 775 // faixa rosa (puxada pra dar lugar à verde acima)
-const AD_STRIP_HEIGHT = 22
-const ITEMS_MAX_Y = FOOTER_TOP_Y - 8 // 672, a partir daqui addPage
+// Rodapé em posição fixa na última página.
+const RODAPE_Y = 668
+const RODAPE_ALTURA = 62
+const ASSINATURA_Y = RODAPE_Y + RODAPE_ALTURA + 6
+const ASSINATURA_ALTURA = 28
+const ANUNCIO_Y = ASSINATURA_Y + ASSINATURA_ALTURA + 6
+const ANUNCIO_ALTURA = 22
+/** Conteúdo que passar daqui vai para a página seguinte. */
+const LIMITE_CONTEUDO = RODAPE_Y - 12
+
+const UNIDADES: Record<string, [string, string]> = {
+  comprimidos: ['comprimido', 'comprimidos'],
+  embalagens: ['embalagem', 'embalagens'],
+  unidades: ['unidade', 'unidades'],
+}
 
 export default class PdfService {
   async generate(ctx: PdfContext): Promise<Buffer> {
@@ -58,18 +79,16 @@ export default class PdfService {
 
   // ========== Receita ==========
   private async generatePrescription(ctx: PdfContext): Promise<Buffer> {
-    const doc = this.newDoc()
+    const doc = this.newDoc(ctx)
     this.writeHeader(doc, ctx.clinic)
 
     const items = ((ctx.document.payload as any)?.items ?? []) as PrescriptionItem[]
-    const title = this.computePrescriptionTitle(items)
-
-    this.writeTitle(doc, title)
-    this.writePatientBlock(doc, ctx.patient, ctx.document)
+    this.writeTitle(doc, this.computePrescriptionTitle(items), ctx.document)
+    this.writePatientBlock(doc, ctx.patient)
 
     if (items.length === 0) {
-      doc.fontSize(9).fillColor(BLACK).font('Helvetica-Oblique')
-      doc.text('(Nenhum medicamento prescrito)', PAGE_LEFT, doc.y)
+      doc.fontSize(9).fillColor(PRETO).font('Helvetica-Oblique')
+      doc.text('(Nenhum medicamento prescrito)', ESQ, doc.y)
     } else {
       for (let i = 0; i < items.length; i++) {
         this.writePrescriptionItem(doc, items[i], i + 1)
@@ -81,57 +100,50 @@ export default class PdfService {
   }
 
   /**
-   * Define o título da receita pelo tipo mais restritivo entre os itens.
-   * Ordem de prioridade: controle_especial > antimicrobiano > duas_vias > simples.
-   * Suporta payload legado (campo `controlled: true` → controle especial).
+   * Título pelo tipo mais restritivo entre os itens. Os tipos controlados só
+   * chegam aqui em documento antigo (payload legado com `controlled: true`).
    */
   private computePrescriptionTitle(items: PrescriptionItem[]): string {
-    const has = (t: string) =>
-      items.some((it) => (it as any).prescriptionType === t)
+    const has = (t: string) => items.some((it) => (it as any).prescriptionType === t)
 
     if (has('controle_especial') || items.some((it) => (it as any).controlled)) {
       return 'RECEITA DE CONTROLE ESPECIAL'
     }
-    if (has('controle_antimicrobiano')) {
-      return 'RECEITA DE CONTROLE ANTIMICROBIANO'
-    }
-    if (has('duas_vias')) {
-      return 'RECEITUÁRIO MÉDICO (2 VIAS)'
-    }
+    if (has('controle_antimicrobiano')) return 'RECEITA DE CONTROLE ANTIMICROBIANO'
+    if (has('duas_vias')) return 'RECEITUÁRIO MÉDICO (2 VIAS)'
     return 'RECEITUÁRIO MÉDICO'
   }
 
   // ========== Pedido de exame ==========
   private async generateExamRequest(ctx: PdfContext): Promise<Buffer> {
-    const doc = this.newDoc()
+    const doc = this.newDoc(ctx)
     this.writeHeader(doc, ctx.clinic)
-    this.writeTitle(doc, 'PEDIDO DE EXAMES')
-    this.writePatientBlock(doc, ctx.patient, ctx.document)
+    this.writeTitle(doc, 'PEDIDO DE EXAMES', ctx.document)
+    this.writePatientBlock(doc, ctx.patient)
 
     const items = ((ctx.document.payload as any)?.items ?? []) as ExamItem[]
-    doc.fontSize(9).fillColor(BLACK).font('Helvetica-Bold')
-    doc.text('Solicito:', PAGE_LEFT, doc.y)
-    doc.moveDown(0.3)
+    doc.fontSize(10).fillColor(PRETO).font('Helvetica-Bold')
+    doc.text('Solicito:', ESQ, doc.y)
+    doc.moveDown(0.4)
 
     if (items.length === 0) {
-      doc.font('Helvetica-Oblique').text('(Nenhum exame solicitado)')
+      doc.font('Helvetica-Oblique').fontSize(9).text('(Nenhum exame solicitado)')
     } else {
-      doc.font('Helvetica').fontSize(9.5)
       items.forEach((item, idx) => {
-        if (doc.y > ITEMS_MAX_Y) doc.addPage()
-        doc.text(`${idx + 1}. ${item.name}`, PAGE_LEFT, doc.y)
-        if (item.tuss) {
-          doc.fontSize(8).fillColor(BLACK).font('Helvetica')
-          doc.text(`TUSS: ${item.tuss}`, PAGE_LEFT + 16, doc.y)
-          doc.fontSize(9.5)
+        if (doc.y + 30 > LIMITE_CONTEUDO) this.novaPagina(doc)
+        const y = doc.y
+        doc.font('Helvetica-Bold').fontSize(10).fillColor(PRETO)
+        doc.text(`${idx + 1}.`, ESQ, y, { width: 18, lineBreak: false })
+        doc.font('Helvetica').text(paraPdf(item.name), ESQ + 18, y, { width: LARGURA - 18 })
+        const detalhes = [item.tuss ? `TUSS ${paraPdf(item.tuss)}` : '', paraPdf(item.notes)]
+          .filter(Boolean)
+          .join(' · ')
+        if (detalhes) {
+          doc.fontSize(8.5).fillColor(CINZA)
+          doc.text(detalhes, ESQ + 18, doc.y + 1, { width: LARGURA - 18 })
         }
-        if (item.notes) {
-          doc.fontSize(8).text(item.notes, PAGE_LEFT + 16, doc.y, {
-            width: CONTENT_WIDTH - 16,
-          })
-          doc.fontSize(9.5)
-        }
-        doc.moveDown(0.25)
+        doc.fillColor(PRETO)
+        doc.y += 5
       })
     }
 
@@ -141,53 +153,49 @@ export default class PdfService {
 
   // ========== Atestado ==========
   private async generateCertificate(ctx: PdfContext): Promise<Buffer> {
-    const doc = this.newDoc()
+    const doc = this.newDoc(ctx)
     this.writeHeader(doc, ctx.clinic)
-    this.writeTitle(doc, 'ATESTADO MÉDICO')
-    this.writePatientBlock(doc, ctx.patient, ctx.document)
+    this.writeTitle(doc, 'ATESTADO MÉDICO', ctx.document)
+    this.writePatientBlock(doc, ctx.patient)
 
     const payload = (ctx.document.payload ?? {}) as CertificatePayload
-    const days = payload.daysOff ?? 1
-    const reason = payload.reason ?? 'tratamento de saúde'
-    const issued = DateTime.fromISO(
-      (ctx.document.createdAt ?? DateTime.now()).toString()
-    )
-      .setZone('America/Sao_Paulo')
-      .setLocale('pt-BR')
+    const days = Math.trunc(Number(payload.daysOff ?? 0))
+    const reason = paraPdf(payload.reason).replace(/\.+$/, '')
+    const issued = this.emissao(ctx.document)
 
-    const text =
-      `Atesto, para os devidos fins, que ${ctx.patient.fullName.toUpperCase()}` +
-      (ctx.patient.cpf ? `, CPF ${ctx.patient.cpf}` : '') +
-      `, esteve sob meus cuidados médicos no dia ${issued.toFormat("dd/LL/yyyy")}, ` +
-      `necessitando afastamento de suas atividades por ${days} (${this.numberWord(days)}) dia(s), ` +
-      `pelo motivo: ${reason}.`
+    let text =
+      `Atesto, para os devidos fins, que ${paraPdf(ctx.patient.fullName).toUpperCase()}` +
+      (ctx.patient.cpf ? `, CPF ${formatarCpf(ctx.patient.cpf)}` : '') +
+      `, esteve sob meus cuidados médicos no dia ${issued.toFormat('dd/LL/yyyy')}`
+    if (days > 0) {
+      text += `, necessitando de afastamento de suas atividades por ${days} (${porExtenso(days, 'm')}) ${days === 1 ? 'dia' : 'dias'}`
+    }
+    text += reason ? `. Motivo: ${reason}.` : '.'
 
-    doc.fontSize(10).fillColor(BLACK).font('Helvetica')
-    doc.text(text, PAGE_LEFT, doc.y, {
-      width: CONTENT_WIDTH,
-      align: 'justify',
-      lineGap: 2,
-    })
+    doc.y += 8
+    doc.fontSize(11).fillColor(PRETO).font('Helvetica')
+    doc.text(text, ESQ, doc.y, { width: LARGURA, align: 'justify', lineGap: 4 })
 
     if (payload.cid) {
-      doc.moveDown(0.6)
-      doc.font('Helvetica-Bold').text('CID: ', PAGE_LEFT, doc.y, { continued: true })
-      doc.font('Helvetica').text(payload.cid)
+      doc.moveDown(0.8)
+      doc.font('Helvetica-Bold').text('CID-10: ', ESQ, doc.y, { continued: true })
+      doc.font('Helvetica').text(paraPdf(payload.cid))
     }
     if (payload.notes) {
-      doc.moveDown(0.4)
-      doc.fontSize(9).text(payload.notes, PAGE_LEFT, doc.y, { width: CONTENT_WIDTH })
+      doc.moveDown(0.6)
+      doc.fontSize(10).text(paraPdf(payload.notes), ESQ, doc.y, { width: LARGURA, lineGap: 2 })
     }
 
-    doc.moveDown(1)
-    const city = ctx.clinic.address?.split('-').pop()?.trim().split('/')[0] ?? ''
+    doc.moveDown(1.6)
+    const cidade = this.cidadeDe(ctx.doctor.address) ?? this.cidadeDe(ctx.clinic.address)
     doc
-      .fontSize(10)
+      .fontSize(11)
+      .font('Helvetica')
       .text(
-        `${city ? city + ', ' : ''}${issued.toFormat("dd 'de' LLLL 'de' yyyy")}.`,
-        PAGE_LEFT,
+        `${cidade ? cidade + ', ' : ''}${issued.toFormat("d 'de' LLLL 'de' yyyy")}.`,
+        ESQ,
         doc.y,
-        { width: CONTENT_WIDTH, align: 'right' }
+        { width: LARGURA, align: 'right' }
       )
 
     await this.writeFooter(doc, ctx)
@@ -198,413 +206,328 @@ export default class PdfService {
   // Helpers
   // ===========================================================
 
-  private newDoc() {
+  private newDoc(ctx: PdfContext) {
     return new PDFDocument({
       size: 'A4',
-      margins: { top: 40, bottom: 20, left: PAGE_LEFT, right: 50 },
-      info: { Title: 'med.bula · Documento médico', Author: 'med.bula' },
+      margins: { top: 40, bottom: 20, left: ESQ, right: 50 },
+      info: {
+        Title: 'Documento médico · med.bula',
+        Author: paraPdf(ctx.doctor.fullName),
+        Creator: 'med.bula',
+      },
     })
   }
 
+  private emissao(document: Document) {
+    return DateTime.fromISO((document.createdAt ?? DateTime.now()).toString())
+      .setZone(FUSO)
+      .setLocale('pt-BR')
+  }
+
+  private novaPagina(doc: PDFKit.PDFDocument) {
+    doc.addPage()
+    doc.x = ESQ
+    doc.y = 50
+  }
+
   /**
-   * Header compacto: logo pequena à esquerda + nome da clínica + sub-info
-   * em uma linha abaixo. Tudo alinhado à esquerda. Sem centralização.
+   * "Conselheiro Lafaiete" a partir de "Rua X, 10 - Conselheiro Lafaiete/MG".
+   * Só devolve quando o endereço termina em Cidade/UF: melhor a data sem
+   * cidade do que o endereço inteiro na linha da data.
    */
+  private cidadeDe(endereco: string | null | undefined): string | null {
+    const m = (endereco ?? '').trim().match(/([A-Za-zÀ-ÿ'. ]{2,60}?)\s*[/-]\s*[A-Za-z]{2}\s*(?:[,-]?\s*(?:CEP\s*)?\d{5}-?\d{3})?\s*$/)
+    if (!m) return null
+    const cidade = m[1].trim().replace(/^[-,.\s]+/, '')
+    return cidade.length >= 2 ? paraPdf(cidade) : null
+  }
+
+  /** Logo, nome da clínica e uma linha com endereço, CNPJ e telefone. */
   private writeHeader(doc: PDFKit.PDFDocument, clinic: Clinic) {
     try {
-      doc.image(LOGO_PNG_BUFFER, PAGE_LEFT, 38, { width: 26 })
+      doc.image(LOGO_PNG_BUFFER, ESQ, 38, { width: 26 })
     } catch {
-      /* ignore */
+      /* sem logo, segue */
     }
 
-    doc.fontSize(11).fillColor(BLACK).font('Helvetica-Bold')
-    doc.text(clinic.name, PAGE_LEFT + 36, 40, { lineBreak: false })
+    doc.fontSize(12).fillColor(PRETO).font('Helvetica-Bold')
+    doc.text(paraPdf(clinic.name), ESQ + 36, 40, { width: LARGURA - 36, lineBreak: false, ellipsis: true })
 
-    doc.fontSize(8).font('Helvetica')
     const sub: string[] = []
-    if (clinic.address) sub.push(clinic.address)
-    if (clinic.cnpj) sub.push(`CNPJ ${clinic.cnpj}`)
-    if (clinic.phone) sub.push(clinic.phone)
+    if (clinic.address) sub.push(paraPdf(clinic.address))
+    if (clinic.cnpj) sub.push(`CNPJ ${formatCnpj(clinic.cnpj)}`)
+    if (clinic.phone) sub.push(formatarTelefone(clinic.phone))
     if (sub.length) {
-      doc.text(sub.join(' · '), PAGE_LEFT + 36, 55, {
-        width: CONTENT_WIDTH - 36,
+      doc.fontSize(8).font('Helvetica').fillColor(CINZA)
+      doc.text(sub.join(' · '), ESQ + 36, 56, {
+        width: LARGURA - 36,
         lineBreak: false,
         ellipsis: true,
       })
     }
 
-    // Linha vermelha fina
-    doc
-      .strokeColor(COLOR_PRIMARY)
-      .lineWidth(1.2)
-      .moveTo(PAGE_LEFT, 78)
-      .lineTo(PAGE_RIGHT, 78)
-      .stroke()
-
-    doc.x = PAGE_LEFT
+    doc.strokeColor(COR_MARCA).lineWidth(1.2).moveTo(ESQ, 78).lineTo(DIR, 78).stroke()
+    doc.fillColor(PRETO)
+    doc.x = ESQ
     doc.y = 88
   }
 
-  private writeTitle(doc: PDFKit.PDFDocument, title: string) {
-    doc.fontSize(13).fillColor(BLACK).font('Helvetica-Bold')
-    doc.text(title, PAGE_LEFT, 92, {
-      width: CONTENT_WIDTH,
-      align: 'left',
-      characterSpacing: 1,
-    })
-    doc.x = PAGE_LEFT
-    doc.y = 115
-  }
-
-  private writePatientBlock(
-    doc: PDFKit.PDFDocument,
-    patient: Patient,
-    document: Document
-  ) {
-    const issued = DateTime.fromISO(
-      (document.createdAt ?? DateTime.now()).toString()
-    )
-      .setZone('America/Sao_Paulo')
-      .setLocale('pt-BR')
-      .toFormat("dd/LL/yyyy 'às' HH:mm")
-
-    // Nome do paciente
-    doc.fontSize(9.5).fillColor(BLACK).font('Helvetica-Bold')
-    doc.text('Paciente: ', PAGE_LEFT, 120, { continued: true })
-    doc.font('Helvetica').text(patient.fullName)
-
-    // CPF (linha própria)
-    if (patient.cpf) {
-      doc.font('Helvetica-Bold').text('CPF: ', PAGE_LEFT, doc.y, { continued: true })
-      doc.font('Helvetica').text(patient.cpf)
-    }
-
-    // Data de nascimento (linha própria)
-    if ((patient as any).birthDate) {
-      const bd = DateTime.fromISO(
-        (patient as any).birthDate.toString()
-      ).setZone('America/Sao_Paulo')
-      if (bd.isValid) {
-        doc.font('Helvetica-Bold').text('Nascimento: ', PAGE_LEFT, doc.y, {
-          continued: true,
-        })
-        doc.font('Helvetica').text(bd.toFormat('dd/LL/yyyy'))
-      }
-    }
-
-    // Endereço (concatena address + city/state + zipcode quando disponível)
-    const addressLine = this.buildPatientAddress(patient)
-    if (addressLine) {
-      doc.font('Helvetica-Bold').text('Endereço: ', PAGE_LEFT, doc.y, {
-        continued: true,
-      })
-      doc.font('Helvetica').text(addressLine, {
-        width: CONTENT_WIDTH - 320, // deixa espaço pra "Emissão" à direita
-      })
-    }
-
-    // Emissão à direita do bloco do paciente
-    doc.fontSize(9).font('Helvetica').fillColor(BLACK)
-    doc.text(`Emissão: ${issued}`, PAGE_LEFT, 120, {
-      width: CONTENT_WIDTH,
+  /** Título à esquerda e data de emissão à direita, na mesma linha. */
+  private writeTitle(doc: PDFKit.PDFDocument, title: string, document: Document) {
+    doc.fontSize(13).fillColor(PRETO).font('Helvetica-Bold')
+    doc.text(title, ESQ, 93, { width: LARGURA - 150, characterSpacing: 0.8 })
+    doc.fontSize(9).font('Helvetica').fillColor(CINZA)
+    doc.text(`Emissão: ${this.emissao(document).toFormat("dd/LL/yyyy 'às' HH:mm")}`, DIR - 150, 96, {
+      width: 150,
       align: 'right',
     })
+    doc.fillColor(PRETO)
+    doc.x = ESQ
+    doc.y = 118
+  }
 
-    // Linha cinza fina separando paciente dos itens
-    const sepY = Math.max(doc.y + 8, 158)
-    doc
-      .strokeColor(COLOR_LINE)
-      .lineWidth(0.5)
-      .moveTo(PAGE_LEFT, sepY)
-      .lineTo(PAGE_RIGHT, sepY)
-      .stroke()
+  private writePatientBlock(doc: PDFKit.PDFDocument, patient: Patient) {
+    const topo = 120
+    const colunaDireita = 170
 
-    doc.x = PAGE_LEFT
+    const campo = (rotulo: string, valor: string, y: number, largura: number) => {
+      doc.fontSize(9.5).fillColor(PRETO).font('Helvetica-Bold')
+      doc.text(`${rotulo}: `, ESQ, y, { continued: true, width: largura })
+      doc.font('Helvetica').text(valor, { width: largura })
+      return doc.y
+    }
+
+    // Esquerda: nome e CPF. Direita: nascimento com idade.
+    let y = campo('Paciente', paraPdf(patient.fullName), topo, LARGURA - colunaDireita - 10)
+    if (patient.cpf) y = campo('CPF', formatarCpf(patient.cpf), y + 1, LARGURA - colunaDireita - 10)
+
+    const nascimento = this.nascimentoComIdade(patient)
+    if (nascimento) {
+      doc.fontSize(9.5).font('Helvetica').fillColor(PRETO)
+      doc.text(`Nascimento: ${nascimento}`, DIR - colunaDireita, topo, {
+        width: colunaDireita,
+        align: 'right',
+      })
+    }
+
+    const endereco = this.buildPatientAddress(patient)
+    if (endereco) y = campo('Endereço', endereco, y + 1, LARGURA)
+
+    const sepY = y + 7
+    doc.strokeColor(COR_LINHA).lineWidth(0.5).moveTo(ESQ, sepY).lineTo(DIR, sepY).stroke()
+    doc.x = ESQ
     doc.y = sepY + 12
   }
 
-  private writePrescriptionItem(
-    doc: PDFKit.PDFDocument,
-    item: PrescriptionItem,
-    idx: number
-  ) {
-    // Reserva vertical estimada
-    const linesNeeded = this.estimateItemLines(item)
-    const itemHeight = 14 + linesNeeded * 11
-
-    if (doc.y + itemHeight > ITEMS_MAX_Y) {
-      doc.addPage()
-      doc.y = 50
-    }
-
-    const startY = doc.y
-
-    // Define o "nome principal" do item conforme o modo:
-    //  - Catálogo: medicationTitle
-    //  - Texto livre: freeText (primeira linha)
-    //  - Legado: name
-    const primaryName =
-      item.medicationTitle ??
-      (item.freeText ? item.freeText.split('\n')[0] : null) ??
-      item.name ??
-      ''
-
-    // Número à esquerda
-    doc.fontSize(10).fillColor(BLACK).font('Helvetica-Bold')
-    doc.text(`${idx}.`, PAGE_LEFT, startY, { width: 18, lineBreak: false })
-
-    // Nome em maiúsculas
-    doc.fontSize(10).fillColor(BLACK).font('Helvetica-Bold')
-    doc.text(primaryName.toUpperCase(), PAGE_LEFT + 18, startY, {
-      width: CONTENT_WIDTH - 18,
-    })
-
-    let y = doc.y + 1
-
-    // Princípio ativo / laboratório (linha secundária, cinza-ish)
-    const subtitleParts: string[] = []
-    if (
-      item.activeIngredient &&
-      item.activeIngredient.toLowerCase() !== primaryName.toLowerCase()
-    ) {
-      subtitleParts.push(item.activeIngredient)
-    }
-    if (item.laboratoryName) subtitleParts.push(item.laboratoryName)
-    if (item.category) subtitleParts.push(item.category)
-    if (subtitleParts.length > 0) {
-      doc.fontSize(8).fillColor(BLACK).font('Helvetica-Oblique')
-      doc.text(subtitleParts.join(' · '), PAGE_LEFT + 18, y, {
-        width: CONTENT_WIDTH - 18,
-      })
-      y = doc.y
-    }
-
-    // Posologia (preferida sobre legados)
-    const posologyText =
-      item.posology ||
-      [item.dose, item.frequency, item.duration].filter(Boolean).join(', ')
-    if (posologyText) {
-      doc.fontSize(9.5).fillColor(BLACK).font('Helvetica')
-      doc.text(`→ ${posologyText}`, PAGE_LEFT + 18, y + 2, {
-        width: CONTENT_WIDTH - 18,
-      })
-      y = doc.y
-    }
-
-    // Tipo de uso (badge textual)
-    const usageLabel = this.usageTypeLabel(item.usageType)
-    const usageQty = item.usageQuantity
-    if (usageLabel || usageQty != null) {
-      const parts: string[] = []
-      if (usageQty != null && usageQty > 0) {
-        parts.push(`Quantidade: ${usageQty}`)
-      }
-      if (usageLabel) parts.push(`Uso: ${usageLabel}`)
-      doc.fontSize(8).fillColor(BLACK).font('Helvetica')
-      doc.text(parts.join('   ·   '), PAGE_LEFT + 18, y + 1, {
-        width: CONTENT_WIDTH - 18,
-      })
-      y = doc.y
-    }
-
-    // Notes legadas
-    if (item.notes) {
-      doc.fontSize(8.5).fillColor(BLACK).font('Helvetica-Oblique')
-      doc.text(item.notes, PAGE_LEFT + 18, y, { width: CONTENT_WIDTH - 18 })
-      y = doc.y
-    }
-
-    doc.fillColor(BLACK).font('Helvetica')
-    doc.x = PAGE_LEFT
-    doc.y = y + 6
+  private nascimentoComIdade(patient: Patient): string | null {
+    const bruto = (patient as any).birthDate
+    if (!bruto) return null
+    const iso = bruto instanceof Date ? bruto.toISOString().slice(0, 10) : String(bruto).slice(0, 10)
+    const bd = DateTime.fromISO(iso, { zone: FUSO })
+    if (!bd.isValid) return null
+    const hoje = DateTime.now().setZone(FUSO)
+    const anos = Math.floor(hoje.diff(bd, 'years').years)
+    const idade =
+      anos >= 1
+        ? `${anos} ${anos === 1 ? 'ano' : 'anos'}`
+        : `${Math.max(0, Math.floor(hoje.diff(bd, 'months').months))} meses`
+    return `${bd.toFormat('dd/LL/yyyy')} (${idade})`
   }
 
-  private usageTypeLabel(t: PrescriptionItem['usageType']): string | null {
-    if (!t || t === 'nao_informada') return null
-    const labels: Record<string, string> = {
-      uso_continuo: 'uso contínuo',
-      comprimidos: 'comprimidos',
-      embalagens: 'embalagens',
-      unidades: 'unidades',
+  /** "20 comprimidos", "1 embalagem", "Uso contínuo" ou vazio. */
+  private quantidadeDoItem(item: PrescriptionItem): string {
+    const tipo = item.usageType ?? ''
+    if (tipo === 'uso_continuo') return 'Uso contínuo'
+    const q = Number(item.usageQuantity)
+    const unidade = UNIDADES[tipo]
+    if (unidade && Number.isFinite(q) && q > 0) {
+      return `${q.toLocaleString('pt-BR')} ${q === 1 ? unidade[0] : unidade[1]}`
     }
-    return labels[t] ?? null
+    return ''
   }
 
-  private estimateItemLines(item: PrescriptionItem): number {
-    let n = 1 // nome
-    if (item.activeIngredient || item.laboratoryName) n++
-    if (item.posology || item.dose || item.frequency || item.duration) {
-      const len = (item.posology ?? '').length
-      n += Math.max(1, Math.ceil(len / 80))
-    }
-    if (item.usageType && item.usageType !== 'nao_informada') n++
-    if (item.notes) n += Math.max(1, Math.ceil(item.notes.length / 90))
-    return n
-  }
+  private writePrescriptionItem(doc: PDFKit.PDFDocument, item: PrescriptionItem, idx: number) {
+    const recuo = 18
+    const nome = paraPdf(
+      item.medicationTitle ?? (item.freeText ? item.freeText.split('\n')[0] : null) ?? item.name ?? ''
+    ).toUpperCase()
+    const quantidade = this.quantidadeDoItem(item)
 
-  /**
-   * Footer fixo (sempre na mesma posição da última página):
-   *
-   *   ┌─────────────────────────────────────────┐ y=720
-   *   │ faixa cinza claro                       │
-   *   │   Médico(a): NAME  CRM: X  UF: Y        │
-   *   │   Endereço: ... Cidade: ... Tel: ...    │  + QR à direita
-   *   └─────────────────────────────────────────┘ y=780
-   *   "Assinado digitalmente por NAME CRM-UF"     y=788
-   *   ┌─────────────────────────────────────────┐ y=805
-   *   │ faixa rosa: bula.com.br tagline         │  y=830
-   *   └─────────────────────────────────────────┘
-   */
-  private async writeFooter(doc: PDFKit.PDFDocument, ctx: PdfContext) {
-    // Faixa cinza claro com info do médico
-    doc
-      .save()
-      .fillColor(COLOR_STRIP_BG)
-      .rect(PAGE_LEFT, FOOTER_TOP_Y, CONTENT_WIDTH, FOOTER_STRIP_HEIGHT)
-      .fill()
-      .restore()
-
-    // Info do médico, esquerda
-    const infoX = PAGE_LEFT + 10
-    const infoTop = FOOTER_TOP_Y + 8
-    let iy = infoTop
-
-    const writeInfo = (label: string, value: string | null | undefined) => {
-      if (!value) return
-      doc.fontSize(8).fillColor(BLACK).font('Helvetica-Bold')
-      doc.text(`${label}: `, infoX, iy, { continued: true })
-      doc.font('Helvetica').text(value)
-      iy = doc.y
-    }
-
-    const medicoLine = [
-      ctx.doctor.fullName,
-      ctx.doctor.crm ? `CRM: ${ctx.doctor.crm}` : null,
-      ctx.doctor.crmUf ? `UF: ${ctx.doctor.crmUf}` : null,
+    const subtitulo = [
+      item.activeIngredient && item.activeIngredient.toLowerCase() !== nome.toLowerCase()
+        ? paraPdf(item.activeIngredient)
+        : '',
+      paraPdf(item.laboratoryName),
+      paraPdf(item.category),
     ]
       .filter(Boolean)
-      .join('   ')
-    writeInfo('Médico(a)', medicoLine)
-    writeInfo('Especialidade', ctx.doctor.specialty ?? null)
+      .join(' · ')
+    const restoTextoLivre =
+      !item.medicationTitle && item.freeText ? paraPdf(item.freeText.split('\n').slice(1).join('\n')) : ''
+    const posologia = paraPdf(
+      item.posology || [item.dose, item.frequency, item.duration].filter(Boolean).join(', ')
+    )
+    const notas = paraPdf(item.notes)
 
-    // QR code à direita, verticalmente centralizado na faixa
-    if (ctx.publicUrl) {
+    doc.font('Helvetica-Bold').fontSize(10.5)
+    const larguraQtd = quantidade ? doc.widthOfString(quantidade) + 10 : 0
+    const larguraNome = LARGURA - recuo - larguraQtd
+    const larguraTexto = LARGURA - recuo
+
+    // Altura real do item, para não partir um medicamento entre duas páginas.
+    let altura = doc.heightOfString(nome || ' ', { width: larguraNome }) + 8
+    if (subtitulo) altura += doc.font('Helvetica-Oblique').fontSize(8.5).heightOfString(subtitulo, { width: larguraTexto }) + 1
+    if (restoTextoLivre) altura += doc.font('Helvetica').fontSize(10).heightOfString(restoTextoLivre, { width: larguraTexto }) + 2
+    if (posologia) altura += doc.font('Helvetica').fontSize(10).heightOfString(posologia, { width: larguraTexto, lineGap: 1.5 }) + 3
+    if (notas) altura += doc.font('Helvetica-Oblique').fontSize(8.5).heightOfString(notas, { width: larguraTexto }) + 2
+    if (doc.y + altura > LIMITE_CONTEUDO) this.novaPagina(doc)
+
+    const topo = doc.y
+    doc.font('Helvetica-Bold').fontSize(10.5).fillColor(PRETO)
+    doc.text(`${idx}.`, ESQ, topo, { width: recuo, lineBreak: false })
+    doc.text(nome, ESQ + recuo, topo, { width: larguraNome })
+    let y = doc.y
+
+    if (quantidade) {
+      doc.text(quantidade, DIR - larguraQtd, topo, { width: larguraQtd, align: 'right', lineBreak: false })
+      // Pontilhado entre o nome e a quantidade, quando o nome cabe em uma linha.
+      const fimDoNome = ESQ + recuo + doc.widthOfString(nome) + 6
+      const inicioDaQtd = DIR - larguraQtd + 4
+      if (y - topo < 16 && inicioDaQtd - fimDoNome > 12) {
+        doc
+          .save()
+          .strokeColor('#9ca3af')
+          .lineWidth(0.6)
+          .dash(1, { space: 2.5 })
+          .moveTo(fimDoNome, topo + 8.5)
+          .lineTo(inicioDaQtd, topo + 8.5)
+          .stroke()
+          .undash()
+          .restore()
+      }
+    }
+
+    if (subtitulo) {
+      doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(CINZA)
+      doc.text(subtitulo, ESQ + recuo, y + 1, { width: larguraTexto })
+      y = doc.y
+    }
+    if (restoTextoLivre) {
+      doc.font('Helvetica').fontSize(10).fillColor(PRETO)
+      doc.text(restoTextoLivre, ESQ + recuo, y + 2, { width: larguraTexto })
+      y = doc.y
+    }
+    if (posologia) {
+      doc.font('Helvetica').fontSize(10).fillColor(PRETO)
+      doc.text(posologia, ESQ + recuo, y + 3, { width: larguraTexto, lineGap: 1.5 })
+      y = doc.y
+    }
+    if (notas) {
+      doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(CINZA)
+      doc.text(notas, ESQ + recuo, y + 2, { width: larguraTexto })
+      y = doc.y
+    }
+
+    doc.fillColor(PRETO).font('Helvetica')
+    doc.x = ESQ
+    doc.y = y + 9
+  }
+
+  /**
+   * Rodapé fixo na última página: faixa do médico com o QR code, faixa da
+   * assinatura digital e faixa do bula.com.br.
+   */
+  private async writeFooter(doc: PDFKit.PDFDocument, ctx: PdfContext) {
+    if (doc.y > LIMITE_CONTEUDO + 12) this.novaPagina(doc)
+
+    doc.save().fillColor(FUNDO_FAIXA).rect(ESQ, RODAPE_Y, LARGURA, RODAPE_ALTURA).fill().restore()
+
+    const temQr = !!ctx.publicUrl
+    const tamanhoQr = 46
+    const larguraInfo = LARGURA - 24 - (temQr ? tamanhoQr + 130 : 0)
+    const x = ESQ + 12
+
+    const registro = [
+      ctx.doctor.crm ? `CRM ${ctx.doctor.crm}${ctx.doctor.crmUf ? '/' + ctx.doctor.crmUf.toUpperCase() : ''}` : '',
+      paraPdf(ctx.doctor.specialty),
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    const endereco = paraPdf(ctx.doctor.address || ctx.clinic.address)
+    const telefone = formatarTelefone(ctx.doctor.phone || ctx.clinic.phone)
+
+    doc.fontSize(10.5).fillColor(PRETO).font('Helvetica-Bold')
+    doc.text(paraPdf(ctx.doctor.fullName), x, RODAPE_Y + 9, { width: larguraInfo, lineBreak: false, ellipsis: true })
+    doc.fontSize(8.5).font('Helvetica')
+    if (registro) doc.text(registro, x, RODAPE_Y + 24, { width: larguraInfo, lineBreak: false, ellipsis: true })
+    doc.fontSize(8).fillColor(CINZA)
+    if (endereco) doc.text(endereco, x, RODAPE_Y + 37, { width: larguraInfo, lineBreak: false, ellipsis: true })
+    if (telefone) doc.text(telefone, x, RODAPE_Y + 48, { width: larguraInfo, lineBreak: false })
+
+    if (temQr) {
+      const qrX = DIR - tamanhoQr - 10
+      const qrY = RODAPE_Y + (RODAPE_ALTURA - tamanhoQr) / 2
       try {
-        const qrDataUrl = await QRCode.toDataURL(ctx.publicUrl, {
+        const qrDataUrl = await QRCode.toDataURL(ctx.publicUrl!, {
           margin: 0,
-          width: 120,
-          color: { dark: BLACK, light: '#ffffff' },
+          width: 184,
+          color: { dark: '#000000', light: '#ffffff' },
         })
-        const qrBuffer = Buffer.from(qrDataUrl.split(',')[1], 'base64')
-        const qrSize = 50
-        const qrX = PAGE_RIGHT - qrSize - 10
-        const qrY = FOOTER_TOP_Y + (FOOTER_STRIP_HEIGHT - qrSize) / 2
-        doc.image(qrBuffer, qrX, qrY, { width: qrSize, height: qrSize })
+        doc.save().fillColor('#ffffff').rect(qrX - 3, qrY - 3, tamanhoQr + 6, tamanhoQr + 6).fill().restore()
+        doc.image(Buffer.from(qrDataUrl.split(',')[1], 'base64'), qrX, qrY, {
+          width: tamanhoQr,
+          height: tamanhoQr,
+        })
+        doc.fontSize(7).fillColor(CINZA).font('Helvetica')
+        doc.text(
+          'Farmácia, laboratório ou empresa: leia o QR code para registrar o recebimento deste documento.',
+          qrX - 8 - 116,
+          RODAPE_Y + 16,
+          { width: 116, align: 'right', lineGap: 1 }
+        )
       } catch {
-        /* ignore */
-      }
-
-      // Código de retirada (últimos 4 dígitos do telefone do paciente).
-      // É o mesmo OTP do fluxo /r/:token, mostrado visualmente pra paciente
-      // não precisar adivinhar quando abrir o link.
-      const decodeKey = this.extractDecodeKey((ctx.patient as any).phone)
-      if (decodeKey) {
-        const keyX = PAGE_RIGHT - 60 - 12
-        doc.fontSize(6.5).fillColor(BLACK).font('Helvetica')
-        doc.text('Código de retirada', keyX, FOOTER_TOP_Y + 1, {
-          width: 60,
-          align: 'right',
-        })
-        doc.fontSize(11).fillColor(COLOR_PRIMARY).font('Helvetica-Bold')
-        doc.text(decodeKey, keyX, FOOTER_TOP_Y + 11, {
-          width: 60,
-          align: 'right',
-        })
+        /* sem QR, segue */
       }
     }
 
-    // Linha de assinatura digital, sempre mostra o assinante (iClinicRx style).
-    // Se a assinatura Vidaas concluir, o PDF reader (Adobe, gov.br/assina) detecta
-    // a assinatura cryptográfica embutida; senão, só fica o texto sem o crypto.
-    const crmPart = ctx.doctor.crm
-      ? ` · CRM ${ctx.doctor.crm}${ctx.doctor.crmUf ? '-' + ctx.doctor.crmUf : ''}`
+    // Faixa da assinatura: diz como conferir, sem afirmar que já foi assinado.
+    doc.save().fillColor(FUNDO_ASSINATURA).rect(ESQ, ASSINATURA_Y, LARGURA, ASSINATURA_ALTURA).fill().restore()
+    const crm = ctx.doctor.crm
+      ? ` · CRM ${ctx.doctor.crm}${ctx.doctor.crmUf ? '/' + ctx.doctor.crmUf.toUpperCase() : ''}`
       : ''
-    const sigText = `Assinado digitalmente por ${ctx.doctor.fullName.toUpperCase()}${crmPart} · ICP-Brasil`
-    doc.fontSize(7.5).fillColor(BLACK).font('Helvetica')
-    doc.text(sigText, PAGE_LEFT, SIGNATURE_LINE_Y, {
-      width: CONTENT_WIDTH,
-      align: 'center',
-    })
-
-    // Faixa verde, banner "Assinado digitalmente na plataforma med.bula".
-    // Símbolo de check desenhado em vetor (sem fonte custom).
-    const GREEN_Y = AD_STRIP_Y - 22
-    const GREEN_HEIGHT = 18
-    doc
-      .save()
-      .fillColor(COLOR_GREEN_BG)
-      .rect(PAGE_LEFT, GREEN_Y, CONTENT_WIDTH, GREEN_HEIGHT)
-      .fill()
-      .restore()
-    // Check vetorial
-    const checkX = PAGE_LEFT + 10
-    const checkY = GREEN_Y + GREEN_HEIGHT / 2
-    doc
-      .save()
-      .strokeColor(COLOR_GREEN_DARK)
-      .lineWidth(1.5)
-      .moveTo(checkX, checkY)
-      .lineTo(checkX + 3, checkY + 3)
-      .lineTo(checkX + 9, checkY - 4)
-      .stroke()
-      .restore()
-    doc.fontSize(7.5).fillColor(COLOR_GREEN_DARK).font('Helvetica-Bold')
+    doc.fontSize(7.5).fillColor(VERDE_ESCURO).font('Helvetica-Bold')
     doc.text(
-      'ASSINADO DIGITALMENTE NA PLATAFORMA MED.BULA.COM.BR',
-      checkX + 14,
-      GREEN_Y + 5,
-      { width: CONTENT_WIDTH - 30 }
+      `ASSINATURA DIGITAL ICP-BRASIL · ${paraPdf(ctx.doctor.fullName).toUpperCase()}${crm}`,
+      x,
+      ASSINATURA_Y + 6,
+      { width: LARGURA - 24, lineBreak: false, ellipsis: true }
+    )
+    doc.fontSize(7).font('Helvetica')
+    doc.text(
+      'Confira este arquivo em validar.iti.gov.br. A via impressa vale somente com a assinatura do médico.',
+      x,
+      ASSINATURA_Y + 16.5,
+      { width: LARGURA - 24, lineBreak: false }
     )
 
-    // Faixa de propaganda bula.com.br, texto único sem split
-    doc
-      .save()
-      .fillColor(COLOR_AD_BG)
-      .rect(PAGE_LEFT, AD_STRIP_Y, CONTENT_WIDTH, AD_STRIP_HEIGHT)
-      .fill()
-      .restore()
+    // Faixa do bula.com.br
+    doc.save().fillColor(FUNDO_ANUNCIO).rect(ESQ, ANUNCIO_Y, LARGURA, ANUNCIO_ALTURA).fill().restore()
     try {
-      doc.image(LOGO_PNG_BUFFER, PAGE_LEFT + 8, AD_STRIP_Y + 4, { width: 14 })
+      doc.image(LOGO_PNG_BUFFER, ESQ + 10, ANUNCIO_Y + 4, { width: 13 })
     } catch {
-      /* ignore */
+      /* sem logo, segue */
     }
-    doc.fontSize(7.5).fillColor(COLOR_PRIMARY).font('Helvetica-Bold')
+    doc.fontSize(7.5).fillColor(COR_MARCA).font('Helvetica-Bold')
     doc.text(
-      'Em bula.com.br você recebe parte do dinheiro de volta na compra de medicamentos. Acesse →',
-      PAGE_LEFT + 28,
-      AD_STRIP_Y + 8,
-      { width: CONTENT_WIDTH - 36 }
+      'Em bula.com.br você recebe parte do dinheiro de volta na compra de medicamentos.',
+      ESQ + 30,
+      ANUNCIO_Y + 7.5,
+      { width: LARGURA - 40, lineBreak: false }
     )
+    doc.fillColor(PRETO)
   }
 
-  /**
-   * Últimos 4 dígitos numéricos do telefone do paciente. Mesmo OTP
-   * usado em /r/:token.
-   */
-  private extractDecodeKey(phone: string | null | undefined): string | null {
-    if (!phone) return null
-    const digits = phone.replace(/\D/g, '')
-    if (digits.length < 4) return null
-    return digits.slice(-4)
-  }
-
-  /**
-   * Monta o endereço do paciente a partir dos campos disponíveis no
-   * model: address (rua/número/complemento), city, state, zipcode.
-   *
-   * Resultado: "Rua X, 100 - Belo Horizonte/MG - CEP 30000-000"
-   * Qualquer campo vazio é ignorado sem quebrar a string.
-   */
+  /** "Rua X, 100 - Belo Horizonte/MG - CEP 30000-000", só com o que existir. */
   private buildPatientAddress(patient: Patient): string | null {
     const street = (patient as any).address?.trim() || ''
     const city = (patient as any).city?.trim() || ''
@@ -616,27 +539,9 @@ export default class PdfService {
     if (city && state) parts.push(`${city}/${state}`)
     else if (city) parts.push(city)
     else if (state) parts.push(state)
-    if (zip) parts.push(`CEP ${zip}`)
+    if (zip) parts.push(`CEP ${formatarCep(zip)}`)
 
-    return parts.length > 0 ? parts.join(' - ') : null
-  }
-
-  private numberWord(n: number): string {
-    const words: Record<number, string> = {
-      1: 'um',
-      2: 'dois',
-      3: 'três',
-      4: 'quatro',
-      5: 'cinco',
-      6: 'seis',
-      7: 'sete',
-      10: 'dez',
-      14: 'quatorze',
-      15: 'quinze',
-      21: 'vinte e um',
-      30: 'trinta',
-    }
-    return words[n] ?? String(n)
+    return parts.length > 0 ? paraPdf(parts.join(' - ')) : null
   }
 
   private streamToBuffer(doc: PDFKit.PDFDocument): Promise<Buffer> {

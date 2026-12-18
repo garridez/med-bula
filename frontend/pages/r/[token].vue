@@ -30,6 +30,7 @@ const meta = ref<{
   patientName: string
   patientCpf: string | null
   phoneHint: string
+  assinado: boolean
   doctorName: string | null
   dispensing: DispensingMeta
   priorDispensings: number
@@ -61,7 +62,7 @@ async function loadMeta() {
     meta.value = res.data
   } catch (e: any) {
     errorLoad.value =
-      e?.data?.error || 'Esse link não está mais disponível ou já foi cancelado.'
+      e?.data?.error || 'Este link não está mais disponível.'
   } finally {
     loading.value = false
   }
@@ -105,7 +106,7 @@ async function onDispense() {
     dispensedInfo.value = { cnpjFormatted: res.data.cnpjFormatted }
     verified.value = true
   } catch (e: any) {
-    cnpjError.value = e?.data?.error || 'Erro ao dar baixa'
+    cnpjError.value = e?.data?.error || 'Não foi possível registrar. Tente de novo.'
   } finally {
     dispensing.value = false
   }
@@ -145,19 +146,10 @@ const titleByType = computed(() => {
   <div class="min-h-screen bg-slate-50 flex flex-col">
     <header class="bg-white border-b border-slate-200 px-6 py-4">
       <div class="max-w-3xl mx-auto flex items-center gap-3">
-        <div class="w-9 h-9 bg-bula-500 rounded-lg flex items-center justify-center shadow-sm">
-          <svg viewBox="0 0 100 100" class="w-6 h-6" fill="white">
-            <path
-              d="M20 15 L20 85 L55 85 C72 85 80 75 80 60 C80 52 76 46 70 43 C75 40 78 35 78 28 C78 18 70 15 55 15 Z M35 28 L52 28 C58 28 62 31 62 36 C62 41 58 44 52 44 L35 44 Z M35 56 L54 56 C61 56 65 60 65 65 C65 70 61 73 54 73 L35 73 Z"
-            />
-          </svg>
-        </div>
-        <div>
-          <div class="font-bold text-slate-900">med.bula</div>
-          <div class="text-xs text-slate-500">
-            {{ isBaixa ? 'Baixa de documento' : 'Documento médico' }}
-          </div>
-        </div>
+        <BulaLogo :height="30" />
+        <span class="text-xs text-slate-500 border-l border-slate-200 pl-3">
+          {{ isBaixa ? 'Registro de recebimento' : 'Documento médico' }}
+        </span>
       </div>
     </header>
 
@@ -215,7 +207,7 @@ const titleByType = computed(() => {
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
               </svg>
-              Baixar
+              Abrir o PDF
             </a>
             <button @click="printPdf" type="button" class="btn-primary !py-3">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -248,9 +240,9 @@ const titleByType = computed(() => {
               v-if="meta.priorDispensings > 0"
               class="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800"
             >
-              ⚠️ Esse documento já foi registrado em
-              <strong>{{ meta.priorDispensings }}</strong>
-              {{ meta.dispensing.actor }}{{ meta.priorDispensings === 1 ? '' : 's' }} anteriormente.
+              Atenção: este documento já foi registrado
+              <strong>{{ meta.priorDispensings === 1 ? '1 vez' : `${meta.priorDispensings} vezes` }}</strong>
+              antes.
             </div>
 
             <!-- Resumo do paciente -->
@@ -302,12 +294,12 @@ const titleByType = computed(() => {
               :disabled="dispensing"
               class="btn-primary w-full mt-5 !py-3 justify-center"
             >
-              {{ dispensing ? 'Registrando…' : meta.dispensing.actionLabel + ' e abrir PDF' }}
+              {{ dispensing ? 'Registrando…' : 'Registrar e abrir o documento' }}
             </button>
           </div>
 
           <p class="text-xs text-center text-slate-400 px-4">
-            Esse acesso é registrado para fins de auditoria.
+            O registro fica gravado com o CNPJ, a data e a hora.
           </p>
         </div>
 
@@ -322,13 +314,18 @@ const titleByType = computed(() => {
                 </svg>
               </div>
               <h1 class="text-lg font-bold text-slate-900">{{ titleByType }}</h1>
-              <p class="text-sm text-slate-600 mt-1.5">
+              <p v-if="meta.assinado" class="text-sm text-slate-600 mt-1.5">
                 Olá, <strong>{{ meta.patientName }}</strong>! Para abrir, digite os
-                <strong>4 últimos dígitos</strong> do seu telefone ({{ meta.phoneHint }}).
+                <strong>4 últimos dígitos</strong> do seu telefone {{ meta.phoneHint }}.
+              </p>
+              <p v-else class="text-sm text-slate-700 mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-left">
+                O médico ainda não assinou este documento digitalmente. Se você recebeu a via impressa e
+                assinada, é ela que vale. Em caso de dúvida, fale com o consultório.
               </p>
             </div>
 
             <OtpInput
+              v-if="meta.assinado"
               v-model="otp"
               :error="!!otpError"
               :disabled="verifying"

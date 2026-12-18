@@ -24,6 +24,8 @@ export interface AuthorizationParams {
   scope?: string
   /** Lista de hashes que serão assinados na sessão. Permite single sign-on de várias receitas. */
   documentHashes?: string[]
+  /** Prazo pedido para o token, em segundos (assinatura do dia). */
+  lifetime?: number
 }
 
 export interface AuthorizationResult {
@@ -63,4 +65,7 @@ export interface SignatureProvider {
   }): Promise<{ accessToken: string; expiresIn: number; raw: any }>
 
   sign(params: SignParams): Promise<SignResult>
+
+  /** Diz se o erro do provedor significa que o token não vale mais. */
+  tokenRecusado(erro: unknown): boolean
 }

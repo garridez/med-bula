@@ -127,7 +127,7 @@ const newDelta = computed(() => {
               <div class="flex justify-between text-xs mb-1">
                 <span class="font-medium text-slate-700">{{ label }}</span>
                 <span class="text-slate-500">
-                  {{ metrics.byStatus[key as any] ?? 0 }}
+                  {{ (metrics.byStatus as Record<string, number>)[key] ?? 0 }}
                 </span>
               </div>
               <div class="h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -146,7 +146,7 @@ const newDelta = computed(() => {
                     width:
                       metrics.totalClinics > 0
                         ? `${
-                            ((metrics.byStatus[key as any] ?? 0) /
+                            (((metrics.byStatus as Record<string, number>)[key] ?? 0) /
                               metrics.totalClinics) *
                             100
                           }%`

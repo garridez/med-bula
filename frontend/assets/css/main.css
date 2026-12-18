@@ -44,6 +44,10 @@
     @apply btn bg-marinho-900 text-white hover:bg-marinho-800
            focus-visible:ring-marinho-900;
   }
+  .btn-danger {
+    @apply btn bg-red-700 text-white hover:bg-red-800
+           focus-visible:ring-red-700;
+  }
   .btn-ghost {
     @apply btn bg-transparent text-slate-700 hover:bg-slate-100
            hover:text-slate-900;

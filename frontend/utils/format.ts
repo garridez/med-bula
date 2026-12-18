@@ -70,14 +70,34 @@ export function formatBRL(value: number | null | undefined): string {
   }).format(Number(value))
 }
 
+/** Iniciais do primeiro e do último nome: "Ana Beatriz Carvalho" vira "AC". */
 export function initials(name: string | null | undefined): string {
-  if (!name) return '?'
-  return name
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((s) => s[0]?.toUpperCase() ?? '')
-    .join('')
+  const partes = (name ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter((p) => p && !/^(dr|dra|de|da|do|das|dos|e)\.?$/i.test(p))
+  if (partes.length === 0) return '?'
+  const primeira = partes[0][0] ?? ''
+  const ultima = partes.length > 1 ? (partes[partes.length - 1][0] ?? '') : ''
+  return (primeira + ultima).toUpperCase()
+}
+
+/** "hoje", "ontem", "amanhã", "há 3 dias", "em 12 dias" a partir de uma data ISO. */
+export function diaRelativo(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const meiaNoite = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const dias = Math.round((meiaNoite(d) - meiaNoite(new Date())) / 86400000)
+  if (dias === 0) return 'hoje'
+  if (dias === 1) return 'amanhã'
+  if (dias === -1) return 'ontem'
+  return dias > 0 ? `em ${dias} dias` : `há ${-dias} dias`
+}
+
+/** "1 consulta", "3 consultas". */
+export function plural(n: number, um: string, varios: string): string {
+  return `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`
 }
 
 /** CNPJ numérico ou alfanumérico formatado: 12.ABC.345/01DE-35. */

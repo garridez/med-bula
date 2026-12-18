@@ -80,7 +80,7 @@ export default class InsurancesController {
   async store({ request, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
     if (!this.canManage(user, await user.related('clinic').query().first())) {
-      return response.forbidden({ error: 'Sem permissão pra cadastrar convênios' })
+      return response.forbidden({ error: 'Sem permissão para cadastrar convênios' })
     }
 
     const data = await request.validateUsing(createInsuranceValidator)

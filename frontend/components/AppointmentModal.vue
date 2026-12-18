@@ -19,6 +19,8 @@ import {
 } from '~/utils/mascaras'
 import { mensagemErro } from '~/utils/erros'
 
+const confirmar = useConfirmar()
+
 const props = defineProps<{
   open: boolean
   appointment?: Appointment | null
@@ -397,13 +399,19 @@ async function submit() {
 
 async function cancelAppointment() {
   if (!props.appointment) return
-  if (!confirm('Cancelar essa consulta?')) return
+  const ok = await confirmar({
+    titulo: 'Cancelar esta consulta?',
+    mensagem: 'O horário volta a ficar livre na agenda.',
+    confirmar: 'Cancelar consulta',
+    perigo: true,
+  })
+  if (!ok) return
   loading.value = true
   try {
     await appointments.cancel(props.appointment.id)
     emit('cancelled', props.appointment.id)
   } catch (e: any) {
-    error.value = mensagemErro(e, 'Erro ao cancelar')
+    error.value = mensagemErro(e, 'Não foi possível cancelar a consulta.')
   } finally {
     loading.value = false
   }
@@ -417,7 +425,7 @@ async function startConsultation() {
     emit('close')
     await navigateTo(`/consulta/${props.appointment.id}`)
   } catch (e: any) {
-    error.value = mensagemErro(e, 'Erro ao iniciar a consulta')
+    error.value = mensagemErro(e, 'Não foi possível iniciar o atendimento.')
     loading.value = false
   }
 }
@@ -439,7 +447,7 @@ const isInProgress = computed(() => props.appointment?.status === 'in_progress')
 const statusOptions: { value: AppointmentStatus; label: string }[] = [
   { value: 'scheduled', label: 'Agendada' },
   { value: 'confirmed', label: 'Confirmada' },
-  { value: 'in_progress', label: 'Em andamento' },
+  { value: 'in_progress', label: 'Em atendimento' },
   { value: 'completed', label: 'Realizada' },
   { value: 'no_show', label: 'Faltou' },
 ]
@@ -718,7 +726,7 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
         </div>
         <div class="sm:col-span-3">
           <label class="label">
-            {{ isPaticular ? 'Paciente paga' : 'Suplemento $' }}
+            {{ isPaticular ? 'Paciente paga' : 'Suplemento (R$)' }}
           </label>
           <CampoNumero
             v-model="form.copayAmount"
@@ -830,7 +838,7 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
             d="M9 5l7 7-7 7" />
         </svg>
-        Continuar consulta
+        Continuar atendimento
       </button>
       <button
         v-else-if="isEdit && canStart"
@@ -843,7 +851,7 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
             d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
-        Iniciar consulta
+        Iniciar atendimento
       </button>
       <button
         type="button"

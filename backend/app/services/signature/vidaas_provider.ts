@@ -24,7 +24,7 @@ import type {
 export default class VidaasProvider implements SignatureProvider {
   readonly info: SignatureProviderInfo = {
     id: 'vidaas',
-    name: 'Vidaas (Valid)',
+    name: 'VIDaaS (Valid)',
     type: 'cloud_a3',
     /**
      * "Disponível" = tem credenciais OAuth básicas. O REDIRECT_URI é
@@ -64,7 +64,7 @@ export default class VidaasProvider implements SignatureProvider {
           'https://abc123.ngrok-free.app/api/signature/callback em dev, ou ' +
           'https://api.med.bula.com.br/api/signature/callback em prod). ' +
           'IMPORTANTE: essa URL precisa estar cadastrada como redirect_uri permitida ' +
-          'no cadastro do VIDaaS (Valid) pro seu CLIENT_ID.'
+          'no cadastro do VIDaaS (Valid) para o seu CLIENT_ID.'
       )
     }
     const { codeVerifier, codeChallenge } = makePkce()
@@ -79,6 +79,9 @@ export default class VidaasProvider implements SignatureProvider {
     // signature_session é o scope recomendado pra assinar várias hashes na mesma sessão
     qs.set('scope', params.scope ?? 'signature_session')
     qs.set('state', state)
+    // Assinatura do dia: pede ao VIDaaS um token que dure até o fim do dia.
+    // O prazo que vale é o que ele devolver em expires_in.
+    if (params.lifetime && params.lifetime > 0) qs.set('lifetime', String(Math.floor(params.lifetime)))
     if (params.cpf) {
       // Vidaas espera CPF como só dígitos (sem máscara). Se vier com pontos/traço,
       // a comparação com o CPF do certificado falha em "documento vinculado".
@@ -162,7 +165,33 @@ export default class VidaasProvider implements SignatureProvider {
 
     return {
       signedPdfBase64: signed,
-      metadata: res.data,
+      metadata: semArquivos(res.data),
     }
   }
+
+  /** O provedor não aceita mais o token (vencido ou revogado pelo titular). */
+  tokenRecusado(erro: any): boolean {
+    const status = erro?.response?.status
+    if (status === 401 || status === 403) return true
+    const codigo = String(erro?.response?.data?.error ?? '')
+    return ['invalid_token', 'invalid_grant', 'access_denied'].includes(codigo)
+  }
+}
+
+/**
+ * A resposta do VIDaaS traz o PDF assinado inteiro. Ele já fica em
+ * pdf_signed_base64; nos metadados (que vão para a tela junto com o documento)
+ * fica só o resto.
+ */
+function semArquivos(resposta: any): Record<string, unknown> {
+  if (!resposta || typeof resposta !== 'object') return {}
+  const copia: any = { ...resposta }
+  if (Array.isArray(copia.signatures)) {
+    copia.signatures = copia.signatures.map((a: any) => {
+      if (!a || typeof a !== 'object') return a
+      const { file_base64_signed: _arquivo, ...resto } = a
+      return resto
+    })
+  }
+  return copia
 }

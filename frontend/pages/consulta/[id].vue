@@ -13,19 +13,18 @@ import {
   type ExamItem,
 } from '~/composables/useDocuments'
 import { useAppointments, type Appointment } from '~/composables/useAppointments'
-import {
-  formatDateBR,
-  formatDateTimeBR,
-  ageFromBirthDate,
-  initials,
-  formatBRL,
-} from '~/utils/format'
+import { formatDateTimeBR, ageFromBirthDate, initials } from '~/utils/format'
+import { mensagemErro } from '~/utils/erros'
+import { ROTULO_CURTO_SNCR } from '~/utils/sncr'
+import type { DadosEnvio } from '~/components/EnviarDocumentoModal.vue'
 
 const route = useRoute()
 const api = useApi()
 const recordsApi = useMedicalRecords()
 const docsApi = useDocuments()
 const apptsApi = useAppointments()
+const confirmar = useConfirmar()
+const aviso = useAviso()
 
 const appointmentId = computed(() => Number(route.params.id))
 
@@ -36,6 +35,52 @@ const error = ref<string | null>(null)
 const appointment = ref<Appointment | null>(null)
 const startedAt = ref<Date | null>(null)
 const elapsedTime = ref('00:00')
+
+// Situação do atendimento. O cronômetro só corre com a consulta em
+// atendimento; consulta finalizada abre sem contar tempo de novo.
+const emAtendimento = computed(() => appointment.value?.status === 'in_progress')
+const encerrada = computed(() =>
+  ['completed', 'cancelled', 'no_show', 'expired'].includes(appointment.value?.status ?? '')
+)
+const chaveInicio = (id: number) => `mb_consulta_inicio_${id}`
+
+function ehHoje(iso: string | null | undefined) {
+  if (!iso) return false
+  const d = new Date(iso)
+  const h = new Date()
+  return d.getFullYear() === h.getFullYear() && d.getMonth() === h.getMonth() && d.getDate() === h.getDate()
+}
+
+/** Liga o cronômetro, retomando o horário de início se a tela foi recarregada. */
+function ligarCronometro(id: number) {
+  let inicio = 0
+  try {
+    inicio = Number(localStorage.getItem(chaveInicio(id)) ?? 0)
+  } catch {
+    /* sem localStorage, conta a partir de agora */
+  }
+  // Início guardado há mais de 12 horas é de outro dia: recomeça.
+  if (!inicio || Date.now() - inicio > 12 * 3600 * 1000 || inicio > Date.now()) {
+    inicio = Date.now()
+    try {
+      localStorage.setItem(chaveInicio(id), String(inicio))
+    } catch {
+      /* segue sem guardar */
+    }
+  }
+  startedAt.value = new Date(inicio)
+}
+
+async function iniciarAtendimento() {
+  if (!appointment.value) return
+  try {
+    await apptsApi.update(appointment.value.id, { status: 'in_progress' })
+    appointment.value.status = 'in_progress'
+    ligarCronometro(appointment.value.id)
+  } catch (e: any) {
+    aviso.erro(mensagemErro(e, 'Não foi possível iniciar o atendimento.'))
+  }
+}
 
 // Prontuário
 const record = ref<MedicalRecord | null>(null)
@@ -63,17 +108,34 @@ const activeTab = ref<'prontuario' | 'prescription' | 'exam_request' | 'medical_
   'prontuario'
 )
 
-// Signature modal
+// Assinatura: com a assinatura do dia ativa, sai direto. O que sobrar (ou
+// tudo, sem ela) vai para o QR code.
+const assinatura = useAssinaturaAtiva()
 const sigModalOpen = ref(false)
 const sigDocumentIds = ref<string[]>([])
+const sigMotivo = ref<'exige_aprovacao' | 'sessao_encerrada' | null>(null)
 
-function openSignature(docIds: string[]) {
-  sigDocumentIds.value = docIds
+async function openSignature(docIds: string[]) {
+  if (!docIds.length || assinatura.assinando.value) return
+  const r = await assinatura.assinar(docIds)
+  if (r.assinados.length) {
+    aviso.sucesso(textoAssinados(r.assinados.length))
+    await recarregarDocumentos()
+  }
+  for (const f of r.falhas) aviso.erro(f.error)
+  if (!r.pendentes.length) return
+  sigDocumentIds.value = r.pendentes
+  sigMotivo.value = r.motivoPendente
   sigModalOpen.value = true
 }
 
-async function onSigned() {
+async function onSigned(ids: string[] = []) {
   sigModalOpen.value = false
+  aviso.sucesso(textoAposQr(ids.length, assinatura.ativa.value ? assinatura.ate.value : ''))
+  await recarregarDocumentos()
+}
+
+async function recarregarDocumentos() {
   // recarrega lista pra refletir status 'signed'
   if (!appointment.value) return
   const docsRes = await docsApi.listByAppointment(appointment.value.id)
@@ -90,19 +152,20 @@ async function openPdf(doc: Document) {
   try {
     await docsApi.openPdf(doc.id)
   } catch (e: any) {
-    error.value = mensagemErro(e, 'Erro ao abrir PDF')
+    aviso.erro(mensagemErro(e, 'Não foi possível abrir o PDF.'))
   }
 }
+
+// Envio ao paciente
+const envio = ref<DadosEnvio | null>(null)
 
 async function sendWhatsApp(doc: Document) {
   sendingWa.value = doc.id
   try {
     const res = await sig.sendToWhatsApp(doc.id)
-    alert(
-      `📱 WhatsApp (mock) disparado!\n\nLink:\n${res.data.url}\n\nVeja no terminal do backend pra ver o conteúdo da mensagem.`
-    )
+    envio.value = { ...res.data, pacienteNome: appointment.value?.patient?.fullName }
   } catch (e: any) {
-    alert(e?.data?.error || 'Erro ao enviar')
+    aviso.erro(mensagemErro(e, 'Não foi possível preparar o envio.'))
   } finally {
     sendingWa.value = null
   }
@@ -167,7 +230,15 @@ async function loadAll() {
       `/api/appointments/${appointmentId.value}`
     )
     appointment.value = apptRes.data
-    startedAt.value = new Date()
+
+    // Consulta de hoje ainda não iniciada: abrir a tela inicia o atendimento
+    // (é o que os botões "Atender" fazem). De outro dia, só pelo botão.
+    const st = apptRes.data.status
+    if (st === 'in_progress') {
+      ligarCronometro(apptRes.data.id)
+    } else if ((st === 'scheduled' || st === 'confirmed') && ehHoje(apptRes.data.scheduledAt)) {
+      await iniciarAtendimento()
+    }
 
     // Existing record (if any)
     const recordsRes = await recordsApi.listByAppointment(appointmentId.value)
@@ -200,18 +271,20 @@ onMounted(loadAll)
 let timerInterval: any = null
 onMounted(() => {
   timerInterval = setInterval(() => {
-    if (!startedAt.value) return
-    const ms = Date.now() - startedAt.value.getTime()
-    const min = Math.floor(ms / 60000)
+    if (!startedAt.value || !emAtendimento.value) return
+    const ms = Math.max(0, Date.now() - startedAt.value.getTime())
+    const h = Math.floor(ms / 3600000)
+    const min = Math.floor((ms % 3600000) / 60000)
     const sec = Math.floor((ms % 60000) / 1000)
-    elapsedTime.value = `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    const mmss = `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    elapsedTime.value = h > 0 ? `${h}:${mmss}` : mmss
   }, 1000)
 })
 onBeforeUnmount(() => timerInterval && clearInterval(timerInterval))
 
 // --- Save record ---
-async function saveRecord() {
-  if (!appointment.value) return
+async function saveRecord(): Promise<boolean> {
+  if (!appointment.value) return false
   saving.value = true
   error.value = null
   try {
@@ -227,9 +300,10 @@ async function saveRecord() {
     })
     record.value = res.data
     recordSaved.value = true
-    setTimeout(() => (recordSaved.value = true), 100)
+    return true
   } catch (e: any) {
-    error.value = mensagemErro(e, 'Erro ao salvar prontuário')
+    error.value = mensagemErro(e, 'Não foi possível salvar o prontuário. Confira a conexão.')
+    return false
   } finally {
     saving.value = false
   }
@@ -269,7 +343,7 @@ async function emitPrescription() {
     return false
   })
   if (valid.length === 0) {
-    error.value = 'Adicione pelo menos um item à receita'
+    error.value = 'Adicione pelo menos um medicamento à receita.'
     return
   }
   saving.value = true
@@ -291,7 +365,7 @@ async function emitPrescription() {
     // Drop C, abre modal de assinatura imediatamente com a receita recém-emitida
     openSignature(novos.map((d) => d.id))
   } catch (e: any) {
-    error.value = mensagemErro(e, 'Erro ao emitir receita')
+    error.value = mensagemErro(e, 'Não foi possível emitir a receita.')
   } finally {
     saving.value = false
   }
@@ -301,7 +375,7 @@ async function emitExam() {
   if (!appointment.value) return
   const valid = examItems.value.filter((i) => i.name.trim())
   if (valid.length === 0) {
-    error.value = 'Adicione pelo menos um exame'
+    error.value = 'Adicione pelo menos um exame.'
     return
   }
   saving.value = true
@@ -316,8 +390,9 @@ async function emitExam() {
     })
     documents.value.unshift(res.data)
     examItems.value = [{ name: '', notes: '' }]
+    openSignature([res.data.id])
   } catch (e: any) {
-    error.value = mensagemErro(e, 'Erro ao emitir pedido de exame')
+    error.value = mensagemErro(e, 'Não foi possível emitir o pedido de exames.')
   } finally {
     saving.value = false
   }
@@ -325,12 +400,8 @@ async function emitExam() {
 
 async function emitCertificate() {
   if (!appointment.value) return
-  if (!certificate.reason.trim()) {
-    error.value = 'Informe o motivo do atestado'
-    return
-  }
   if (certificate.daysOff === null) {
-    error.value = 'Informe os dias de afastamento (0 para só comparecimento)'
+    error.value = 'Informe os dias de afastamento (0 para atestar só o comparecimento).'
     return
   }
   saving.value = true
@@ -342,7 +413,7 @@ async function emitCertificate() {
       appointmentId: appointment.value.id,
       medicalRecordId: record.value?.id ?? null,
       payload: {
-        reason: certificate.reason,
+        reason: certificate.reason.trim() || null,
         daysOff: Number(certificate.daysOff),
         cid: certificate.cid || null,
         notes: certificate.notes || null,
@@ -353,37 +424,110 @@ async function emitCertificate() {
     certificate.daysOff = 1
     certificate.cid = ''
     certificate.notes = ''
+    openSignature([res.data.id])
   } catch (e: any) {
-    error.value = mensagemErro(e, 'Erro ao emitir atestado')
+    error.value = mensagemErro(e, 'Não foi possível emitir o atestado.')
   } finally {
     saving.value = false
   }
 }
 
 async function cancelDocument(doc: Document) {
-  if (!confirm(`Cancelar esse documento?`)) return
+  const assinado = doc.status === 'signed' || doc.status === 'delivered'
+  const partes: string[] = []
+  if (assinado) partes.push('O documento já está assinado: o link do paciente deixa de abrir.')
+  if (doc.sncrNumero) {
+    partes.push(`O número ${doc.sncrNumero} do SNCR fica inutilizado e não volta para o seu saldo.`)
+  }
+  const ok = await confirmar({
+    titulo: `Cancelar ${docTypeLabel(doc.type).toLowerCase()}?`,
+    mensagem: partes.join(' ') || 'O documento sai da lista desta consulta.',
+    confirmar: 'Cancelar documento',
+    perigo: true,
+  })
+  if (!ok) return
   try {
     await docsApi.cancel(doc.id)
     documents.value = documents.value.filter((d) => d.id !== doc.id)
+    aviso.sucesso('Documento cancelado.')
   } catch (e: any) {
-    alert(mensagemErro(e, 'Erro ao cancelar'))
+    aviso.erro(mensagemErro(e, 'Não foi possível cancelar o documento.'))
   }
 }
 
-// --- Finish consultation ---
+// --- Finalizar o atendimento ---
 async function finish() {
   if (!appointment.value) return
-  if (!recordSaved.value) await saveRecord()
-  if (!confirm('Finalizar essa consulta? O status muda pra "Realizada".')) return
+  clearTimeout(saveTimer)
+  if (!recordSaved.value && !(await saveRecord())) return
+
+  const semAssinatura = documents.value.filter((d) => d.status === 'awaiting_signature').length
+  const ok = await confirmar({
+    titulo: 'Finalizar o atendimento?',
+    mensagem: semAssinatura
+      ? `${semAssinatura === 1 ? 'Há 1 documento' : `Há ${semAssinatura} documentos`} sem assinatura. Sem a assinatura digital, o paciente não consegue abrir o documento pelo link. Você pode assinar depois, em Documentos.`
+      : 'A consulta passa para "Realizada" e sai da fila de hoje. O prontuário continua disponível na ficha do paciente.',
+    confirmar: 'Finalizar atendimento',
+  })
+  if (!ok) return
   saving.value = true
   try {
     await apptsApi.update(appointment.value.id, { status: 'completed' })
-    await navigateTo('/agenda')
+    try {
+      localStorage.removeItem(chaveInicio(appointment.value.id))
+    } catch {
+      /* segue */
+    }
+    aviso.sucesso('Atendimento finalizado.')
+    await navigateTo('/inicio')
   } catch (e: any) {
-    error.value = mensagemErro(e, 'Erro ao finalizar')
+    aviso.erro(mensagemErro(e, 'Não foi possível finalizar o atendimento.'))
     saving.value = false
   }
 }
+
+// Erro de ação aparece como aviso flutuante: fica visível em qualquer ponto
+// da tela, sem tirar o médico do que está fazendo.
+watch(error, (msg) => {
+  if (!msg || !appointment.value) return
+  aviso.erro(msg)
+  error.value = null
+})
+
+/** O que da ficha importa na hora de atender e prescrever. */
+const resumoPaciente = computed(() => {
+  const p: any = appointment.value?.patient ?? {}
+  const diagnosticos = Array.isArray(p.diagnoses)
+    ? p.diagnoses.map((d: any) => [d.code, d.description].filter(Boolean).join(' ')).filter(Boolean).join('\n')
+    : ''
+  return [
+    { rotulo: 'Alergias', valor: p.allergies, alerta: true },
+    { rotulo: 'Medicamentos em uso', valor: p.medicationsInUse },
+    { rotulo: 'Diagnósticos', valor: diagnosticos },
+    { rotulo: 'Antecedentes clínicos', valor: p.clinicalHistory },
+    { rotulo: 'Antecedentes cirúrgicos', valor: p.surgicalHistory },
+    { rotulo: 'Antecedentes familiares', valor: p.familyHistory },
+    { rotulo: 'Hábitos', valor: p.habits },
+  ].filter((c) => typeof c.valor === 'string' && c.valor.trim()) as Array<{
+    rotulo: string
+    valor: string
+    alerta?: boolean
+  }>
+})
+
+// Receita controlada: "Receita · Azul (B)" e, embaixo, o medicamento (o título
+// gravado é "<nome oficial do receituário> · <medicamento>", longo para a lateral).
+function tituloDoDocumento(doc: Document): string {
+  if (!doc.sncrTipo) return docTypeLabel(doc.type)
+  return `Receita · ${ROTULO_CURTO_SNCR[doc.sncrTipo as keyof typeof ROTULO_CURTO_SNCR] ?? doc.sncrTipo}`
+}
+function medicamentoDoDocumento(doc: Document): string {
+  const partes = (doc.title ?? '').split(' · ')
+  return partes.length > 1 ? partes.slice(1).join(' · ') : ''
+}
+
+const generoLabel = (g: string | null | undefined) =>
+  g === 'M' ? 'Masculino' : g === 'F' ? 'Feminino' : g === 'O' ? 'Outro' : ''
 
 // --- Helpers de view ---
 const docTypeLabel = (t: string) =>
@@ -423,7 +567,7 @@ function removeExamItem(idx: number) {
 const tabs = [
   { id: 'prontuario', label: 'Prontuário' },
   { id: 'prescription', label: 'Receita' },
-  { id: 'exam_request', label: 'Exame' },
+  { id: 'exam_request', label: 'Exames' },
   { id: 'medical_certificate', label: 'Atestado' },
 ] as const
 
@@ -437,7 +581,7 @@ definePageMeta({ layout: false })
   <div v-else-if="!appointment" class="p-12 text-center">
     <p class="text-red-600 font-medium">{{ error || 'Consulta não encontrada' }}</p>
     <NuxtLink to="/agenda" class="mt-3 inline-block text-bula-600 hover:underline text-sm">
-      ← Voltar pra agenda
+      Voltar para a agenda
     </NuxtLink>
   </div>
 
@@ -463,33 +607,69 @@ definePageMeta({ layout: false })
           </NuxtLink>
           <span class="text-sm text-slate-600">
             <template v-if="ageFromBirthDate(appointment.patient?.birthDate || null)">{{ ageFromBirthDate(appointment.patient?.birthDate || null) }} anos · </template>
-            <template v-if="appointment.patient?.gender">{{ appointment.patient?.gender === 'M' ? 'Masculino' : appointment.patient?.gender === 'F' ? 'Feminino' : 'Outro' }} · </template>
+            <template v-if="appointment.patient?.gender">{{ generoLabel(appointment.patient?.gender) }} · </template>
             {{ appointment.insurance?.name || 'Particular' }}<template v-if="appointment.reason"> · {{ appointment.reason }}</template>
           </span>
         </div>
-        <div v-if="appointment.patient?.allergies || appointment.patient?.medicationsInUse" class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2">
           <span v-if="appointment.patient?.allergies" class="badge bg-bula-100 text-bula-700">Alergias: {{ appointment.patient.allergies }}</span>
-          <span v-if="appointment.patient?.medicationsInUse" class="badge bg-slate-100 text-slate-700">Uso contínuo: {{ appointment.patient.medicationsInUse }}</span>
+          <span v-else class="badge bg-slate-100 text-slate-600">Sem alergias registradas</span>
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2.5">
-        <span class="flex items-center gap-2 text-sm font-bold text-emerald-700 bg-emerald-50 rounded-xl px-3.5 h-11">
-          <span class="w-2 h-2 rounded-full bg-emerald-700 animate-pulse" aria-hidden="true" />
-          Em atendimento · {{ elapsedTime }}
-        </span>
-        <span v-if="recordSaved" class="text-[13px] font-semibold text-emerald-700">Salvo</span>
-        <span v-else-if="saving" class="text-[13px] text-slate-500">Salvando…</span>
-        <button @click="finish" class="btn-primary" :disabled="saving">
-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
-          Finalizar consulta
-        </button>
+        <span v-if="saving" class="text-[13px] text-slate-500">Salvando…</span>
+        <span v-else-if="recordSaved" class="text-[13px] font-semibold text-emerald-700">Prontuário salvo</span>
+        <AssinaturaAtiva />
+
+        <template v-if="emAtendimento">
+          <span class="flex items-center gap-2 text-sm font-bold text-emerald-700 bg-emerald-50 rounded-xl px-3.5 h-11 tabular-nums">
+            <span class="w-2 h-2 rounded-full bg-emerald-700 animate-pulse" aria-hidden="true" />
+            Em atendimento · {{ elapsedTime }}
+          </span>
+          <button @click="finish" class="btn-primary" :disabled="saving">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
+            Finalizar atendimento
+          </button>
+        </template>
+        <template v-else-if="encerrada">
+          <span class="flex items-center text-sm font-bold text-slate-700 bg-slate-100 rounded-xl px-3.5 h-11">
+            {{ appointment.status === 'completed' ? 'Atendimento finalizado' : appointment.status === 'no_show' ? 'Paciente faltou' : 'Consulta cancelada' }}
+            · {{ formatDateTimeBR(appointment.scheduledAt) }}
+          </span>
+          <NuxtLink to="/inicio" class="btn-secondary">Voltar ao início</NuxtLink>
+        </template>
+        <template v-else>
+          <span class="flex items-center text-sm font-bold text-slate-700 bg-slate-100 rounded-xl px-3.5 h-11">
+            Agendada para {{ formatDateTimeBR(appointment.scheduledAt) }}
+          </span>
+          <button @click="iniciarAtendimento" class="btn-primary">Iniciar atendimento</button>
+        </template>
       </div>
     </header>
 
     <div class="flex-1 grid grid-cols-1 lg:grid-cols-[320px_1fr] overflow-hidden bg-[#f6f7f9]">
       <!-- Sidebar: paciente + sinais vitais + histórico -->
       <aside class="overflow-y-auto p-5 space-y-4 lg:border-r lg:border-slate-200">
+        <!-- Resumo clínico da ficha -->
+        <section class="card p-[18px]">
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="section-title">Resumo do paciente</h2>
+            <NuxtLink :to="`/pacientes/${appointment.patientId}`" class="text-[13px] font-bold text-bula-700 hover:text-bula-800">
+              Abrir ficha
+            </NuxtLink>
+          </div>
+          <dl class="space-y-2.5 text-[13px] leading-snug">
+            <div v-for="campo in resumoPaciente" :key="campo.rotulo">
+              <dt class="font-semibold text-slate-500">{{ campo.rotulo }}</dt>
+              <dd class="text-slate-900 whitespace-pre-line" :class="{ 'font-bold text-bula-700': campo.alerta }">{{ campo.valor }}</dd>
+            </div>
+            <p v-if="!resumoPaciente.length" class="text-slate-500">
+              Ficha sem antecedentes, alergias ou medicamentos em uso registrados.
+            </p>
+          </dl>
+        </section>
+
         <!-- Sinais vitais -->
         <section class="card p-[18px]">
           <h2 class="section-title mb-3">Sinais vitais</h2>
@@ -525,79 +705,79 @@ definePageMeta({ layout: false })
 
         <!-- Documentos emitidos -->
         <section v-if="documents.length" class="card p-[18px]">
-          <div class="flex items-center justify-between mb-3">
-            <h2 class="section-title">
-              Documentos desta consulta ({{ documents.length }})
-            </h2>
+          <div class="flex items-center justify-between gap-3 mb-3">
+            <h2 class="section-title">Documentos ({{ documents.length }})</h2>
             <button
               v-if="documents.some((d) => d.status === 'awaiting_signature')"
+              type="button"
               @click="openSignature(documents.filter((d) => d.status === 'awaiting_signature').map((d) => d.id))"
-              class="text-[13px] font-bold text-bula-700 hover:text-bula-800"
+              class="text-[13px] font-bold text-bula-700 hover:text-bula-800 whitespace-nowrap"
             >
               Assinar todos
             </button>
           </div>
-          <div class="space-y-2">
+          <div class="space-y-2.5">
             <div
               v-for="doc in documents"
               :key="doc.id"
               class="p-3 bg-white rounded-2xl border border-slate-200"
             >
-              <div class="flex items-center gap-2 mb-1.5">
-                <svg class="w-3.5 h-3.5 text-bula-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <div class="flex items-start gap-2">
+                <svg class="w-4 h-4 mt-0.5 text-bula-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="docTypeIcon(doc.type)" />
                 </svg>
-                <span class="flex-1 text-sm font-bold text-slate-900 truncate">
-                  {{ docTypeLabel(doc.type) }}
-                </span>
-                <span class="badge" :class="docStatusColor(doc.status)">
-                  {{ docStatusLabel(doc.status) }}
-                </span>
+                <div class="flex-1 min-w-0">
+                  <p class="text-sm font-bold text-slate-900 leading-snug">
+                    {{ tituloDoDocumento(doc) }}
+                  </p>
+                  <p v-if="doc.sncrTipo" class="text-xs text-slate-600 mt-0.5 leading-snug">
+                    {{ medicamentoDoDocumento(doc) }}
+                    <span class="block font-semibold text-slate-800">
+                      {{ doc.sncrNumero ? `N.º ${doc.sncrNumero}` : 'Sem número do SNCR (transição)' }}
+                      <span v-if="doc.sncrAmbiente === 'hmg'" class="text-amber-700"> · treinamento</span>
+                    </span>
+                  </p>
+                  <span class="badge mt-1.5" :class="docStatusColor(doc.status)">
+                    {{ docStatusLabel(doc.status) }}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  @click="cancelDocument(doc)"
+                  class="w-7 h-7 -mr-1 -mt-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center shrink-0"
+                  title="Cancelar documento"
+                  aria-label="Cancelar documento"
+                >
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
               </div>
-              <p v-if="doc.sncrTipo" class="text-[11px] text-slate-600 mb-1.5 leading-snug">
-                {{ doc.title }}
-                <span class="block font-semibold text-slate-800">
-                  {{ doc.sncrNumero ? `N.º ${doc.sncrNumero}` : 'Sem número do SNCR (transição)' }}
-                  <span v-if="doc.sncrAmbiente === 'hmg'" class="text-amber-700 font-medium"> · treinamento</span>
-                </span>
-              </p>
-              <div class="flex items-center gap-1">
+              <div class="flex items-center gap-2 mt-2.5">
                 <button
                   @click="openPdf(doc)"
                   type="button"
-                  class="flex-1 text-center text-xs font-bold text-slate-800
-                         bg-white border border-slate-300 rounded-lg px-2 h-8
-                         hover:bg-slate-50"
+                  class="flex-1 text-center text-[13px] font-bold text-slate-800 bg-white border border-slate-300 rounded-lg px-2 h-9 hover:bg-slate-50"
                 >
-                  PDF
+                  Ver PDF
                 </button>
                 <button
                   v-if="doc.status === 'awaiting_signature'"
+                  type="button"
                   @click="openSignature([doc.id])"
-                  class="flex-1 text-xs font-bold text-white bg-bula-500
-                         rounded-lg px-2 h-8 hover:bg-bula-600"
-                  :disabled="sendingWa === doc.id"
+                  :disabled="assinatura.assinando.value"
+                  class="flex-1 text-[13px] font-bold text-white bg-bula-500 rounded-lg px-2 h-9 hover:bg-bula-600 disabled:opacity-60"
                 >
-                  Assinar
+                  {{ assinatura.assinando.value ? 'Assinando…' : 'Assinar' }}
                 </button>
                 <button
                   v-if="doc.status === 'signed' || doc.status === 'delivered'"
+                  type="button"
                   @click="sendWhatsApp(doc)"
                   :disabled="sendingWa === doc.id"
-                  class="flex-1 text-xs font-bold text-emerald-800 bg-emerald-50
-                         rounded-lg px-2 h-8 hover:bg-emerald-100 disabled:opacity-50"
-                  title="Enviar via WhatsApp"
+                  class="flex-1 text-[13px] font-bold text-emerald-800 bg-emerald-50 rounded-lg px-2 h-9 hover:bg-emerald-100 disabled:opacity-50"
                 >
-                  {{ sendingWa === doc.id ? '...' : 'WhatsApp' }}
-                </button>
-                <button
-                  @click="cancelDocument(doc)"
-                  class="text-slate-400 hover:text-red-600 px-1"
-                  title="Cancelar"
-                >
-                  <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
+                  {{ sendingWa === doc.id ? 'Preparando…' : 'Enviar' }}
                 </button>
               </div>
             </div>
@@ -612,6 +792,7 @@ definePageMeta({ layout: false })
             :patient-id="appointment.patientId"
             :exclude-appointment-id="Number(route.params.id)"
             :limit="10"
+            somente-passadas
           />
         </section>
       </aside>
@@ -676,19 +857,19 @@ definePageMeta({ layout: false })
                 <textarea v-model="soap.plan" rows="3" class="input resize-y leading-relaxed" placeholder="Solicitar exames, prescrever…" />
               </div>
               <div>
-                <label class="label">Observações livres</label>
-                <textarea v-model="soap.notes" rows="2" class="input resize-y leading-relaxed" placeholder="Notas adicionais" />
+                <label class="label">Observações</label>
+                <textarea v-model="soap.notes" rows="2" class="input resize-y leading-relaxed" placeholder="Anotações que não entram nos campos acima" />
               </div>
-              <p class="text-xs text-slate-400">
-                Salva automaticamente após 1.5s sem digitar.
+              <p class="text-xs text-slate-500">
+                O prontuário é salvo automaticamente enquanto você escreve.
               </p>
             </div>
 
             <!-- Receita -->
             <div v-else-if="activeTab === 'prescription'" class="space-y-3 max-w-6xl">
               <p class="text-sm text-slate-600">
-                Adicione os medicamentos do catálogo (autocomplete) ou texto livre. Cada
-                emissão gera um PDF independente.
+                Busque o medicamento pelo nome ou escreva em texto livre. Ao emitir, a receita vai para a
+                assinatura digital. Medicamento controlado sai em receita própria.
               </p>
 
               <PrescriptionItemEditor
@@ -701,10 +882,10 @@ definePageMeta({ layout: false })
 
               <div class="flex gap-2">
                 <button @click="addPrescriptionItem" type="button" class="btn-secondary">
-                  + Adicionar item
+                  + Adicionar medicamento
                 </button>
                 <button @click="emitPrescription" type="button" class="btn-primary" :disabled="saving">
-                  {{ saving ? 'Emitindo…' : 'Emitir receita' }}
+                  {{ saving ? 'Emitindo…' : assinatura.ativa.value ? 'Emitir e assinar' : 'Emitir receita' }}
                 </button>
               </div>
             </div>
@@ -712,7 +893,7 @@ definePageMeta({ layout: false })
             <!-- Exame -->
             <div v-else-if="activeTab === 'exam_request'" class="space-y-4 max-w-6xl">
               <p class="text-sm text-slate-600">
-                Liste os exames a solicitar e clique em <strong>Emitir pedido</strong>.
+                Liste os exames. Ao emitir, o pedido vai para a assinatura digital.
               </p>
 
               <div
@@ -727,15 +908,17 @@ definePageMeta({ layout: false })
                   <button
                     v-if="examItems.length > 1"
                     @click="removeExamItem(idx)"
+                    type="button"
+                    aria-label="Remover exame"
                     class="text-slate-400 hover:text-red-600"
                   >
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
                     </svg>
                   </button>
                 </div>
                 <input v-model="item.name" type="text" maxlength="200" placeholder="Nome do exame (Hemograma completo, TSH…)" class="input" />
-                <textarea v-model="item.notes" rows="2" maxlength="500" placeholder="Observações / instruções" class="input resize-none" />
+                <textarea v-model="item.notes" rows="2" maxlength="500" placeholder="Indicação clínica ou orientações (opcional)" class="input resize-none" />
               </div>
 
               <div class="flex gap-2">
@@ -743,7 +926,7 @@ definePageMeta({ layout: false })
                   + Adicionar exame
                 </button>
                 <button @click="emitExam" type="button" class="btn-primary" :disabled="saving">
-                  {{ saving ? 'Emitindo…' : 'Emitir pedido' }}
+                  {{ saving ? 'Emitindo…' : assinatura.ativa.value ? 'Emitir e assinar' : 'Emitir pedido' }}
                 </button>
               </div>
             </div>
@@ -751,13 +934,16 @@ definePageMeta({ layout: false })
             <!-- Atestado -->
             <div v-else-if="activeTab === 'medical_certificate'" class="space-y-4 max-w-2xl">
               <p class="text-sm text-slate-600">
-                Preencha os dados do atestado e clique em <strong>Emitir atestado</strong>.
+                Ao emitir, o atestado vai para a assinatura digital.
               </p>
 
               <div class="card p-5 space-y-4">
                 <div>
-                  <label class="label">Motivo *</label>
-                  <input v-model="certificate.reason" type="text" maxlength="300" placeholder="Ex: tratamento de gripe / acompanhamento médico" class="input" />
+                  <label class="label">Motivo (opcional)</label>
+                  <input v-model="certificate.reason" type="text" maxlength="300" placeholder="Ex.: tratamento de saúde" class="input" />
+                  <p class="text-xs text-slate-500 mt-1.5">
+                    Diagnóstico e CID só entram no atestado com autorização do paciente (Resolução CFM 1.658/2002).
+                  </p>
                 </div>
                 <div class="grid grid-cols-2 gap-3">
                   <div>
@@ -765,33 +951,23 @@ definePageMeta({ layout: false })
                     <CampoNumero v-model="certificate.daysOff" :inteiros="3" :max="365" placeholder="1" class="input" />
                   </div>
                   <div>
-                    <label class="label">CID (opcional)</label>
+                    <label class="label">CID-10 (opcional)</label>
                     <input v-model="certificate.cid" v-mask="'cid'" type="text" placeholder="J11" class="input uppercase" />
                   </div>
                 </div>
                 <div>
                   <label class="label">Observações</label>
-                  <textarea v-model="certificate.notes" rows="2" maxlength="500" placeholder="Notas adicionais" class="input resize-none" />
+                  <textarea v-model="certificate.notes" rows="2" maxlength="500" placeholder="Texto que sai no atestado, abaixo do CID" class="input resize-none" />
                 </div>
               </div>
 
               <button @click="emitCertificate" type="button" class="btn-primary" :disabled="saving">
-                {{ saving ? 'Emitindo…' : 'Emitir atestado' }}
+                {{ saving ? 'Emitindo…' : assinatura.ativa.value ? 'Emitir e assinar' : 'Emitir atestado' }}
               </button>
             </div>
           </div>
         </Transition>
 
-        <Transition name="fade">
-          <div
-            v-if="error"
-            role="alert"
-            class="mt-6 p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700"
-          >
-            {{ error }}
-            <button @click="error = null" class="ml-2 underline">fechar</button>
-          </div>
-        </Transition>
         </div>
         </div>
       </main>
@@ -801,9 +977,11 @@ definePageMeta({ layout: false })
       :open="sigModalOpen"
       :document-ids="sigDocumentIds"
       :default-provider="appointment?.doctor?.signatureProvider ?? 'vidaas'"
+      :motivo="sigMotivo"
       @close="sigModalOpen = false"
       @signed="onSigned"
     />
+    <EnviarDocumentoModal :open="!!envio" :dados="envio" @close="envio = null" />
   </div>
 </template>
 

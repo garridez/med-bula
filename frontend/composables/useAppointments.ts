@@ -17,6 +17,7 @@ export interface Doctor {
   crm: string | null
   crmUf: string | null
   specialty: string | null
+  signatureProvider?: string | null
 }
 
 export interface AppointmentInsurance {

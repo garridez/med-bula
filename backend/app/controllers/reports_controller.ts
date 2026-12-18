@@ -138,7 +138,7 @@ export default class ReportsController {
     const byDayMap = new Map<string, number>()
     for (const a of rows) {
       if (a.payment_status !== 'paid') continue
-      const d = DateTime.fromJSDate(new Date(a.scheduled_at)).toISODate()
+      const d = DateTime.fromJSDate(new Date(a.scheduled_at)).setZone('America/Sao_Paulo').toISODate()
       if (!d) continue
       byDayMap.set(d, (byDayMap.get(d) ?? 0) + Number(a.price ?? 0))
     }

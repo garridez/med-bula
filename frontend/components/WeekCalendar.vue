@@ -178,7 +178,7 @@ function statusLabel(s: AppointmentStatus) {
     {
       scheduled: 'Agendada',
       confirmed: 'Confirmada',
-      in_progress: 'Em curso',
+      in_progress: 'Em atendimento',
       completed: 'Realizada',
       cancelled: 'Cancelada',
       no_show: 'Faltou',

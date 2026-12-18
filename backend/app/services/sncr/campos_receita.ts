@@ -18,6 +18,22 @@ export interface MedicamentoCatalogo {
   description: string | null
   unit_singular: string | null
   unit_plural: string | null
+  /** Lista da Portaria 344 no catálogo (A1, B1, C1, C5...). */
+  list_type?: string | null
+}
+
+/**
+ * Esteroide ou peptídeo anabolizante (lista C5). A Lei 9.965/2000 exige na
+ * receita o CID e o CPF do prescritor, além do que a RCE já traz.
+ */
+export function ehAnabolizante(med: MedicamentoCatalogo | null | undefined): boolean {
+  return (med?.list_type ?? '').trim().toUpperCase() === 'C5'
+}
+
+/** "e23.0" → "E23.0". Devolve null se não tem cara de CID-10. */
+export function normalizarCid(cid: string | null | undefined): string | null {
+  const c = (cid ?? '').trim().toUpperCase().replace(/\s+/g, '')
+  return /^[A-Z][0-9]{2}(\.?[0-9A-Z]{1,2})?$/.test(c) ? c : null
 }
 
 export interface CamposEmitente {

@@ -8,6 +8,9 @@ import {
 import { numeroOuNulo, cpfValido, telefoneValido } from '~/utils/mascaras'
 import { mensagemErro } from '~/utils/erros'
 
+const confirmar = useConfirmar()
+const aviso = useAviso()
+
 const props = defineProps<{
   open: boolean
   role: 'doctor' | 'secretary'
@@ -158,8 +161,13 @@ async function submit() {
 
 async function deactivate() {
   if (!props.user) return
-  if (!confirm(`Desativar ${props.user.fullName}? Pode reativar depois.`))
-    return
+  const ok = await confirmar({
+    titulo: `Desativar ${props.user.fullName}?`,
+    mensagem: 'O acesso é bloqueado na hora. Você pode reativar depois.',
+    confirmar: 'Desativar',
+    perigo: true,
+  })
+  if (!ok) return
   loading.value = true
   try {
     await usersApi.deactivate(props.user.id)
@@ -197,7 +205,7 @@ async function resetPassword() {
     await usersApi.resetPassword(props.user.id, newPassword.value)
     showResetPwd.value = false
     newPassword.value = ''
-    alert('Senha redefinida com sucesso')
+    aviso.sucesso('Senha redefinida.')
   } catch (e: any) {
     error.value = mensagemErro(e, 'Erro ao redefinir senha')
   } finally {
@@ -288,7 +296,7 @@ async function resetPassword() {
             :disabled="loading"
           />
           <p v-if="role === 'doctor'" class="mt-1 text-[11px] text-slate-500">
-            O mesmo CPF do certificado digital (Vidaas).
+            O mesmo CPF do certificado digital (VIDaaS).
           </p>
         </div>
       </div>
@@ -366,7 +374,7 @@ async function resetPassword() {
                 :disabled="loading"
               >
                 <option value="">Nenhum</option>
-                <option value="vidaas">Vidaas</option>
+                <option value="vidaas">VIDaaS</option>
               </select>
             </div>
           </div>
@@ -413,7 +421,7 @@ async function resetPassword() {
           </div>
           <p class="mt-2 text-[11px] text-slate-500">
             Ex: 30% da consulta fica com a clínica e 70% com o médico. Ou R$80
-            fixos da consulta vão pra clínica e o restante pro médico.
+            fixos da consulta vão para a clínica e o restante para o médico.
           </p>
         </div>
       </template>

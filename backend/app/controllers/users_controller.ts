@@ -118,7 +118,7 @@ export default class UsersController {
     }
 
     if (!this.canManageRole(me, target.role)) {
-      return response.forbidden({ error: 'Sem permissão pra editar esse usuário' })
+      return response.forbidden({ error: 'Sem permissão para editar esse usuário' })
     }
 
     const data = await request.validateUsing(updateUserValidator)

@@ -54,6 +54,8 @@ export interface PrescriptionItem {
   prescriptionType?: PrescriptionType
   usageType?: UsageType
   usageQuantity?: number | null
+  /** CID-10 do item (anabolizante, lista C5). */
+  cid?: string | null
 
   // Legados
   name?: string
@@ -72,7 +74,7 @@ export interface ExamItem {
 }
 
 export interface CertificatePayload {
-  reason: string
+  reason?: string | null
   daysOff: number
   cid?: string
   notes?: string
@@ -154,7 +156,9 @@ export default class Document extends BaseModel {
   @column()
   declare signatureProvider: string | null
 
+  // Resposta do provedor de assinatura. Fica no servidor.
   @column({
+    serializeAs: null,
     prepare: (v) => (v ? JSON.stringify(v) : null),
     consume: (v) => (typeof v === 'string' ? JSON.parse(v) : v),
   })
@@ -174,6 +178,13 @@ export default class Document extends BaseModel {
 
   @column()
   declare viewCount: number
+
+  /** Erros seguidos no código do link público e bloqueio temporário (migration 0031). */
+  @column()
+  declare otpFalhas: number
+
+  @column.dateTime()
+  declare otpBloqueadoAte: DateTime | null
 
   @column()
   declare pharmacyCnpj: string | null

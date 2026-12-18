@@ -122,12 +122,8 @@ async function emitExam() {
 }
 
 async function emitCertificate() {
-  if (!certificate.reason.trim()) {
-    error.value = 'Motivo é obrigatório'
-    return
-  }
-  if (!certificate.daysOff || certificate.daysOff < 1) {
-    error.value = 'Dias de afastamento deve ser ≥ 1'
+  if (certificate.daysOff === null || certificate.daysOff < 0) {
+    error.value = 'Informe os dias de afastamento (0 para atestar só o comparecimento).'
     return
   }
   saving.value = true
@@ -139,7 +135,7 @@ async function emitCertificate() {
       appointmentId: null,
       medicalRecordId: null,
       payload: {
-        reason: certificate.reason.trim(),
+        reason: certificate.reason.trim() || null,
         daysOff: certificate.daysOff,
         cid: certificate.cid.trim() || null,
         notes: certificate.notes.trim() || null,
@@ -270,14 +266,17 @@ async function emitCertificate() {
     <!-- Atestado -->
     <div v-else-if="activeTab === 'certificate'" class="space-y-3 max-w-2xl">
       <div>
-        <label class="label">Motivo *</label>
+        <label class="label">Motivo (opcional)</label>
         <textarea
           v-model="certificate.reason"
           rows="2"
           maxlength="300"
-          placeholder="Ex: tratamento clínico"
+          placeholder="Ex.: tratamento de saúde"
           class="input resize-none"
         />
+        <p class="text-xs text-slate-500 mt-1.5">
+          Diagnóstico e CID só entram no atestado com autorização do paciente (Resolução CFM 1.658/2002).
+        </p>
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div>
@@ -291,7 +290,7 @@ async function emitCertificate() {
           />
         </div>
         <div>
-          <label class="label">CID (opcional)</label>
+          <label class="label">CID-10 (opcional)</label>
           <input
             v-model="certificate.cid"
             v-mask="'cid'"

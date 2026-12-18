@@ -5,12 +5,22 @@ import type { HttpContext } from '@adonisjs/core/http'
 import SignatureSession from '#models/signature_session'
 import Document from '#models/document'
 import signatureRegistry from '#services/signature/registry'
+import { assinarDocumento, motivoParaNaoAssinar } from '#services/signature/assinar'
+import * as autorizacao from '#services/signature/autorizacao'
 
 const createSessionValidator = vine.compile(
   vine.object({
     provider: vine.string().trim(),
     cpf: vine.string().trim().optional().nullable(),
-    documentIds: vine.array(vine.string().trim()).minLength(1),
+    documentIds: vine.array(vine.string().trim().uuid()).minLength(1).maxLength(50),
+    // "Manter a assinatura ativa hoje": guarda a aprovação para as próximas.
+    manter: vine.boolean().optional(),
+  })
+)
+
+const assinarValidator = vine.compile(
+  vine.object({
+    documentIds: vine.array(vine.string().trim().uuid()).minLength(1).maxLength(50),
   })
 )
 
@@ -51,30 +61,19 @@ export default class SignatureController {
       return response.badRequest({ error: 'Um ou mais documentos não encontrados' })
     }
     for (const d of docs) {
-      if (!d.pdfUnsignedSha256) {
-        return response.badRequest({
-          error: `Documento ${d.id} ainda não tem PDF gerado`,
-        })
-      }
-      // Receita controlada (SNCR): só o próprio prescritor assina (RDC
-      // 1.000/2025, art. 6º), e no mesmo dia em que foi gerada, porque a data
-      // da assinatura é a data de emissão (art. 12) e o PDF traz a data em que
-      // foi gerado. De outro dia: cancelar e emitir de novo.
-      if (d.sncrTipo) {
-        if (d.doctorId !== user.id) {
-          return response.forbidden({ error: 'Receita controlada só pode ser assinada pelo médico que a emitiu.' })
-        }
-        if (d.status !== 'awaiting_signature') {
-          return response.badRequest({ error: 'Esta receita controlada não está aguardando assinatura.' })
-        }
-        const fuso = 'America/Sao_Paulo'
-        const gerada = d.createdAt?.setZone(fuso).toISODate()
-        if (gerada && gerada !== DateTime.now().setZone(fuso).toISODate()) {
-          return response.conflict({
-            error: 'Esta receita controlada foi gerada em outro dia. Cancele e emita de novo para a data sair certa.',
-          })
-        }
-      }
+      const recusa = motivoParaNaoAssinar(d, user.id)
+      if (recusa) return response.status(recusa.status).send({ error: recusa.error, code: recusa.code })
+    }
+
+    // Manter a assinatura ativa: só o próprio médico, no login dele. Quem
+    // entrou pelo "Personificar" do suporte assina com QR code a cada vez.
+    const tokenDeAcesso = (auth.user as any)?.currentAccessToken
+    const manter = data.manter === true
+    if (manter && autorizacao.ehPersonificacao(tokenDeAcesso)) {
+      return response.forbidden({
+        error: 'Em acesso do suporte a assinatura não fica ativa. Assine com o QR code.',
+        code: 'PERSONIFICACAO',
+      })
     }
 
     // Monta URL de autorização (PKCE)
@@ -87,6 +86,7 @@ export default class SignatureController {
         cpf: data.cpf ?? user.cpf,
         scope: 'signature_session',
         documentHashes: docs.map((d) => d.pdfUnsignedSha256!),
+        lifetime: manter ? autorizacao.prazoPedido() : undefined,
       })
     } catch (e: any) {
       return response.badRequest({ error: e?.message ?? 'Erro ao iniciar autorização' })
@@ -103,6 +103,10 @@ export default class SignatureController {
       cpf: data.cpf ?? user.cpf ?? null,
       documentIds: data.documentIds,
       status: 'pending',
+      manter,
+      loginTokenId: tokenDeAcesso ? Number(tokenDeAcesso.identifier) : null,
+      ip: request.ip(),
+      userAgent: request.header('user-agent') ?? null,
       expiresAt: DateTime.now().plus({ minutes: 10 }),
     } as any)
 
@@ -120,8 +124,123 @@ export default class SignatureController {
         qrDataUrl,
         provider: { id: provider.info.id, name: provider.info.name },
         expiresAt: session.expiresAt,
+        manter,
       },
     })
+  }
+
+  /**
+   * GET /api/signature/authorization
+   * A assinatura do dia deste login: se está ativa e até quando. Nunca o token.
+   */
+  async authorization({ auth }: HttpContext) {
+    const user = auth.getUserOrFail()
+    return { data: await autorizacao.resumo(user.id, (auth.user as any)?.currentAccessToken) }
+  }
+
+  /**
+   * DELETE /api/signature/authorization
+   * "Encerrar assinatura": apaga o token guardado. A próxima pede o QR code.
+   */
+  async endAuthorization({ auth }: HttpContext) {
+    const user = auth.getUserOrFail()
+    await autorizacao.encerrar(user.id, 'medico')
+    return { data: await autorizacao.resumo(user.id, (auth.user as any)?.currentAccessToken) }
+  }
+
+  /**
+   * POST /api/signature/sign
+   * Assina com a assinatura do dia, sem QR code. Devolve o que assinou e o que
+   * ainda precisa do QR code (notificação de receita, ou assinatura encerrada).
+   */
+  async sign({ request, auth, response }: HttpContext) {
+    const data = await request.validateUsing(assinarValidator)
+    const user = auth.getUserOrFail()
+    const tokenDeAcesso = (auth.user as any)?.currentAccessToken
+
+    if (autorizacao.ehPersonificacao(tokenDeAcesso)) {
+      return response.forbidden({
+        error: 'Em acesso do suporte não se assina pela assinatura do dia.',
+        code: 'PERSONIFICACAO',
+      })
+    }
+
+    const ids = [...new Set(data.documentIds)]
+    const docs = await Document.query().whereIn('id', ids).where('clinic_id', user.clinicId!)
+    if (docs.length !== ids.length) {
+      return response.badRequest({ error: 'Um ou mais documentos não encontrados' })
+    }
+    for (const d of docs) {
+      const recusa = motivoParaNaoAssinar(d, user.id)
+      if (recusa) return response.status(recusa.status).send({ error: recusa.error, code: recusa.code })
+    }
+
+    const ativa = await autorizacao.ativa(user.id, Number(tokenDeAcesso?.identifier))
+    if (!ativa) {
+      return response.conflict({
+        error: 'A assinatura do dia não está mais ativa. Aprove de novo no aplicativo.',
+        code: 'SESSAO_ENCERRADA',
+      })
+    }
+    const provider = signatureRegistry.get(ativa.provider)
+    if (!provider) {
+      return response.conflict({ error: 'Assinatura digital indisponível.', code: 'SESSAO_ENCERRADA' })
+    }
+
+    const assinados: string[] = []
+    const pendentes: string[] = []
+    const falhas: { id: string; error: string }[] = []
+    let motivoPendente: 'exige_aprovacao' | 'sessao_encerrada' | null = null
+    let encerrada = false
+
+    // Na ordem em que a tela pediu.
+    const porId = new Map(docs.map((d) => [d.id, d]))
+    for (const id of ids) {
+      const d = porId.get(id)!
+      if (encerrada) {
+        pendentes.push(id)
+        continue
+      }
+      if (autorizacao.exigeAprovacaoNoAplicativo(d.sncrTipo)) {
+        pendentes.push(id)
+        motivoPendente = motivoPendente ?? 'exige_aprovacao'
+        continue
+      }
+      try {
+        const r = await assinarDocumento({
+          documentId: id,
+          provider,
+          userId: user.id,
+          modo: 'sessao',
+          authorizationId: ativa.id,
+          ip: request.ip(),
+          userAgent: request.header('user-agent') ?? null,
+        })
+        if (r === 'assinado') assinados.push(id)
+        else if (r === 'sessao_encerrada') {
+          encerrada = true
+          motivoPendente = 'sessao_encerrada'
+          pendentes.push(id)
+        } else {
+          falhas.push({ id, error: 'Este documento não está mais aguardando assinatura.' })
+        }
+      } catch (e: any) {
+        if (provider.tokenRecusado(e)) {
+          await autorizacao.encerrarPorRecusa(ativa.id)
+          encerrada = true
+          motivoPendente = 'sessao_encerrada'
+          pendentes.push(id)
+        } else {
+          console.error('[signature] falha ao assinar pela assinatura do dia', e?.message)
+          falhas.push({ id, error: 'O certificado não respondeu. Tente de novo.' })
+        }
+      }
+    }
+
+    return {
+      data: { assinados, pendentes, falhas, motivoPendente },
+      autorizacao: await autorizacao.resumo(user.id, tokenDeAcesso),
+    }
   }
 
   /**
@@ -205,7 +324,7 @@ export default class SignatureController {
     }
 
     try {
-      const { accessToken } = await provider.exchangeCode({
+      const { accessToken, expiresIn } = await provider.exchangeCode({
         code,
         codeVerifier: session.codeVerifier,
       })
@@ -213,15 +332,41 @@ export default class SignatureController {
       session.status = 'authenticated'
       await session.save()
 
+      // "Manter a assinatura ativa hoje": guarda o token cifrado. Se não der
+      // para guardar, a assinatura deste pedido segue normalmente.
+      let autorizacaoId: string | null = null
+      let mantida: DateTime | null = null
+      if (session.manter && session.loginTokenId) {
+        try {
+          const aberta = await autorizacao.abrir({
+            userId: session.userId,
+            provider: session.provider,
+            accessToken,
+            expiresIn,
+            loginTokenId: session.loginTokenId,
+            ip: session.ip,
+            userAgent: session.userAgent,
+          })
+          autorizacaoId = aberta?.id ?? null
+          mantida = aberta?.expiraEm ?? null
+        } catch (e: any) {
+          console.error('[signature] não foi possível manter a assinatura ativa', e?.message)
+        }
+      }
+
       // Dispara assinatura em background, frontend (no desktop) vai ver
       // o status mudar pra 'signing' → 'signed' via polling.
-      this.executeSignatureAsync(session.id).catch((e) => {
-        console.error('[signature] async signing failed', e)
+      this.executeSignatureAsync(session.id, autorizacaoId).catch((e) => {
+        console.error('[signature] async signing failed', e?.message)
       })
 
       return this.callbackHtml(
         response,
-        'Autenticação concluída! Volte ao computador: a assinatura está em andamento.',
+        mantida
+          ? `Autenticação concluída! Volte ao computador. A assinatura fica ativa até ${mantida
+              .setZone(autorizacao.FUSO)
+              .toFormat('HH:mm')}.`
+          : 'Autenticação concluída! Volte ao computador: a assinatura está em andamento.',
         true
       )
     } catch (e: any) {
@@ -243,7 +388,7 @@ export default class SignatureController {
    * Lê o token salvo na sessão, gera/recupera o PDF, manda pro provider,
    * salva o resultado.
    */
-  private async executeSignatureAsync(sessionId: string) {
+  private async executeSignatureAsync(sessionId: string, autorizacaoId: string | null = null) {
     const session = await SignatureSession.find(sessionId)
     if (!session || session.status !== 'authenticated' || !session.accessToken) return
 
@@ -254,22 +399,18 @@ export default class SignatureController {
 
     try {
       for (const docId of session.documentIds) {
-        const document = await Document.find(docId)
-        if (!document || !document.pdfUnsignedBase64 || !document.pdfUnsignedSha256) continue
-
-        const result = await provider.sign({
-          accessToken: session.accessToken,
+        // Documento cancelado ou já assinado nesse meio tempo é pulado.
+        await assinarDocumento({
           documentId: docId,
-          alias: `${document.type}-${docId.slice(0, 8)}.pdf`,
-          pdfBase64: document.pdfUnsignedBase64,
-          pdfHashBase64: document.pdfUnsignedSha256,
+          provider,
+          userId: session.userId,
+          modo: 'qr',
+          accessToken: session.accessToken,
+          authorizationId: autorizacaoId,
+          signatureSessionId: session.id,
+          ip: session.ip,
+          userAgent: session.userAgent,
         })
-
-        document.pdfSignedBase64 = result.signedPdfBase64
-        document.signatureProvider = provider.info.id
-        document.signatureMetadata = result.metadata
-        document.status = 'signed'
-        await document.save()
       }
 
       session.status = 'signed'

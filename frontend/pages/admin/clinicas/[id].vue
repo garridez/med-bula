@@ -155,7 +155,7 @@ const fmtDate = (iso: string | null) =>
           to="/admin/clinicas"
           class="text-xs text-slate-500 hover:text-slate-700"
         >
-          ← Voltar pra lista
+          Voltar para a lista
         </NuxtLink>
       </div>
 

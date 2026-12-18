@@ -34,6 +34,8 @@ export interface PrescriptionItem {
     | 'embalagens'
     | 'unidades'
   usageQuantity?: number | null
+  /** CID-10 do item (anabolizante, lista C5). */
+  cid?: string | null
 }
 
 const props = defineProps<{
@@ -73,6 +75,8 @@ const freeTextValue = ref(props.modelValue.freeText ?? '')
 // Receituário do SNCR que o medicamento do catálogo exige (só para o aviso;
 // o backend é quem recusa a receita eletrônica com item controlado).
 const tipoSncr = ref<TipoSncr | null>(null)
+// Lista C5 (esteroide ou peptídeo anabolizante): a receita leva o CID.
+const anabolizante = ref(false)
 const sncrCfg = useAuthStore().isDoctor ? useSncrConfig() : ref(null)
 
 /** Como o item controlado vai sair, conforme a config do SNCR do servidor. */
@@ -108,7 +112,6 @@ const avisoSncr = computed<TipoSncr | null>(() => {
   if (local.prescriptionType === 'controle_antimicrobiano') return 'RET'
   return null
 })
-const posologyFocused = ref(false)
 
 // Form local, espelho do modelValue, emite up on every change
 const local = reactive<PrescriptionItem>({ ...props.modelValue })
@@ -156,6 +159,8 @@ async function selectMedication(med: MedicationSearchResult) {
   // Pré-seleciona prescriptionType conforme catálogo. Azul e amarela caíam
   // em 'simples' pelo texto da cor; agora vêm da classificação do SNCR.
   tipoSncr.value = classificarSncr(med.listType, med.prescriptionType, med.activeIngredient)
+  anabolizante.value = (med.listType ?? '').trim().toUpperCase() === 'C5'
+  if (!anabolizante.value) local.cid = null
   local.prescriptionType =
     tipoSncr.value === 'RET'
       ? 'controle_antimicrobiano'
@@ -210,6 +215,8 @@ function pickPosology(p: MedicationPosology) {
 
 function clearMedication() {
   tipoSncr.value = null
+  anabolizante.value = false
+  local.cid = null
   local.medicationId = null
   local.medicationTitle = null
   local.activeIngredient = null
@@ -255,6 +262,12 @@ function onTypeChange() {
 const usoComQuantidade = computed(() =>
   ['comprimidos', 'embalagens', 'unidades'].includes(local.usageType ?? '')
 )
+function onCidInput(e: Event) {
+  const v = (e.target as HTMLInputElement).value.toUpperCase().replace(/\s+/g, '')
+  local.cid = v || null
+  emitUpdate()
+}
+
 function onQuantityInput(e: Event) {
   const v = (e.target as HTMLInputElement).value
   const n = Number(v)
@@ -270,11 +283,11 @@ const prescriptionTypeLabels = {
 } as const
 
 const usageTypeLabels = {
-  nao_informada: 'Não Informada',
-  uso_continuo: 'uso contínuo',
-  comprimidos: 'comprimidos',
-  embalagens: 'embalagens',
-  unidades: 'unidades',
+  nao_informada: 'Sem quantidade',
+  uso_continuo: 'Uso contínuo',
+  comprimidos: 'Comprimidos',
+  embalagens: 'Embalagens',
+  unidades: 'Unidades',
 } as const
 
 const categoryColors: Record<string, string> = {
@@ -298,13 +311,14 @@ const categoryColors: Record<string, string> = {
         <!-- Main content -->
         <div class="flex-1 min-w-0">
           <!-- Mode tabs -->
-          <div class="flex items-center gap-1 mb-2 text-[11px]">
+          <div class="flex items-center gap-1 mb-2 text-xs">
             <button
+              type="button"
               @click="switchToMedication"
-              class="px-2 py-0.5 rounded-md transition"
+              class="px-2 py-1 rounded-md transition"
               :class="
                 mode === 'medication'
-                  ? 'bg-bula-50 text-bula-700 font-medium'
+                  ? 'bg-bula-50 text-bula-700 font-bold'
                   : 'text-slate-500 hover:text-slate-700'
               "
             >
@@ -312,11 +326,12 @@ const categoryColors: Record<string, string> = {
             </button>
             <span class="text-slate-300">·</span>
             <button
+              type="button"
               @click="switchToFreeText"
-              class="px-2 py-0.5 rounded-md transition"
+              class="px-2 py-1 rounded-md transition"
               :class="
                 mode === 'freetext'
-                  ? 'bg-bula-50 text-bula-700 font-medium'
+                  ? 'bg-bula-50 text-bula-700 font-bold'
                   : 'text-slate-500 hover:text-slate-700'
               "
             >
@@ -436,7 +451,9 @@ const categoryColors: Record<string, string> = {
                 <button
                   @click="clearMedication"
                   class="text-xs text-slate-400 hover:text-red-600"
+                  type="button"
                   title="Trocar medicamento"
+                  aria-label="Trocar medicamento"
                 >
                   ✕
                 </button>
@@ -454,20 +471,19 @@ const categoryColors: Record<string, string> = {
                     @click="showPosologyDropdown = !showPosologyDropdown"
                     class="text-[11px] text-bula-600 hover:text-bula-700 font-medium"
                   >
-                    {{ posologySuggestions.length }} sugestão{{
-                      posologySuggestions.length > 1 ? 'es' : ''
-                    }}
+                    {{ posologySuggestions.length === 1 ? '1 sugestão' : `${posologySuggestions.length} sugestões` }}
                     {{ showPosologyDropdown ? '▲' : '▼' }}
                   </button>
                 </div>
+                <!-- A altura não depende do foco: quando encolhia ao perder o foco, o
+                     botão "Emitir receita" subia debaixo do cursor e o primeiro clique
+                     se perdia. -->
                 <textarea
                   :value="local.posology ?? ''"
                   maxlength="1000"
                   @input="onPosologyInput"
-                  @focus="posologyFocused = true"
-                  @blur="posologyFocused = false"
                   placeholder="Digite a posologia ou escolha uma sugestão…"
-                  :rows="posologyFocused || (local.posology && local.posology.length > 50) ? 3 : 1"
+                  :rows="local.posology && local.posology.length > 50 ? 3 : 2"
                   class="w-full px-3 py-2 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-bula-200 focus:border-bula-300 resize-y transition-all"
                 />
 
@@ -517,7 +533,7 @@ const categoryColors: Record<string, string> = {
                   "
                   class="mt-1 text-[11px] text-slate-400 italic"
                 >
-                  Sem sugestões de posologia. Digite manualmente.
+                  Sem sugestões de posologia para este medicamento. Escreva a posologia.
                 </p>
               </div>
             </div>
@@ -529,7 +545,7 @@ const categoryColors: Record<string, string> = {
               v-model="freeTextValue"
               maxlength="500"
               @input="onFreeTextInput"
-              placeholder="Texto livre da prescrição…"
+              placeholder="Medicamento, concentração e forma na primeira linha. Posologia nas linhas de baixo."
               rows="3"
               class="w-full px-3 py-2 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-bula-200 focus:border-bula-300 resize-y"
             />
@@ -538,13 +554,13 @@ const categoryColors: Record<string, string> = {
           <!-- Type + usage row -->
           <div class="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
-              <label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+              <label class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
                 Tipo de receita
               </label>
               <select
                 v-model="local.prescriptionType"
                 @change="onTypeChange"
-                class="mt-0.5 w-full px-2.5 py-1.5 border border-slate-200 rounded-md text-xs"
+                class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white"
               >
                 <option v-for="(label, key) in prescriptionTypeLabels" :key="key" :value="key">
                   {{ label }}
@@ -552,13 +568,13 @@ const categoryColors: Record<string, string> = {
               </select>
             </div>
             <div>
-              <label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
-                Tipo de uso
+              <label class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+                Unidade
               </label>
               <select
                 v-model="local.usageType"
                 @change="onTypeChange"
-                class="mt-0.5 w-full px-2.5 py-1.5 border border-slate-200 rounded-md text-xs"
+                class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white"
               >
                 <option v-for="(label, key) in usageTypeLabels" :key="key" :value="key">
                   {{ label }}
@@ -566,7 +582,7 @@ const categoryColors: Record<string, string> = {
               </select>
             </div>
             <div>
-              <label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+              <label class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
                 Quantidade
               </label>
               <input
@@ -577,10 +593,28 @@ const categoryColors: Record<string, string> = {
                 :value="local.usageQuantity ?? ''"
                 :disabled="!usoComQuantidade"
                 :placeholder="usoComQuantidade ? 'Ex.: 30' : '-'"
-                class="mt-0.5 w-full px-2.5 py-1.5 border border-slate-200 rounded-md text-xs disabled:bg-slate-50"
+                class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm disabled:bg-slate-50"
                 @input="onQuantityInput"
               />
             </div>
+          </div>
+
+          <div v-if="anabolizante" class="mt-2 grid grid-cols-[140px_1fr] gap-2 items-start">
+            <div>
+              <label class="text-[11px] font-semibold text-slate-600" :for="`cid-${index}`">CID-10</label>
+              <input
+                :id="`cid-${index}`"
+                type="text"
+                maxlength="6"
+                :value="local.cid ?? ''"
+                placeholder="E23.0"
+                class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm uppercase placeholder:normal-case"
+                @input="onCidInput"
+              />
+            </div>
+            <p class="text-[11px] leading-snug text-slate-600 mt-5">
+              Anabolizante: a receita sai com o CID e o seu CPF (Lei 9.965/2000).
+            </p>
           </div>
 
           <p
@@ -601,7 +635,9 @@ const categoryColors: Record<string, string> = {
         <button
           @click="emit('remove')"
           class="flex-shrink-0 text-slate-400 hover:text-red-600 transition mt-1"
-          title="Remover item"
+          type="button"
+          title="Remover medicamento"
+          aria-label="Remover medicamento"
         >
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path

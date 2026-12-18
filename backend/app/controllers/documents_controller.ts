@@ -88,6 +88,27 @@ export default class DocumentsController {
       .first()
     if (!patient) return response.notFound({ error: 'Paciente não encontrado' })
 
+    // Consulta e prontuário informados têm de ser deste paciente e desta
+    // clínica: documento de um paciente não pode ficar preso à consulta de outro.
+    if (data.appointmentId) {
+      const consulta = await db
+        .from('appointments')
+        .where({ id: data.appointmentId, clinic_id: user.clinicId, patient_id: patient.id })
+        .first()
+      if (!consulta) {
+        return response.unprocessableEntity({ error: 'A consulta informada não é deste paciente.' })
+      }
+    }
+    if (data.medicalRecordId) {
+      const prontuario = await db
+        .from('medical_records')
+        .where({ id: data.medicalRecordId, clinic_id: user.clinicId, patient_id: patient.id })
+        .first()
+      if (!prontuario) {
+        return response.unprocessableEntity({ error: 'O prontuário informado não é deste paciente.' })
+      }
+    }
+
     const clinic = await Clinic.find(user.clinicId)
     if (!clinic) return response.badRequest({ error: 'Clínica não encontrada' })
 

@@ -118,7 +118,7 @@ function cancel() {
           Cancelar
         </button>
         <span class="ml-auto text-[10px] text-slate-400">
-          Ctrl+Enter pra salvar · Esc pra cancelar
+          Ctrl+Enter salva · Esc cancela
         </span>
       </div>
       <p v-if="error" class="text-xs text-red-600">{{ error }}</p>

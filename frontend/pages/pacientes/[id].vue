@@ -3,7 +3,7 @@ import { usePatients, type Patient, type PatientDiagnosis } from '~/composables/
 import { useAppointments } from '~/composables/useAppointments'
 import { useDocuments } from '~/composables/useDocuments'
 import { useAuthStore } from '~/stores/auth'
-import { maskCPF, maskPhone } from '~/utils/format'
+import { maskCPF, maskPhone, initials, diaRelativo, plural } from '~/utils/format'
 
 definePageMeta({ layout: 'default' })
 
@@ -101,10 +101,6 @@ const lastAppointment = computed(() => {
     )[0]
 })
 
-function daysFromNow(iso: string): number {
-  return Math.round((new Date(iso).getTime() - Date.now()) / 86400000)
-}
-
 const docCounts = computed(() => {
   const c = { prescription: 0, exam_request: 0, medical_certificate: 0 }
   for (const d of allDocs.value) {
@@ -164,6 +160,19 @@ const canStartConsultation = computed(() => auth.isDoctor)
 
 async function iniciarConsulta() {
   if (!patient.value || !auth.user) return
+  // Já há consulta deste paciente hoje (agendada ou em atendimento)? Abre
+  // essa, em vez de criar outra e deixar a agendada sobrando na fila.
+  const hoje = new Date()
+  const deHoje = appointments.value.find((a: any) => {
+    if (!['scheduled', 'confirmed', 'in_progress'].includes(a.status)) return false
+    if (a.doctorId && a.doctorId !== auth.user!.id) return false
+    const d = new Date(a.scheduledAt)
+    return d.getFullYear() === hoje.getFullYear() && d.getMonth() === hoje.getMonth() && d.getDate() === hoje.getDate()
+  })
+  if (deHoje) {
+    await navigateTo(`/consulta/${deHoje.id}`)
+    return
+  }
   starting.value = true
   error.value = ''
   try {
@@ -174,14 +183,14 @@ async function iniciarConsulta() {
       scheduledAt: new Date().toISOString(),
       durationMinutes: 30,
       status: 'in_progress',
-      reason: 'Atendimento iniciado direto do paciente',
+      reason: 'Atendimento sem agendamento',
     })
     await navigateTo(`/consulta/${res.data.id}`)
   } catch (e: any) {
     error.value =
       e?.data?.error ||
       e?.data?.errors?.[0]?.message ||
-      'Erro ao iniciar consulta'
+      'Não foi possível iniciar o atendimento.'
   } finally {
     starting.value = false
   }
@@ -267,23 +276,16 @@ function ageOf(iso: string | null): number | null {
   return Math.floor(diff / (365.25 * 86400000))
 }
 
-function initialsOf(name: string | null | undefined): string {
-  if (!name) return '??'
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return '??'
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
-}
 
 // Lista das tabs (computed pra deixar reativa ao role)
 const tabs = computed(() => {
-  const base = [
-    { key: 'resumo' as const, label: 'Resumo' },
-    { key: 'timeline' as const, label: 'Timeline' },
-    { key: 'documentos' as const, label: 'Documentos' },
+  const base: Array<{ key: 'resumo' | 'timeline' | 'documentos' | 'emitir'; label: string }> = [
+    { key: 'resumo', label: 'Resumo' },
+    { key: 'timeline', label: 'Histórico' },
+    { key: 'documentos', label: 'Documentos' },
   ]
   if (canIssueDoc.value) {
-    base.push({ key: 'emitir' as const, label: 'Emitir documento' })
+    base.push({ key: 'emitir', label: 'Emitir documento' })
   }
   return base
 })
@@ -293,7 +295,7 @@ const tabs = computed(() => {
   <div class="p-8">
     <div class="max-w-7xl mx-auto">
       <NuxtLink to="/pacientes" class="text-xs text-slate-500 hover:text-slate-700">
-        ← Pacientes
+        Voltar para Pacientes
       </NuxtLink>
 
       <div v-if="loading" class="py-20 text-center text-slate-500">
@@ -314,7 +316,7 @@ const tabs = computed(() => {
           <div
             class="w-16 h-16 rounded-full bg-bula-50 text-bula-700 flex items-center justify-center text-xl font-bold flex-shrink-0"
           >
-            {{ initialsOf(patient.fullName) }}
+            {{ initials(patient.fullName) }}
           </div>
           <div class="flex-1 min-w-0">
             <h1 class="page-title">
@@ -323,8 +325,8 @@ const tabs = computed(() => {
             <div
               class="mt-1 text-sm text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1"
             >
-              <span v-if="patient.birthDate">
-                {{ ageOf(patient.birthDate) }} anos
+              <span v-if="patient.birthDate && ageOf(patient.birthDate) !== null">
+                {{ ageOf(patient.birthDate) === 1 ? '1 ano' : `${ageOf(patient.birthDate)} anos` }}
               </span>
               <span v-if="patient.gender">· {{ SEXO[patient.gender] ?? patient.gender }}</span>
               <span v-if="patient.cpf">· CPF {{ maskCPF(patient.cpf) }}</span>
@@ -332,15 +334,17 @@ const tabs = computed(() => {
             <div
               class="mt-2 text-xs text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1"
             >
-              <span v-if="patient.phone">📞 {{ maskPhone(patient.phone) }}</span>
-              <span v-if="patient.email">✉ {{ patient.email }}</span>
-              <span v-if="patient.address || patient.city">
-                📍
-                {{
-                  [patient.address, patient.city, patient.state]
-                    .filter(Boolean)
-                    .join(' - ')
-                }}
+              <span v-if="patient.phone" class="inline-flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h2.3a1 1 0 01.95.68l1.2 3.6a1 1 0 01-.5 1.2L7.4 9.3a11 11 0 005.3 5.3l.82-1.55a1 1 0 011.2-.5l3.6 1.2a1 1 0 01.68.95V19a2 2 0 01-2 2h-1C9.4 21 3 14.6 3 7V5z" /></svg>
+                {{ maskPhone(patient.phone) }}
+              </span>
+              <span v-if="patient.email" class="inline-flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7l9 6 9-6M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z" /></svg>
+                {{ patient.email }}
+              </span>
+              <span v-if="patient.address || patient.city" class="inline-flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s7-6.1 7-11.5A7 7 0 005 9.5C5 14.9 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></svg>
+                {{ [patient.address, [patient.city, patient.state].filter(Boolean).join('/')].filter(Boolean).join(' · ') }}
               </span>
             </div>
           </div>
@@ -362,7 +366,7 @@ const tabs = computed(() => {
                   d="M14 5l7 7m0 0l-7 7m7-7H3"
                 />
               </svg>
-              {{ starting ? 'Iniciando…' : 'Iniciar consulta agora' }}
+              {{ starting ? 'Iniciando…' : 'Iniciar atendimento' }}
             </button>
             <button
               v-if="canBookAppointment"
@@ -378,7 +382,7 @@ const tabs = computed(() => {
                   d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
                 />
               </svg>
-              Marcar consulta
+              Agendar consulta
             </button>
           </div>
         </div>
@@ -394,9 +398,7 @@ const tabs = computed(() => {
             <div class="mt-1 text-2xl font-bold text-slate-900">
               {{ totalAppointments }}
             </div>
-            <div class="mt-0.5 text-[11px] text-slate-500">
-              Total no histórico
-            </div>
+            <div class="mt-0.5 text-[11px] text-slate-500">no histórico</div>
           </div>
 
           <div class="bg-white rounded-2xl border border-slate-200 p-4">
@@ -407,9 +409,9 @@ const tabs = computed(() => {
             </div>
             <div
               v-if="nextAppointment"
-              class="mt-1 text-base font-semibold text-slate-900"
+              class="mt-1 text-base font-semibold text-slate-900 first-letter:uppercase"
             >
-              em {{ daysFromNow(nextAppointment.scheduledAt) }} dia(s)
+              {{ diaRelativo(nextAppointment.scheduledAt) }}
             </div>
             <div v-else class="mt-1 text-base font-semibold text-slate-400">
               -
@@ -430,9 +432,9 @@ const tabs = computed(() => {
             </div>
             <div
               v-if="lastAppointment"
-              class="mt-1 text-base font-semibold text-slate-900"
+              class="mt-1 text-base font-semibold text-slate-900 first-letter:uppercase"
             >
-              há {{ Math.abs(daysFromNow(lastAppointment.scheduledAt)) }} dia(s)
+              {{ diaRelativo(lastAppointment.scheduledAt) }}
             </div>
             <div v-else class="mt-1 text-base font-semibold text-slate-400">
               -
@@ -455,9 +457,9 @@ const tabs = computed(() => {
               {{ totalDocs }}
             </div>
             <div class="mt-0.5 text-[11px] text-slate-500">
-              {{ docCounts.prescription }} rec ·
-              {{ docCounts.exam_request }} ex ·
-              {{ docCounts.medical_certificate }} at
+              {{ plural(docCounts.prescription, 'receita', 'receitas') }} ·
+              {{ plural(docCounts.exam_request, 'exame', 'exames') }} ·
+              {{ plural(docCounts.medical_certificate, 'atestado', 'atestados') }}
             </div>
           </div>
         </div>
@@ -485,19 +487,19 @@ const tabs = computed(() => {
           <template v-if="canSeeClinical">
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               <PatientEditableNote
-                label="Antec. clínicos"
+                label="Antecedentes clínicos"
                 :model-value="patient.clinicalHistory"
                 :can-edit="canEditClinical"
                 :on-save="saveClinicalHistory"
               />
               <PatientEditableNote
-                label="Antec. cirúrgicos"
+                label="Antecedentes cirúrgicos"
                 :model-value="patient.surgicalHistory"
                 :can-edit="canEditClinical"
                 :on-save="saveSurgicalHistory"
               />
               <PatientEditableNote
-                label="Antec. familiares"
+                label="Antecedentes familiares"
                 :model-value="patient.familyHistory"
                 :can-edit="canEditClinical"
                 :on-save="saveFamilyHistory"
@@ -529,7 +531,7 @@ const tabs = computed(() => {
             />
           </template>
           <p v-else class="text-sm text-slate-400 italic">
-            Você não tem permissão pra ver os dados clínicos.
+            Os dados clínicos são restritos ao médico.
           </p>
         </div>
 

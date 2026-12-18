@@ -10,6 +10,7 @@ const email = ref('')
 const password = ref('')
 const showPassword = ref(false)
 const error = ref<string | null>(null)
+const ajudaSenha = ref(false)
 
 async function submit() {
   error.value = null
@@ -67,7 +68,12 @@ function pickAccount(e: string) {
       <div>
         <div class="flex items-baseline justify-between mb-1.5">
           <label for="password" class="label !mb-0">Senha</label>
-          <button type="button" class="text-[13px] font-semibold text-bula-500 hover:text-bula-700">
+          <button
+            type="button"
+            class="text-[13px] font-semibold text-bula-600 hover:text-bula-700"
+            :aria-expanded="ajudaSenha"
+            @click="ajudaSenha = !ajudaSenha"
+          >
             Esqueci a senha
           </button>
         </div>
@@ -110,6 +116,15 @@ function pickAccount(e: string) {
           <span>{{ error }}</span>
         </div>
       </Transition>
+
+      <div
+        v-if="ajudaSenha"
+        class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-700"
+      >
+        Peça uma senha temporária ao suporte do med.bula:
+        <a href="mailto:contato@bula.com.br?subject=Senha%20do%20med.bula" class="font-semibold text-bula-700 hover:underline">contato@bula.com.br</a>.
+        Ao entrar com ela, você cria uma senha nova. Em clínicas, o administrador também pode redefinir a senha da equipe.
+      </div>
 
       <button type="submit" class="btn-primary w-full h-[50px] text-base" :disabled="auth.loading">
         <svg v-if="auth.loading" class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24" aria-hidden="true">

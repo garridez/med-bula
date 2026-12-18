@@ -248,6 +248,7 @@ const linkClass = (path: string) => [
         </form>
 
         <div class="ml-auto flex items-center gap-2.5">
+          <AssinaturaAtiva v-if="auth.isDoctor" />
           <NuxtLink
             v-if="auth.canAccessAgenda && !route.path.startsWith('/agenda')"
             :to="{ path: '/agenda', query: { nova: '1' } }"
