@@ -5,9 +5,13 @@ import Appointment from '#models/appointment'
 import Document from '#models/document'
 import MedicalRecord from '#models/medical_record'
 import type User from '#models/user'
-import { iaConfig, IaErro } from '#services/ia/cliente'
+import type { IncomingMessage } from 'node:http'
+import { iaConfig, IaErro, transcreverAudio, tipoDeAudioAceito } from '#services/ia/cliente'
 import { alertasDeAlergia, type Alerta, type ItemDeReceita } from '#services/ia/alertas'
-import { montarContexto, itensDeReceita } from '#services/ia/contexto'
+import { montarContexto, itensDeReceita, limpador, dicasParaEscuta, type DicasDeEscuta } from '#services/ia/contexto'
+import { abrirVivo, enviarVivo, colherVivo, fecharVivo, VivoPerdido, VivoNoLimite } from '#services/ia/vivo'
+import { lerConfiguracao } from '#services/configuracoes'
+import Patient from '#models/patient'
 import { gerarResumo, gerarSugestoes, organizarTranscricao, responderPergunta, type SugestaoIa } from '#services/ia/tarefas'
 import {
   painelIaValidator,
@@ -15,11 +19,63 @@ import {
   transcricaoIaValidator,
   perguntaIaValidator,
   decisaoIaValidator,
+  escutaIaValidator,
 } from '#validators/ia'
 
 const ZONA = 'America/Sao_Paulo'
 const ENCERRADA = ['completed', 'cancelled', 'no_show', 'expired']
-type TipoInteracao = 'resumo' | 'sugestoes' | 'transcricao' | 'pergunta'
+type TipoInteracao = 'resumo' | 'sugestoes' | 'transcricao' | 'pergunta' | 'parcial'
+
+// ---- Escuta da consulta pelo microfone ----
+/** Versão do termo que o médico confirma ao ligar a escuta (o texto está na tela, em PainelIa.vue). */
+const TERMO_ESCUTA = 'v1-2026-12'
+/** Um trecho de até 60 s a 32 kbit/s tem uns 250 KB; 12 MB é folga para qualquer navegador. */
+const AUDIO_MAX_BYTES = 12 * 1024 * 1024
+/** Escuta esquecida aberta deixa de aceitar áudio depois disto. */
+const ESCUTA_MAX_HORAS = 3
+/** Ao vivo o som chega em pedaços de meio segundo; 2 MB (uns 40 s) é folga para rede lenta. */
+const VIVO_MAX_BYTES = 2 * 1024 * 1024
+
+// Os termos da ficha que ajudam a transcrição (remédios, alergias, diagnósticos)
+// são os mesmos durante a escuta: ficam alguns minutos em memória, por escuta.
+const dicasGuardadas = new Map<number, { dicas: DicasDeEscuta; ate: number }>()
+async function dicasDaEscuta(escutaId: number, medico: User, pacienteId: number): Promise<DicasDeEscuta | undefined> {
+  const guardada = dicasGuardadas.get(escutaId)
+  if (guardada && guardada.ate > Date.now()) return guardada.dicas
+  const paciente = await Patient.find(pacienteId)
+  if (!paciente) return undefined
+  const dicas = await dicasParaEscuta(medico, paciente)
+  if (dicasGuardadas.size > 200) dicasGuardadas.clear()
+  dicasGuardadas.set(escutaId, { dicas, ate: Date.now() + 20 * 60 * 1000 })
+  return dicas
+}
+
+/** Lê o corpo da requisição direto na memória. O áudio nunca toca o disco. */
+async function lerCorpo(req: IncomingMessage, max: number): Promise<Buffer | null> {
+  const partes: Buffer[] = []
+  let total = 0
+  for await (const parte of req) {
+    total += parte.length
+    if (total > max) {
+      // Passou do limite: joga fora o que já chegou e só escoa o resto, para
+      // o navegador receber a resposta em vez de uma conexão cortada.
+      partes.length = 0
+      if (total > max * 4) {
+        req.destroy()
+        return null
+      }
+      continue
+    }
+    partes.push(parte as Buffer)
+  }
+  return total > max ? null : Buffer.concat(partes)
+}
+
+async function segundosDeEscutaHoje(doctorId: number): Promise<number> {
+  const inicio = DateTime.now().setZone(ZONA).startOf('day').toUTC().toSQL()!
+  const r = await db.from('ia_escutas').where('doctor_id', doctorId).where('iniciada_em', '>=', inicio).sum('segundos as s')
+  return Number(r[0].s ?? 0)
+}
 
 /** A consulta precisa ser do médico que está pedindo. A de um colega responde 404. */
 async function consultaDoMedico(id: unknown, user: User) {
@@ -32,7 +88,8 @@ async function consultaDoMedico(id: unknown, user: User) {
 
 async function usoHoje(doctorId: number): Promise<number> {
   const inicio = DateTime.now().setZone(ZONA).startOf('day').toUTC().toSQL()!
-  const r = await db.from('ia_interacoes').where('doctor_id', doctorId).where('created_at', '>=', inicio).count('* as n')
+  // As organizações feitas durante a escuta não gastam este teto: o limite delas são os minutos de escuta.
+  const r = await db.from('ia_interacoes').where('doctor_id', doctorId).whereNot('tipo', 'parcial').where('created_at', '>=', inicio).count('* as n')
   return Number(r[0].n)
 }
 
@@ -90,6 +147,234 @@ export default class IaController {
     const cfg = iaConfig()
     const usados = cfg.ativa ? await usoHoje(auth.getUserOrFail().id) : 0
     return { data: { ativa: cfg.ativa, restanteHoje: Math.max(0, cfg.limiteMedicoDia - usados) } }
+  }
+
+  // ------------------------------------------------------------------
+  // Escuta da consulta pelo microfone
+  //
+  // Travas:
+  //  - Só começa com o consentimento do paciente declarado pelo médico; a
+  //    declaração fica gravada com data, hora e versão do termo.
+  //  - O áudio passa pela memória do servidor a caminho da transcrição e é
+  //    descartado. Não vai para disco, banco nem log.
+  //  - O texto transcrito volta para a aba do médico e também não é gravado:
+  //    só vira prontuário o que ele aceitar, bloco a bloco.
+  //  - Teto de minutos por médico por dia (IA_ESCUTA_MIN_MEDICO_DIA).
+  // ------------------------------------------------------------------
+
+  /** POST /api/ia/consultas/:id/escuta { consentimento: true } */
+  async escutaIniciar(ctx: HttpContext) {
+    const { consentimento, reserva } = await ctx.request.validateUsing(escutaIaValidator)
+    const p = await this.preparar(ctx, { escreve: true })
+    if (!p) return
+    if (consentimento !== true) {
+      return ctx.response.unprocessableEntity({
+        code: 'ESCUTA_SEM_CONSENTIMENTO',
+        error: 'A escuta só começa depois de o paciente ser informado e autorizar.',
+      })
+    }
+    const cfg = iaConfig()
+    const usados = await segundosDeEscutaHoje(p.user.id)
+    if (usados >= cfg.escutaMinutosDia * 60) {
+      return ctx.response.tooManyRequests({ code: 'ESCUTA_LIMITE', error: 'Você atingiu o limite de minutos de escuta por hoje.' })
+    }
+    const agora = new Date()
+    // Uma escuta por consulta de cada vez: a anterior, se ficou aberta, é encerrada.
+    const abertas = await db.from('ia_escutas').where('appointment_id', p.consulta.id).whereNull('encerrada_em').select('id')
+    for (const a of abertas) await fecharVivo(Number(a.id), 0)
+    await db.from('ia_escutas').where('appointment_id', p.consulta.id).whereNull('encerrada_em').update({ encerrada_em: agora })
+    const escuta = await lerConfiguracao('ia.escuta')
+    const [linha] = await db
+      .table('ia_escutas')
+      .insert({
+        clinic_id: p.consulta.clinicId,
+        doctor_id: p.user.id,
+        appointment_id: p.consulta.id,
+        patient_id: p.consulta.patientId,
+        consentimento_em: agora,
+        consentimento_termo: TERMO_ESCUTA,
+        iniciada_em: agora,
+      })
+      .returning('id')
+    return {
+      data: {
+        id: Number(linha.id ?? linha),
+        // O interruptor do admin decide; `reserva` é a tela pedindo trechos depois de o ao vivo falhar.
+        modo: escuta.modo === 'vivo' && !reserva ? 'vivo' : 'trechos',
+        soapAoVivo: escuta.soapAoVivo,
+        parcialS: cfg.parcialS,
+        trechoMaxS: cfg.escutaTrechoS,
+        trechoMinS: Math.max(2, Math.min(15, Math.floor(cfg.escutaTrechoS / 2))),
+        restanteMin: Math.max(0, Math.floor((cfg.escutaMinutosDia * 60 - usados) / 60)),
+      },
+    }
+  }
+
+  /** A escuta precisa ser do médico, estar aberta e a consulta em andamento. */
+  private async escutaAberta(ctx: HttpContext) {
+    const user = ctx.auth.getUserOrFail()
+    const escuta = await db.from('ia_escutas').where('id', Number(ctx.params.id) || 0).where('doctor_id', user.id).first()
+    if (!escuta) {
+      ctx.response.notFound({ error: 'Escuta não encontrada' })
+      return null
+    }
+    return { user, escuta }
+  }
+
+  /**
+   * POST /api/ia/escutas/:id/audio?segundos=N   (corpo: o áudio do trecho)
+   * Devolve o texto do trecho. Nada do áudio fica guardado.
+   */
+  async escutaAudio(ctx: HttpContext) {
+    const tipo = tipoDeAudioAceito(ctx.request.header('content-type'))
+    if (!tipo) return ctx.response.status(415).send({ error: 'Formato de áudio não aceito.' })
+    const e = await this.escutaAberta(ctx)
+    if (!e) return
+    const cfg = iaConfig()
+    if (!cfg.ativa) return ctx.response.serviceUnavailable({ code: 'IA_DESLIGADA', error: 'A IA ainda não está ligada neste servidor.' })
+
+    const velha = Date.now() - new Date(e.escuta.iniciada_em).getTime() > ESCUTA_MAX_HORAS * 3600 * 1000
+    if (e.escuta.encerrada_em || velha) {
+      return ctx.response.conflict({ code: 'ESCUTA_ENCERRADA', error: 'Esta escuta já foi encerrada.' })
+    }
+    const consulta = await Appointment.find(e.escuta.appointment_id)
+    if (!consulta || ENCERRADA.includes(consulta.status)) {
+      return ctx.response.conflict({ code: 'PRONTUARIO_FINALIZADO', error: 'Esta consulta já foi encerrada.' })
+    }
+    if ((await segundosDeEscutaHoje(e.user.id)) >= cfg.escutaMinutosDia * 60) {
+      return ctx.response.tooManyRequests({ code: 'ESCUTA_LIMITE', error: 'Você atingiu o limite de minutos de escuta por hoje.' })
+    }
+
+    const audio = await lerCorpo(ctx.request.request, AUDIO_MAX_BYTES)
+    if (!audio) return ctx.response.status(413).send({ error: 'Trecho de áudio grande demais.' })
+    const segundos = Math.max(1, Math.min(120, Math.round(Number(ctx.request.input('segundos')) || 1)))
+    // Trecho vazio (só o cabeçalho do arquivo): conta o tempo, não chama o provedor.
+    if (audio.length < 600) {
+      await db.from('ia_escutas').where('id', e.escuta.id).increment('segundos', segundos)
+      return { data: { texto: '' } }
+    }
+
+    try {
+      const r = await transcreverAudio(audio, tipo, await dicasDaEscuta(e.escuta.id, e.user, e.escuta.patient_id))
+      await db.rawQuery(
+        'UPDATE ia_escutas SET segundos = segundos + ?, trechos = trechos + 1, caracteres = caracteres + ? WHERE id = ?',
+        [segundos, r.texto.length, e.escuta.id]
+      )
+      return { data: { texto: r.texto } }
+    } catch (erro) {
+      if (erro instanceof IaErro) {
+        await db.rawQuery('UPDATE ia_escutas SET segundos = segundos + ?, falhas = falhas + 1 WHERE id = ?', [segundos, e.escuta.id])
+      }
+      return this.falha(ctx, erro)
+    }
+  }
+
+  /** POST /api/ia/escutas/:id/encerrar */
+  async escutaEncerrar(ctx: HttpContext) {
+    const e = await this.escutaAberta(ctx)
+    if (!e) return
+    // Ao vivo: fecha a fala em andamento e devolve o texto final de todas.
+    const turnos = await fecharVivo(e.escuta.id)
+    dicasGuardadas.delete(e.escuta.id)
+    if (!e.escuta.encerrada_em) {
+      await db.from('ia_escutas').where('id', e.escuta.id).whereNull('encerrada_em').update({ encerrada_em: new Date() })
+    }
+    return { ok: true, data: { turnos } }
+  }
+
+  // ------------------------------------------------------------------
+  // Escuta ao vivo (gpt-live-transcribe)
+  //
+  // O navegador manda o som cru (PCM 16 bits, mono, 24 kHz) em pedaços de
+  // meio segundo e cada resposta já traz as falas que mudaram. A conexão com
+  // a OpenAI fica no servidor (services/ia/vivo.ts). Mesmas travas dos
+  // trechos: consentimento, dono da consulta, consulta em andamento, teto de
+  // minutos, nada de áudio ou texto em disco.
+  // ------------------------------------------------------------------
+
+  /** POST /api/ia/escutas/:id/vivo  · abre (ou reabre) a sessão ao vivo desta escuta */
+  async escutaVivoAbrir(ctx: HttpContext) {
+    const e = await this.escutaAberta(ctx)
+    if (!e) return
+    const cfg = iaConfig()
+    if (!cfg.ativa) return ctx.response.serviceUnavailable({ code: 'IA_DESLIGADA', error: 'A IA ainda não está ligada neste servidor.' })
+    const velha = Date.now() - new Date(e.escuta.iniciada_em).getTime() > ESCUTA_MAX_HORAS * 3600 * 1000
+    if (e.escuta.encerrada_em || velha) {
+      return ctx.response.conflict({ code: 'ESCUTA_ENCERRADA', error: 'Esta escuta já foi encerrada.' })
+    }
+    const consulta = await Appointment.find(e.escuta.appointment_id)
+    if (!consulta || ENCERRADA.includes(consulta.status)) {
+      return ctx.response.conflict({ code: 'PRONTUARIO_FINALIZADO', error: 'Esta consulta já foi encerrada.' })
+    }
+    if ((await lerConfiguracao('ia.escuta')).modo !== 'vivo') {
+      return ctx.response.conflict({ code: 'VIVO_DESLIGADO', error: 'A transcrição ao vivo está desligada.' })
+    }
+    const restantes = cfg.escutaMinutosDia * 60 - (await segundosDeEscutaHoje(e.user.id))
+    if (restantes <= 0) {
+      return ctx.response.tooManyRequests({ code: 'ESCUTA_LIMITE', error: 'Você atingiu o limite de minutos de escuta por hoje.' })
+    }
+    try {
+      const dicas = await dicasDaEscuta(e.escuta.id, e.user, e.escuta.patient_id)
+      await abrirVivo({
+        escutaId: e.escuta.id,
+        doctorId: e.user.id,
+        segundosRestantes: restantes,
+        contexto: dicas?.contexto ?? 'Consulta médica em português do Brasil, conversa entre médico e paciente.',
+        palavras: dicas?.palavras ?? [],
+      })
+      await db.from('ia_escutas').where('id', e.escuta.id).update({ modo: 'vivo' })
+      return { data: { ok: true } }
+    } catch (erro) {
+      if (erro instanceof IaErro) {
+        await db.from('ia_escutas').where('id', e.escuta.id).increment('falhas', 1)
+        return ctx.response.status(erro.status).send({ code: 'VIVO_INDISPONIVEL', error: 'A transcrição ao vivo não abriu agora.' })
+      }
+      throw erro
+    }
+  }
+
+  /**
+   * POST /api/ia/escutas/:id/vivo/audio?fim=1&desde=N   (corpo: PCM 16 bits, mono, 24 kHz)
+   * `fim=1` fecha a fala (a tela detectou uma pausa). Corpo vazio só busca o
+   * texto. Devolve as falas que mudaram desde `desde`.
+   */
+  async escutaVivoAudio(ctx: HttpContext) {
+    const user = ctx.auth.getUserOrFail()
+    const escutaId = Number(ctx.params.id) || 0
+    const tipo = String(ctx.request.header('content-type') ?? '').split(';')[0].trim().toLowerCase()
+    if (tipo !== 'application/octet-stream') return ctx.response.status(415).send({ error: 'Formato de áudio não aceito.' })
+    const pcm = await lerCorpo(ctx.request.request, VIVO_MAX_BYTES)
+    if (!pcm) return ctx.response.status(413).send({ error: 'Pedaço de áudio grande demais.' })
+    const desde = Math.max(0, Math.floor(Number(ctx.request.input('desde')) || 0))
+    try {
+      const contou = await enviarVivo(escutaId, user.id, pcm, ctx.request.input('fim') === '1')
+      // A sessão em memória já garante dono e escuta aberta. A cada poucos
+      // segundos de som, confere no banco se a consulta não foi encerrada por
+      // outro caminho.
+      if (contou) {
+        const linha = await db
+          .from('ia_escutas as e')
+          .join('appointments as a', 'a.id', 'e.appointment_id')
+          .where('e.id', escutaId)
+          .where('e.doctor_id', user.id)
+          .select('e.encerrada_em', 'a.status')
+          .first()
+        if (!linha || linha.encerrada_em || ENCERRADA.includes(linha.status)) {
+          await fecharVivo(escutaId, 0)
+          return ctx.response.conflict({ code: 'ESCUTA_ENCERRADA', error: 'Esta escuta já foi encerrada.' })
+        }
+      }
+      return { data: colherVivo(escutaId, user.id, desde) }
+    } catch (erro) {
+      if (erro instanceof VivoPerdido) {
+        return ctx.response.conflict({ code: 'VIVO_PERDIDO', error: 'A transcrição ao vivo caiu.' })
+      }
+      if (erro instanceof VivoNoLimite) {
+        await fecharVivo(escutaId, 0)
+        return ctx.response.tooManyRequests({ code: 'ESCUTA_LIMITE', error: 'Você atingiu o limite de minutos de escuta por hoje.' })
+      }
+      throw erro
+    }
   }
 
   /**
@@ -158,6 +443,9 @@ export default class IaController {
         ia: {
           ativa: cfg.ativa,
           restanteHoje: cfg.ativa ? Math.max(0, cfg.limiteMedicoDia - (await usoHoje(user.id))) : 0,
+          escutaRestanteMin: cfg.ativa
+            ? Math.max(0, Math.floor((cfg.escutaMinutosDia * 60 - (await segundosDeEscutaHoje(user.id))) / 60))
+            : 0,
         },
         alertas,
         resumo: ultimoResumo ? { ...(json(ultimoResumo.resposta) as object), geradoEm: ultimoResumo.created_at } : null,
@@ -170,7 +458,7 @@ export default class IaController {
   }
 
   /** Confere chave, teto do dia e a consulta antes de qualquer pedido ao modelo. */
-  private async preparar(ctx: HttpContext, opcoes: { escreve: boolean }) {
+  private async preparar(ctx: HttpContext, opcoes: { escreve: boolean; semTeto?: boolean }) {
     const user = ctx.auth.getUserOrFail()
     const cfg = iaConfig()
     if (!cfg.ativa) {
@@ -189,7 +477,7 @@ export default class IaController {
       })
       return null
     }
-    if ((await usoHoje(user.id)) >= cfg.limiteMedicoDia) {
+    if (!opcoes.semTeto && (await usoHoje(user.id)) >= cfg.limiteMedicoDia) {
       ctx.response.tooManyRequests({ code: 'IA_LIMITE', error: 'Você atingiu o limite de pedidos à IA por hoje.' })
       return null
     }
@@ -283,14 +571,48 @@ export default class IaController {
    * gravado: fica só o que o médico aceitar.
    */
   async transcricao(ctx: HttpContext) {
-    const { texto, origem } = await ctx.request.validateUsing(transcricaoIaValidator)
-    const p = await this.preparar(ctx, { escreve: true })
+    const { texto, origem, parcial } = await ctx.request.validateUsing(transcricaoIaValidator)
+    const p = await this.preparar(ctx, { escreve: true, semTeto: parcial === true })
     if (!p) return
+    // Organizar durante a escuta: só com uma escuta aberta nesta consulta, e
+    // não mais que uma vez a cada intervalo. Não gasta o teto de pedidos do
+    // dia (o limite são os minutos de escuta).
+    let escutaParcial: number | null = null
+    if (parcial) {
+      const aberta = await db
+        .from('ia_escutas')
+        .where('appointment_id', p.consulta.id)
+        .where('doctor_id', p.user.id)
+        .whereNull('encerrada_em')
+        .orderBy('id', 'desc')
+        .first()
+      if (!aberta) return ctx.response.conflict({ code: 'ESCUTA_ENCERRADA', error: 'Não há escuta aberta nesta consulta.' })
+      const ultima = await db
+        .from('ia_interacoes')
+        .where('appointment_id', p.consulta.id)
+        .where('tipo', 'parcial')
+        .orderBy('id', 'desc')
+        .first()
+      const minimo = Math.max(5, Math.floor(iaConfig().parcialS * 0.7)) * 1000
+      if (ultima && Date.now() - new Date(ultima.created_at).getTime() < minimo) {
+        return ctx.response.tooManyRequests({ code: 'PARCIAL_CEDO', error: 'O SOAP acabou de ser atualizado.' })
+      }
+      escutaParcial = Number(aberta.id)
+    }
+    const tipoInteracao: TipoInteracao = parcial ? 'parcial' : 'transcricao'
     try {
       const contexto = await montarContexto(p.consulta, p.user, p.paciente)
-      const r = await organizarTranscricao(contexto.texto, texto)
+      // O texto da conversa também vai sem nome, CPF, telefone e e-mail.
+      const r = await organizarTranscricao(contexto.texto, limpador(p.paciente.fullName)(texto, 150000), { parcial: parcial === true })
+      if (escutaParcial) {
+        // A escuta foi encerrada enquanto o modelo respondia: a organização
+        // final vale mais que esta parcial, que é descartada.
+        const ainda = await db.from('ia_escutas').where('id', escutaParcial).whereNull('encerrada_em').first()
+        if (!ainda) return ctx.response.conflict({ code: 'ESCUTA_ENCERRADA', error: 'A escuta foi encerrada.' })
+        await db.from('ia_escutas').where('id', escutaParcial).increment('parciais', 1)
+      }
       const pendentes = await this.guardarSugestoes(p.user, p.consulta.id, 'transcricao', r.dados, r.modelo)
-      await registrar(p.user, p.consulta.id, 'transcricao', {
+      await registrar(p.user, p.consulta.id, tipoInteracao, {
         resposta: { total: r.dados.length, origem: origem ?? 'colado', caracteres: texto.length },
         modelo: r.modelo,
         entrada: r.tokensEntrada,
@@ -298,7 +620,7 @@ export default class IaController {
       })
       return { data: { sugestoes: pendentes, novas: r.dados.length } }
     } catch (e) {
-      if (e instanceof IaErro) await registrar(p.user, p.consulta.id, 'transcricao', { ok: false })
+      if (e instanceof IaErro) await registrar(p.user, p.consulta.id, tipoInteracao, { ok: false })
       return this.falha(ctx, e)
     }
   }
@@ -329,7 +651,9 @@ export default class IaController {
     const { decisao } = await request.validateUsing(decisaoIaValidator)
     const s = await db.from('ia_sugestoes').where('id', Number(params.id) || 0).where('doctor_id', user.id).first()
     if (!s) return response.notFound({ error: 'Sugestão não encontrada' })
-    if (s.status !== 'pendente') return response.conflict({ error: 'Esta sugestão já foi decidida.' })
+    // Durante a escuta as sugestões são refeitas a cada minuto: a que o médico
+    // estava lendo pode ter acabado de ser trocada, e a decisão dele ainda vale.
+    if (s.status !== 'pendente' && s.status !== 'substituida') return response.conflict({ error: 'Esta sugestão já foi decidida.' })
 
     if (decisao === 'aceita') {
       const consulta = await Appointment.find(s.appointment_id)
@@ -341,7 +665,7 @@ export default class IaController {
     const mudou = await db
       .from('ia_sugestoes')
       .where('id', s.id)
-      .where('status', 'pendente')
+      .whereIn('status', ['pendente', 'substituida'])
       .update({ status: decisao, decidida_em: new Date(), medical_record_id: registro?.id ?? s.medical_record_id })
     if (!mudou) return response.conflict({ error: 'Esta sugestão já foi decidida.' })
     return { data: visaoSugestao({ ...s, status: decisao }) }

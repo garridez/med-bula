@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import type { UnwrapNestedRefs } from 'vue'
 import { useIa, type PainelIa, type SugestaoIa } from '~/composables/useIa'
+import { escutaDisponivel, type useEscuta } from '~/composables/useEscuta'
 import { mensagemErro } from '~/utils/erros'
 
 /**
@@ -7,7 +9,8 @@ import { mensagemErro } from '~/utils/erros'
  *
  * - Alertas (alergia na receita, exame pedido antes) são regra fixa: aparecem
  *   mesmo com a IA desligada.
- * - Resumo, sugestões, texto ditado e perguntas usam o modelo de linguagem.
+ * - Resumo, sugestões, escuta pelo microfone, texto ditado e perguntas usam o
+ *   modelo de linguagem.
  *   A IA só propõe: só entra no prontuário o que o médico aceitar.
  */
 const props = defineProps<{
@@ -24,6 +27,15 @@ const props = defineProps<{
   antesDePedir: () => Promise<boolean>
   /** Escreve a sugestão no bloco. Devolve false se não deu. */
   aplicar: (s: SugestaoIa) => boolean
+  /** Escuta pelo microfone. Mora na tela da consulta, para não cair quando esta aba some. */
+  escuta: UnwrapNestedRefs<ReturnType<typeof useEscuta>>
+  /** Encerra a escuta e manda o que foi ouvido virar sugestão por bloco. */
+  organizarEscuta: () => Promise<number>
+  organizandoEscuta: boolean
+  /** Hora da última organização feita durante a escuta (SOAP se formando). */
+  soapAtualizadoEm?: string | null
+  /** Muda quando a tela gravou sugestões novas por fora deste painel. */
+  versaoIa: number
 }>()
 const emit = defineEmits<{
   avisos: [total: number]
@@ -89,6 +101,36 @@ watch(
   }
 )
 onMounted(() => void carregar(true))
+watch(
+  () => props.versaoIa,
+  () => void carregar(true)
+)
+
+// ---- Escuta pelo microfone ----
+const podeOuvir = ref(true)
+onMounted(() => (podeOuvir.value = escutaDisponivel()))
+const escutaRestante = computed(() => painel.value?.ia.escutaRestanteMin ?? null)
+const relogioEscuta = computed(() => {
+  const s = Math.floor(props.escuta.segundos)
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+})
+// O cartão mostra o fim da conversa: o texto firme e, mais claro, a fala que ainda está sendo entendida.
+const trechoFirme = computed(() => {
+  const t = props.escuta.linhas.join(' ')
+  const cabe = Math.max(60, 260 - props.escuta.provisorio.length)
+  return t.length > cabe ? `…${t.slice(-cabe)}` : t
+})
+const trechoOuvido = computed(() => `${trechoFirme.value} ${props.escuta.provisorio}`.trim())
+const duvidas = computed(() => sugestoes.value.filter((s) => s.tipo === 'duvida'))
+const propostas = computed(() => sugestoes.value.filter((s) => s.tipo !== 'duvida'))
+const sobrouTexto = computed(() => props.escuta.estado === 'parada' && props.escuta.texto.trim().length >= 20)
+
+async function ouvir() {
+  await props.escuta.iniciar(props.escuta.consentido)
+}
+async function descartarEscuta() {
+  await props.escuta.descartar()
+}
 onBeforeUnmount(() => espera && clearTimeout(espera))
 
 // O resumo é pedido uma vez, quando o médico abre a aba pela primeira vez.
@@ -238,6 +280,91 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
           <NuxtLink to="/configuracoes#especialidade" class="font-bold text-bula-700 hover:text-bula-800">Trocar</NuxtLink>
         </p>
 
+        <!-- Ouvir a consulta -->
+        <section v-if="!encerrada" class="card p-4 space-y-2.5" aria-label="Ouvir a consulta" data-escuta>
+          <div class="flex items-center gap-2">
+            <span class="selo">IA</span>
+            <h2 class="text-[14px] font-extrabold text-slate-900 flex-1">Ouvir a consulta</h2>
+            <span v-if="escuta.ativa" class="flex items-center gap-1.5 text-[12.5px] font-bold tabular-nums" :class="escuta.estado === 'ouvindo' ? 'text-red-700' : 'text-slate-600'">
+              <span class="w-2 h-2 rounded-full" :class="escuta.estado === 'ouvindo' ? 'bg-red-600 animate-pulse' : 'bg-slate-400'" aria-hidden="true" />
+              {{ escuta.estado === 'ouvindo' ? (escuta.modo === 'vivo' ? 'Ao vivo' : 'Ouvindo') : 'Em pausa' }} · {{ relogioEscuta }}
+            </span>
+          </div>
+
+          <p v-if="!podeOuvir" class="text-[13px] leading-snug text-slate-700">Este navegador não grava áudio. Use o Chrome ou o Edge atualizado.</p>
+
+          <!-- Organizando o que foi ouvido -->
+          <p v-else-if="organizandoEscuta || escuta.estado === 'encerrando'" class="text-[13px] text-slate-700" role="status">Organizando no SOAP o que foi ouvido…</p>
+
+          <!-- Ligada -->
+          <template v-else-if="escuta.ativa">
+            <div class="h-1.5 rounded-full bg-slate-200 overflow-hidden" aria-hidden="true">
+              <div class="h-full rounded-full bg-red-600 transition-[width] duration-100" :style="{ width: `${Math.round(escuta.nivel * 100)}%` }" />
+            </div>
+            <p v-if="trechoOuvido" class="text-[12.5px] leading-snug text-slate-800 max-h-[4.6rem] overflow-hidden" data-escuta-texto>
+              {{ trechoFirme }} <span v-if="escuta.provisorio" class="text-slate-500" data-escuta-provisorio>{{ escuta.provisorio }}</span>
+            </p>
+            <p v-else class="text-[12.5px] leading-snug text-slate-600">
+              {{ escuta.modo === 'vivo' ? 'O texto aparece aqui enquanto vocês conversam.' : 'O texto aparece aqui a cada pausa da conversa.' }}
+            </p>
+            <p v-if="escuta.soapAoVivo" class="text-[12px] leading-snug text-slate-600" data-soap-ao-vivo>
+              {{ soapAtualizadoEm ? `SOAP atualizado às ${soapAtualizadoEm}. As sugestões abaixo vão se completando.` : 'O SOAP vai se formando nas sugestões abaixo durante a consulta.' }}
+            </p>
+            <p v-if="escuta.aviso" class="text-[12px] leading-snug text-amber-800" data-escuta-aviso>{{ escuta.aviso }}</p>
+            <label v-if="escuta.microfones.length > 1" class="block">
+              <span class="sr-only">Microfone</span>
+              <select class="input !py-1.5 text-[13px]" :value="escuta.microfoneId" @change="escuta.trocarMicrofone(($event.target as HTMLSelectElement).value)">
+                <option v-for="m in escuta.microfones" :key="m.id" :value="m.id">{{ m.nome }}</option>
+              </select>
+            </label>
+            <div class="flex gap-2">
+              <button v-if="escuta.estado === 'ouvindo'" type="button" class="botao border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" @click="escuta.pausar()">Pausar</button>
+              <button v-else type="button" class="botao border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" @click="escuta.retomar()">Retomar</button>
+              <button type="button" class="botao flex-1 bg-marinho-900 text-white hover:bg-marinho-800" @click="organizarEscuta()">Encerrar e organizar no SOAP</button>
+            </div>
+            <button type="button" class="text-[12.5px] font-bold text-slate-600 hover:text-slate-900" @click="descartarEscuta">Parar e descartar o que foi ouvido</button>
+            <p v-if="escuta.trechosPerdidos" class="text-[12px] leading-snug text-amber-800">
+              {{ escuta.trechosPerdidos === 1 ? '1 trecho não foi entendido' : `${escuta.trechosPerdidos} trechos não foram entendidos` }} por falha de conexão ou da IA. Confira o registro.
+            </p>
+          </template>
+
+          <!-- Parou, mas o texto ainda não virou sugestão -->
+          <template v-else-if="sobrouTexto">
+            <p class="text-[13px] leading-snug text-slate-800">O que foi ouvido ainda não virou sugestão.</p>
+            <p class="text-[12.5px] leading-snug text-slate-700 max-h-[4.6rem] overflow-hidden">{{ trechoOuvido }}</p>
+            <div class="flex gap-2">
+              <button type="button" class="botao flex-1 bg-marinho-900 text-white hover:bg-marinho-800" @click="organizarEscuta()">Organizar no SOAP</button>
+              <button type="button" class="botao border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" @click="escuta.limpar()">Descartar</button>
+            </div>
+          </template>
+
+          <!-- Desligada -->
+          <template v-else>
+            <p class="text-[13px] leading-snug text-slate-700">
+              O microfone da sala ouve a conversa e a IA separa em S, O, A e P. Você aceita bloco a bloco.
+            </p>
+            <label class="flex items-start gap-2 text-[12.5px] leading-snug text-slate-800 cursor-pointer">
+              <input v-model="escuta.consentido" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 text-marinho-900 focus:ring-marinho-900" />
+              <span>Informei o paciente de que a consulta será ouvida pelo microfone para preencher o prontuário, e ele autorizou.</span>
+            </label>
+            <button
+              type="button"
+              class="botao w-full bg-marinho-900 text-white hover:bg-marinho-800"
+              :disabled="!escuta.consentido || escuta.estado === 'pedindo' || escutaRestante === 0"
+              @click="ouvir"
+            >
+              <svg class="w-4 h-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+              {{ escuta.estado === 'pedindo' ? 'Abrindo o microfone…' : 'Ouvir a consulta' }}
+            </button>
+            <p v-if="escutaRestante === 0" class="text-[12px] leading-snug text-amber-800">O limite de escuta de hoje foi atingido.</p>
+            <p v-else-if="escutaRestante !== null && escutaRestante < 30" class="text-[12px] leading-snug text-slate-600">Restam {{ escutaRestante }} min de escuta hoje.</p>
+            <p class="text-[11.5px] leading-snug text-slate-600">
+              O áudio vai para a OpenAI só para virar texto. O med.bula não guarda o áudio nem a conversa: fica o que você aceitar. A confirmação acima fica registrada com data e hora.
+            </p>
+          </template>
+          <p v-if="escuta.erro" class="text-[12.5px] leading-snug font-semibold text-red-700" role="alert">{{ escuta.erro }}</p>
+        </section>
+
         <!-- Antes de começar -->
         <section class="card p-4 space-y-2">
           <div class="flex items-center gap-2">
@@ -268,7 +395,13 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
             <span class="selo">IA</span>
             <h2 class="text-[14px] font-extrabold text-slate-900 flex-1">Sugestões para este registro</h2>
           </div>
-          <div v-for="s in sugestoes" :key="s.id" class="rounded-xl border border-marinho-100 bg-[#eef2fb] px-3 py-2.5">
+          <!-- Pontos que a IA não conseguiu atribuir com segurança -->
+          <div v-for="d in duvidas" :key="d.id" class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5" data-duvida>
+            <p class="text-[13px] font-bold text-amber-900">Conferir com o paciente</p>
+            <p class="text-[13px] leading-snug text-amber-950 mt-0.5">{{ d.texto }}</p>
+            <button type="button" class="botao mt-2 border border-amber-400 bg-white text-amber-900 hover:bg-amber-100" :disabled="decidindo === d.id" @click="decidir(d, 'ignorada')">Já conferi</button>
+          </div>
+          <div v-for="s in propostas" :key="s.id" class="rounded-xl border border-marinho-100 bg-[#eef2fb] px-3 py-2.5">
             <p class="text-[13px] font-bold text-slate-900">{{ s.titulo }}<span v-if="s.tipo === 'cid' && s.dados?.code" class="font-extrabold"> · {{ s.dados.code }} {{ s.dados.description }}</span></p>
             <p class="text-[13px] leading-snug text-slate-800 whitespace-pre-wrap mt-0.5">{{ s.texto }}</p>
             <div class="flex gap-2 mt-2">

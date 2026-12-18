@@ -6,7 +6,8 @@ import { useMedicalRecords } from '~/composables/useMedicalRecords'
 import { useProntuarioRegistro } from '~/composables/useProntuarioRegistro'
 import { useProntuarioModelos, type ListaDeModelos, type ModeloProntuario } from '~/composables/useProntuarioModelos'
 import { usePatientHistory } from '~/composables/usePatientHistory'
-import type { SugestaoIa } from '~/composables/useIa'
+import { useIa, type SugestaoIa } from '~/composables/useIa'
+import { useEscuta } from '~/composables/useEscuta'
 import {
   clonar,
   todosOsBlocos,
@@ -341,6 +342,115 @@ onBeforeUnmount(() => window.removeEventListener('keydown', aoTeclarNaTela))
 // ---- Coluna da direita: Paciente | IA ----
 const abaLateral = ref<'paciente' | 'ia'>('paciente')
 const avisosIa = ref(0)
+
+// ---- Escuta pelo microfone ----
+// Mora aqui, e não na aba da IA, para continuar ouvindo quando a coluna da
+// direita vira a biblioteca (Personalizar).
+const iaApi = useIa()
+const escuta = reactive(useEscuta(() => appointment.value?.id ?? 0))
+const versaoIa = ref(0)
+const organizandoEscuta = ref(false)
+const relogioEscuta = computed(() => {
+  const s = Math.floor(escuta.segundos)
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+})
+
+/**
+ * Encerra a escuta (se estiver ligada) e manda o que foi ouvido virar sugestão
+ * por bloco. Devolve quantas sugestões novas; -1 se falhou (o texto fica na
+ * tela para tentar de novo).
+ */
+async function organizarEscuta(): Promise<number> {
+  if (!appointment.value || organizandoEscuta.value) return 0
+  organizandoEscuta.value = true
+  try {
+    const t = (await escuta.encerrar()).trim()
+    if (t.length < 20) {
+      escuta.limpar()
+      aviso.info('A escuta não entendeu nenhuma fala.')
+      return 0
+    }
+    await saveRecord()
+    const res = await iaApi.transcricao(appointment.value.id, t, 'microfone')
+    escuta.limpar()
+    versaoIa.value++
+    if (!res.data.novas) aviso.info('A IA não encontrou conteúdo clínico no que foi ouvido.')
+    return res.data.novas
+  } catch (e: any) {
+    aviso.erro(mensagemErro(e, 'A IA não conseguiu organizar o que foi ouvido. O texto continua na aba IA: tente de novo.'))
+    return -1
+  } finally {
+    organizandoEscuta.value = false
+  }
+}
+
+// ---- SOAP se formando durante a escuta ----
+// Enquanto ouve, a cada intervalo (e só se houver fala nova) o que já foi
+// entendido é organizado em S, O, A e P. As sugestões antigas da escuta dão
+// lugar às novas; o que o médico já aceitou fica no registro e não se repete.
+const soapAtualizadoEm = ref<string | null>(null)
+let parcialEmCurso = false
+let ultimaParcial = 0
+let tamanhoNaUltimaParcial = 0
+async function organizarParcial() {
+  const id = appointment.value?.id
+  if (!id || parcialEmCurso || organizandoEscuta.value) return
+  if (!escuta.ativa || !escuta.soapAoVivo || encerrada.value || travado.value) return
+  const firme = escuta.linhas.join('\n').trim()
+  if (Date.now() - ultimaParcial < escuta.parcialS * 1000) return
+  if (firme.length < 60 || firme.length - tamanhoNaUltimaParcial < 80) return
+  parcialEmCurso = true
+  ultimaParcial = Date.now()
+  try {
+    await saveRecord()
+    if (!escuta.ativa) return
+    await iaApi.transcricao(id, firme, 'microfone', true)
+    tamanhoNaUltimaParcial = firme.length
+    soapAtualizadoEm.value = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    versaoIa.value++
+  } catch {
+    // Parcial que falha não incomoda o médico: a próxima tenta de novo e o fim da escuta organiza tudo.
+  } finally {
+    parcialEmCurso = false
+  }
+}
+let vigiaDaParcial: ReturnType<typeof setInterval> | null = null
+watch(
+  () => escuta.ativa,
+  (ligada) => {
+    if (vigiaDaParcial) clearInterval(vigiaDaParcial)
+    vigiaDaParcial = null
+    if (ligada) {
+      ultimaParcial = Date.now()
+      tamanhoNaUltimaParcial = 0
+      soapAtualizadoEm.value = null
+      vigiaDaParcial = setInterval(() => void organizarParcial(), 3000)
+    }
+  }
+)
+onBeforeUnmount(() => vigiaDaParcial && clearInterval(vigiaDaParcial))
+
+// Fechar ou recarregar a aba com a escuta ligada perde o que foi ouvido.
+function aoFecharComEscuta(ev: BeforeUnloadEvent) {
+  if (!escuta.ativa && escuta.texto.trim().length < 20) return
+  ev.preventDefault()
+  ev.returnValue = ''
+}
+onMounted(() => window.addEventListener('beforeunload', aoFecharComEscuta))
+// Saiu da consulta (Minimizar, menu): o microfone desliga na hora e o que foi
+// ouvido vira sugestão, esperando na aba IA desta consulta.
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', aoFecharComEscuta)
+  escuta.destruir()
+  const id = appointment.value?.id
+  const ligada = escuta.ativa
+  if (!id || (!ligada && escuta.texto.trim().length < 20)) return
+  if (ligada) aviso.info('A escuta foi desligada. O que foi ouvido fica como sugestão na aba IA desta consulta.')
+  void escuta
+    .encerrar()
+    .then((t) => (t.trim().length >= 20 ? iaApi.transcricao(id, t.trim(), 'microfone') : undefined))
+    .catch(() => undefined)
+})
 const versaoDocumentos = ref(0)
 const rascunhoDaReceita = computed(() =>
   prescriptionItems.value
@@ -791,6 +901,16 @@ async function cancelDocument(doc: Document) {
 // --- Finalizar o atendimento ---
 async function finish() {
   if (!appointment.value) return
+  // Escuta ligada (ou texto ouvido ainda solto): primeiro vira sugestão, e o
+  // médico revisa antes de fechar o prontuário.
+  if (escuta.ativa || escuta.texto.trim().length >= 20) {
+    const novas = await organizarEscuta()
+    if (novas !== 0) {
+      abaLateral.value = 'ia'
+      if (novas > 0) aviso.info('A escuta foi encerrada. Revise as sugestões na aba IA e finalize em seguida.')
+      return
+    }
+  }
   if (!(await saveRecord())) return
 
   const semAssinatura = documents.value.filter((d) => d.status === 'awaiting_signature').length
@@ -957,6 +1077,18 @@ definePageMeta({ layout: false })
         <span v-else-if="travado" class="text-[13px] font-semibold text-slate-700">Prontuário finalizado</span>
         <span v-else-if="recordSaved && record" class="text-[13px] font-semibold text-emerald-700">Prontuário salvo</span>
         <AssinaturaAtiva />
+        <button
+          v-if="escuta.ativa"
+          type="button"
+          class="flex items-center gap-2 text-sm font-bold rounded-xl px-3.5 h-11 tabular-nums"
+          :class="escuta.estado === 'ouvindo' ? 'text-red-700 bg-red-50 hover:bg-red-100' : 'text-slate-700 bg-slate-100 hover:bg-slate-200'"
+          title="Abrir a escuta na aba IA"
+          data-escuta-selo
+          @click="abaLateral = 'ia'"
+        >
+          <span class="w-2 h-2 rounded-full" :class="escuta.estado === 'ouvindo' ? 'bg-red-600 animate-pulse' : 'bg-slate-400'" aria-hidden="true" />
+          {{ escuta.estado === 'ouvindo' ? 'Ouvindo' : 'Escuta em pausa' }} · {{ relogioEscuta }}
+        </button>
 
         <template v-if="emAtendimento">
           <span class="flex items-center gap-2 text-sm font-bold text-emerald-700 bg-emerald-50 rounded-xl px-3.5 h-11 tabular-nums">
@@ -1339,6 +1471,11 @@ definePageMeta({ layout: false })
               :especialidade="especialidadeDoMedico"
               :antes-de-pedir="saveRecord"
               :aplicar="aplicarSugestao"
+              :escuta="escuta"
+              :organizar-escuta="organizarEscuta"
+              :organizando-escuta="organizandoEscuta"
+              :soap-atualizado-em="soapAtualizadoEm"
+              :versao-ia="versaoIa"
               @avisos="avisosIa = $event"
               @alerta="abaLateral = 'ia'"
               @abrir-receita="activeTab = 'prescription'"

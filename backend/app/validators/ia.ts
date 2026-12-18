@@ -11,9 +11,12 @@ export const resumoIaValidator = vine.compile(vine.object({ refazer: vine.boolea
 
 export const transcricaoIaValidator = vine.compile(
   vine.object({
-    texto: vine.string().trim().minLength(20).maxLength(30000),
-    /** De onde veio o texto. 'telefone' fica reservado para a escuta pelo celular. */
-    origem: vine.enum(['ditado', 'colado', 'telefone']).optional(),
+    // Uma hora de conversa passa de 50 mil caracteres.
+    texto: vine.string().trim().minLength(20).maxLength(150000),
+    /** De onde veio o texto. 'microfone' é a escuta da consulta; 'telefone' fica reservado. */
+    origem: vine.enum(['ditado', 'colado', 'microfone', 'telefone']).optional(),
+    /** A consulta ainda está sendo ouvida: organiza o que já deu, sem gastar o teto de pedidos do dia. */
+    parcial: vine.boolean().optional(),
   })
 )
 
@@ -22,3 +25,23 @@ export const perguntaIaValidator = vine.compile(
 )
 
 export const decisaoIaValidator = vine.compile(vine.object({ decisao: vine.enum(['aceita', 'ignorada']) }))
+
+/**
+ * Ligar a escuta: o médico declara que o paciente foi informado e autorizou.
+ * Sem `consentimento: true` a escuta não começa.
+ */
+export const escutaIaValidator = vine.compile(
+  vine.object({
+    consentimento: vine.boolean(),
+    /** A tela caiu do modo ao vivo e pede a transcrição por trechos. */
+    reserva: vine.boolean().optional(),
+  })
+)
+
+/** Interruptores da escuta, no admin. */
+export const configEscutaValidator = vine.compile(
+  vine.object({
+    modo: vine.enum(['vivo', 'trechos']).optional(),
+    soapAoVivo: vine.boolean().optional(),
+  })
+)

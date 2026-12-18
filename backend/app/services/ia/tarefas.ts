@@ -64,8 +64,9 @@ Tarefa: resumo "antes de começar". Em até 3 frases curtas, diga o que o médic
 
 // ------------------------------------------------------------- sugestões
 export interface SugestaoIa {
-  bloco: 'S' | 'O' | 'A' | 'P'
-  tipo: 'texto' | 'cid' | 'orientacao' | 'vitais'
+  /** `null` só no tipo `duvida`, que não pertence a um bloco. */
+  bloco: 'S' | 'O' | 'A' | 'P' | null
+  tipo: 'texto' | 'cid' | 'orientacao' | 'vitais' | 'duvida'
   titulo: string
   texto: string
   dados?: Record<string, unknown> | null
@@ -135,11 +136,21 @@ Leve em conta a especialidade do médico e o tipo de consulta. Se o registro est
 
 // ------------------------------------------------------------ transcrição
 /**
- * Texto da consulta (ditado, colado ou, no futuro, transcrito do telefone)
- * distribuído pelos blocos do SOAP. Vira sugestão: o médico aceita bloco a
- * bloco. O texto de entrada não é gravado.
+ * Texto da consulta (ditado, colado ou ouvido pelo microfone) distribuído
+ * pelos blocos do SOAP. Vira sugestão: o médico aceita bloco a bloco. O texto
+ * de entrada não é gravado.
+ *
+ * A conversa ouvida chega sem marcar quem fala. O modelo deduz pelo conteúdo
+ * e, quando um dado clínico importante fica sem dono claro, devolve em
+ * "duvidas" em vez de escrever como fato.
+ *
+ * `parcial`: a consulta ainda está acontecendo (SOAP se formando ao vivo).
  */
-export async function organizarTranscricao(contexto: string, transcricao: string): Promise<RespostaJson<SugestaoIa[]>> {
+export async function organizarTranscricao(
+  contexto: string,
+  transcricao: string,
+  opcoes: { parcial?: boolean } = {}
+): Promise<RespostaJson<SugestaoIa[]>> {
   const r = await pedirJson<any>({
     nome: 'organizar_consulta_em_soap',
     sistema: `${BASE}
@@ -149,7 +160,23 @@ Tarefa: você recebe o texto de uma consulta (ditado pelo médico ou transcrito 
 - Use só o que está no texto da consulta. O contexto serve para entender, não para completar. Bloco sem conteúdo no texto fica de fora.
 - Não registre conversa social nem dado de terceiros que não importe ao caso.
 - Se o texto trouxer medidas (pressão, frequência, temperatura, saturação, peso, altura), devolva em "vitais" só as que foram ditas, em números.
-- Se a hipótese não foi dita, não crie uma.`,
+- Se a hipótese não foi dita, não crie uma.
+- O registro atual desta consulta está no contexto. Não repita o que já está escrito nele: devolva só o que falta acrescentar.
+
+Quem está falando: quando o texto vem de uma conversa ouvida, ele chega sem marcar quem fala e cada linha é um trecho de fala. Deduza pelo conteúdo e pela sequência:
+- O médico pergunta, examina, explica, formula hipótese e orienta. O paciente responde, relata sintomas, hábitos e o que usa. Acompanhante fala do paciente em terceira pessoa.
+- Pergunta do médico não é achado: "tem febre?" só vira dado com a resposta. Resposta negativa também é dado ("nega febre").
+- Remédio que o paciente diz usar vai para S (em uso). Remédio que o médico decide prescrever, manter, ajustar ou suspender vai para P.
+- Se algo foi corrigido durante a conversa, vale a última versão. Hipótese que o médico levantou e descartou não entra em A.
+- Queixa ou doença de outra pessoa (do acompanhante, de um familiar) não é do paciente; antecedente familiar só entra quando dito como tal.
+- A transcrição pode errar nomes parecidos. Se um termo não faz sentido e o contexto da ficha traz um nome compatível (remédio, alergia, diagnóstico), use o da ficha.
+- Quando um dado clinicamente importante (alergia, remédio, dose, sintoma de alarme, medida) aparece mas não dá para saber com segurança quem disse, de quem é ou qual o valor, não escreva como fato: descreva em "duvidas", em uma frase curta que o médico possa conferir com o paciente. No máximo 3, só o que muda conduta.${
+      opcoes.parcial
+        ? `
+
+A consulta ainda está em andamento: o texto pode acabar no meio de uma fala. Organize o que já está claro e não conclua o que ainda não foi dito. É normal A e P ficarem de fora no começo.`
+        : ''
+    }`,
     usuario: `${contexto}\n\n## Texto da consulta\n${transcricao}`,
     esquema: {
       type: 'object',
@@ -174,6 +201,12 @@ Tarefa: você recebe o texto de uma consulta (ditado pelo médico ou transcrito 
             weight: { type: 'number', description: 'kg' },
             height: { type: 'number', description: 'cm' },
           },
+        },
+        duvidas: {
+          type: 'array',
+          maxItems: 3,
+          description: 'Pontos clinicamente importantes que não deu para atribuir com segurança',
+          items: { type: 'string' },
         },
       },
       required: ['blocos'],
@@ -208,6 +241,10 @@ Tarefa: você recebe o texto de uma consulta (ditado pelo médico ou transcrito 
       texto: Object.entries(vitais).map(([k, x]) => `${k}: ${x}`).join('; '),
       dados: vitais,
     })
+  }
+  for (const d of (Array.isArray(r.dados?.duvidas) ? r.dados.duvidas : []).slice(0, 3)) {
+    const texto = txt(d, 300)
+    if (texto) sugestoes.push({ bloco: null, tipo: 'duvida', titulo: 'Conferir com o paciente', texto })
   }
   return { ...r, dados: sugestoes }
 }

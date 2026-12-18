@@ -24,6 +24,7 @@ const I = {
   secretarias: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM5 21a7 7 0 0 1 14 0',
   clinicas: 'M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M16 9h2a2 2 0 0 1 2 2v10M3 21h18M8 7h4M8 11h4M8 15h4',
   metricas: 'M3 3v18h18M7 15l4-4 3 3 5-6',
+  ia: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3M8 21h8',
   planos: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01',
   sncr: 'M9 3h6a1 1 0 0 1 1 1v2H8V4a1 1 0 0 1 1-1zM8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 13l2 2 4-4',
   contatos: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6',
@@ -55,6 +56,7 @@ const plataforma = computed<NavItem[]>(() => [
   { label: 'Planos', path: '/admin/planos', icon: I.planos, show: () => auth.isSuperAdmin },
   { label: 'Contatos', path: '/admin/contatos', icon: I.contatos, show: () => auth.isSuperAdmin },
   { label: 'Métricas', path: '/admin/metricas', icon: I.metricas, show: () => auth.isSuperAdmin },
+  { label: 'IA', path: '/admin/ia', icon: I.ia, show: () => auth.isSuperAdmin },
 ])
 
 const grupos = computed(() =>

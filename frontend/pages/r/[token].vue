@@ -54,6 +54,40 @@ const dispensedInfo = ref<{ cnpjFormatted: string } | null>(null)
 const pdfPath = ref<string | null>(null)
 const verified = ref(false)
 
+/*
+ | O PDF vem da API (api-med.bula.com.br), que é outra origem. O Cloudflare põe
+ | `X-Frame-Options: SAMEORIGIN` em toda resposta da zona, então o navegador se
+ | recusa a mostrar a URL da API dentro do iframe ("O Firefox não pode abrir
+ | esta página"). A página baixa o arquivo e mostra por um endereço blob:
+ | criado por ela mesma, que é da mesma origem e não tem esse cabeçalho.
+ */
+const pdfBlobUrl = ref<string | null>(null)
+const pdfFalhou = ref(false)
+const pdfFrame = ref<HTMLIFrameElement | null>(null)
+
+function liberarPdf() {
+  if (pdfBlobUrl.value) URL.revokeObjectURL(pdfBlobUrl.value)
+  pdfBlobUrl.value = null
+}
+
+async function carregarPdf(url: string) {
+  liberarPdf()
+  pdfFalhou.value = false
+  try {
+    const r = await fetch(url, { credentials: 'omit' })
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    const dados = await r.blob()
+    pdfBlobUrl.value = URL.createObjectURL(new Blob([dados], { type: 'application/pdf' }))
+  } catch {
+    pdfFalhou.value = true
+  }
+}
+
+watch(pdfPath, (url) => {
+  if (import.meta.client && url) carregarPdf(url)
+})
+onBeforeUnmount(liberarPdf)
+
 async function loadMeta() {
   loading.value = true
   errorLoad.value = null
@@ -114,17 +148,33 @@ async function onDispense() {
 
 
 function printPdf() {
-  if (import.meta.client && pdfPath.value) {
-    const w = window.open(pdfPath.value, '_blank')
-    if (w) {
-      w.addEventListener('load', () => {
-        try {
-          w.print()
-        } catch {
-          /* alguns browsers bloqueiam */
-        }
-      })
+  if (!import.meta.client) return
+  // 1) Imprime o que já está na tela (iframe da mesma origem).
+  const janela = pdfFrame.value?.contentWindow
+  if (pdfBlobUrl.value && janela) {
+    try {
+      janela.focus()
+      janela.print()
+      return
+    } catch {
+      // Alguns navegadores não deixam imprimir o visualizador de PDF de dentro
+      // da página: abre numa aba e tenta lá.
     }
+  }
+  const alvo = pdfBlobUrl.value ?? pdfPath.value
+  if (!alvo) return
+  const w = window.open(alvo, '_blank')
+  if (!w) return
+  try {
+    w.addEventListener('load', () => {
+      try {
+        w.print()
+      } catch {
+        /* o paciente imprime pela própria aba */
+      }
+    })
+  } catch {
+    /* aba de outra origem: o paciente imprime por ela */
   }
 }
 
@@ -194,15 +244,33 @@ const titleByType = computed(() => {
 
           <div class="card overflow-hidden">
             <iframe
-              :src="pdfPath"
+              v-if="pdfBlobUrl"
+              ref="pdfFrame"
+              :src="pdfBlobUrl"
+              title="Documento em PDF"
               class="w-full bg-white"
               style="height: 70vh"
               frameborder="0"
             />
+            <div
+              v-else
+              class="flex flex-col items-center justify-center gap-2 px-6 text-center text-sm text-slate-600"
+              style="height: 70vh"
+              role="status"
+            >
+              <template v-if="pdfFalhou">
+                <p class="font-semibold text-slate-800">Não foi possível mostrar o documento aqui.</p>
+                <p>Toque em <strong>Abrir o PDF</strong> para ver ou baixar.</p>
+                <button type="button" class="btn-secondary mt-2" @click="pdfPath && carregarPdf(pdfPath)">
+                  Tentar de novo
+                </button>
+              </template>
+              <p v-else>Carregando o documento…</p>
+            </div>
           </div>
 
           <div class="grid grid-cols-2 gap-2">
-            <a :href="pdfPath" target="_blank" class="btn-secondary !py-3 justify-center">
+            <a :href="pdfBlobUrl ?? pdfPath" target="_blank" rel="noopener" class="btn-secondary !py-3 justify-center">
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />

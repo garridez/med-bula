@@ -130,6 +130,21 @@ export interface UpdateUserBody {
   isActive?: boolean
 }
 
+/** Painel do dono: interruptores da IA e consumo da escuta. */
+export interface AdminIaUso {
+  escutas: number
+  minutos: number
+  falhas: number
+  parciais: number
+  custoUsd: number
+}
+export interface AdminIa {
+  escuta: { modo: 'vivo' | 'trechos'; soapAoVivo: boolean }
+  ia: { ativa: boolean; modelo: string; modeloTrechos: string; modeloVivo: string; escutaMinutosDia: number; parcialS: number }
+  precoUsdPorMinuto: { vivo: number; trechos: number }
+  uso: { hoje: Record<'vivo' | 'trechos', AdminIaUso>; dias30: Record<'vivo' | 'trechos', AdminIaUso> }
+}
+
 export function useAdmin() {
   const api = useApi()
   return {
@@ -160,6 +175,8 @@ export function useAdmin() {
         { userId }
       ),
     metrics: () => api.get<AdminMetrics>('/api/admin/metrics'),
+    ia: () => api.get<{ data: AdminIa }>('/api/admin/ia'),
+    updateIa: (body: Partial<AdminIa['escuta']>) => api.patch<{ data: { escuta: AdminIa['escuta'] } }>('/api/admin/ia', body),
     showUser: (id: number) => api.get<{ data: AdminUser }>(`/api/admin/users/${id}`),
     updateUser: (id: number, body: UpdateUserBody) =>
       api.patch<{ data: AdminUser }>(`/api/admin/users/${id}`, body),

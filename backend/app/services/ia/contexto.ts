@@ -195,3 +195,53 @@ export async function montarContexto(consulta: Appointment, medico: User, pacien
 
   return { texto: L.join('\n').slice(0, 40000), fontes }
 }
+
+// ------------------------------------------------------------------ escuta
+export interface DicasDeEscuta {
+  /** Uma frase sobre o cenário, sem dado que identifique o paciente. */
+  contexto: string
+  /** Termos que podem ser ditos na consulta (remédios, alergias, diagnósticos). */
+  palavras: string[]
+}
+
+/**
+ * Dicas para a transcrição acertar os nomes difíceis: os remédios, alergias e
+ * diagnósticos que já estão na ficha e nas receitas deste paciente. São só
+ * termos clínicos soltos; nome, CPF, telefone e e-mail não entram.
+ */
+export async function dicasParaEscuta(medico: User, paciente: Patient): Promise<DicasDeEscuta> {
+  const limpa = limpador(paciente.fullName)
+  const esp = especialidadePrincipal(medico)
+  const palavras = new Set<string>()
+  const colher = (texto: unknown) => {
+    for (const parte of String(texto ?? '').split(/[,;\n\/]+| e /)) {
+      // Fica o nome, sem dose nem posologia: "Losartana 50 mg 1x ao dia" vira "Losartana".
+      const termo = limpa(parte, 80)
+        .replace(/\[(paciente|removido)\]/g, ' ')
+        .replace(/\(.*?\)/g, ' ')
+        .split(/\s+\d/)[0]
+        .replace(/[^\p{L}\p{N} .+-]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      if (termo.length >= 3 && termo.length <= 40 && termo.split(' ').length <= 4 && !/^(nega|sem|nenhum|não|nao)\b/i.test(termo)) {
+        palavras.add(termo)
+      }
+    }
+  }
+  colher(paciente.medicationsInUse)
+  colher(paciente.allergies)
+  for (const d of paciente.diagnoses ?? []) colher(d.description)
+
+  const receitas = await Document.query()
+    .where('patient_id', paciente.id)
+    .where('type', 'prescription')
+    .whereNot('status', 'cancelled')
+    .orderBy('created_at', 'desc')
+    .limit(8)
+  for (const item of itensDeReceita(receitas)) colher(item.texto.split('\n')[0])
+
+  return {
+    contexto: `Consulta médica em português do Brasil${esp.nome ? `, ${esp.nome}` : ''}. Conversa entre médico e paciente, às vezes com acompanhante.`,
+    palavras: [...palavras].slice(0, 60),
+  }
+}

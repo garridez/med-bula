@@ -72,6 +72,15 @@ export default await Env.create(new URL('../', import.meta.url), {
   IA_TIMEOUT_MS: Env.schema.number.optional(),
   // Teto de pedidos à IA por médico por dia.
   IA_LIMITE_MEDICO_DIA: Env.schema.number.optional(),
+  // Escuta da consulta pelo microfone: modelo de fala para texto (padrão
+  // gpt-transcribe), teto de minutos por médico por dia (padrão 240) e
+  // tamanho máximo de cada trecho de áudio em segundos (padrão 40).
+  IA_TRANSCRICAO_MODEL: Env.schema.string.optional(),
+  IA_ESCUTA_MIN_MEDICO_DIA: Env.schema.number.optional(),
+  IA_ESCUTA_TRECHO_S: Env.schema.number.optional(),
+  IA_VIVO_MODEL: Env.schema.string.optional(),
+  IA_VIVO_DELAY: Env.schema.string.optional(),
+  IA_ESCUTA_PARCIAL_S: Env.schema.number.optional(),
 
   // Arquivos (imagens e anexos). 'local' em dev, 's3' em produção.
   // No S3 não há chave de acesso: a credencial é o papel da instância EC2.

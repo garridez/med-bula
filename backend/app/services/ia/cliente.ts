@@ -12,6 +12,8 @@ import logger from '@adonisjs/core/services/logger'
  *                gpt-6-luna.
  *   IA_BASE_URL  outro endereço compatível com a API da OpenAI (ou o
  *                servidor falso dos testes). Padrão: https://api.openai.com
+ *   IA_TRANSCRICAO_MODEL  fala para texto, na escuta da consulta. Padrão:
+ *                gpt-transcribe.
  *
  * Nada do que vai ou volta é escrito em log: é dado clínico. O log leva só
  * o tipo do erro e o status.
@@ -36,6 +38,18 @@ export interface IaConfig {
   esforco: string | null
   timeoutMs: number
   limiteMedicoDia: number
+  /** Modelo de fala para texto (escuta da consulta). */
+  modeloTranscricao: string
+  /** Teto de minutos de escuta por médico por dia. */
+  escutaMinutosDia: number
+  /** Tamanho máximo de cada trecho de áudio, em segundos. */
+  escutaTrechoS: number
+  /** Modelo da transcrição ao vivo. */
+  modeloVivo: string
+  /** Quanto o modelo ao vivo espera por contexto antes de soltar o texto: minimal, low, medium, high, xhigh. */
+  vivoDelay: string
+  /** Intervalo mínimo, em segundos, entre duas organizações do SOAP durante a escuta. */
+  parcialS: number
 }
 
 export function iaConfig(): IaConfig {
@@ -48,6 +62,12 @@ export function iaConfig(): IaConfig {
     esforco: (env.get('IA_REASONING_EFFORT') ?? '').trim() || null,
     timeoutMs: env.get('IA_TIMEOUT_MS') || 60000,
     limiteMedicoDia: env.get('IA_LIMITE_MEDICO_DIA') || 150,
+    modeloTranscricao: (env.get('IA_TRANSCRICAO_MODEL') ?? '').trim() || 'gpt-transcribe',
+    escutaMinutosDia: env.get('IA_ESCUTA_MIN_MEDICO_DIA') || 240,
+    escutaTrechoS: Math.min(60, Math.max(3, env.get('IA_ESCUTA_TRECHO_S') || 40)),
+    modeloVivo: (env.get('IA_VIVO_MODEL') ?? '').trim() || 'gpt-live-transcribe',
+    vivoDelay: ['minimal', 'low', 'medium', 'high', 'xhigh'].includes((env.get('IA_VIVO_DELAY') ?? '').trim()) ? (env.get('IA_VIVO_DELAY') as string).trim() : 'medium',
+    parcialS: Math.min(600, Math.max(5, env.get('IA_ESCUTA_PARCIAL_S') || 60)),
   }
 }
 
@@ -182,4 +202,88 @@ export async function pedirJson<T = unknown>(pedido: PedidoJson): Promise<Respos
     tokensEntrada: Number.isFinite(j?.usage?.prompt_tokens) ? j.usage.prompt_tokens : null,
     tokensSaida: Number.isFinite(j?.usage?.completion_tokens) ? j.usage.completion_tokens : null,
   }
+}
+
+/** Tipos de áudio que o navegador grava e a transcrição aceita. */
+const EXTENSAO_DO_AUDIO: Record<string, string> = {
+  'audio/webm': 'webm',
+  'audio/mp4': 'mp4',
+  'audio/ogg': 'ogg',
+  'audio/wav': 'wav',
+  'audio/mpeg': 'mp3',
+}
+
+export function tipoDeAudioAceito(contentType: string | undefined | null): string | null {
+  const base = String(contentType ?? '').split(';')[0].trim().toLowerCase()
+  return EXTENSAO_DO_AUDIO[base] ? base : null
+}
+
+/**
+ * Fala para texto (POST /v1/audio/transcriptions). O áudio chega e sai em
+ * memória: nada é escrito em disco nem em log.
+ */
+export async function transcreverAudio(
+  audio: Buffer,
+  tipo: string,
+  dicas?: { contexto?: string; palavras?: string[] }
+): Promise<{ texto: string; modelo: string }> {
+  const cfg = iaConfig()
+  if (!cfg.ativa) throw new IaErro('nao_configurada', 'A IA ainda não está ligada neste servidor.', 503)
+  const ext = EXTENSAO_DO_AUDIO[tipo]
+  if (!ext) throw new IaErro('falha', 'Formato de áudio não aceito.', 415)
+
+  // Os termos da ficha (remédios, alergias, diagnósticos) ajudam a acertar nomes difíceis.
+  const termos = (dicas?.palavras ?? []).map((p) => p.replace(/[<>\r\n]/g, ' ').trim()).filter(Boolean).slice(0, 40)
+  const dica = `${dicas?.contexto || 'Consulta médica em português do Brasil, conversa entre médico e paciente.'}${termos.length ? ` Termos que podem aparecer: ${termos.join(', ')}.` : ''}`.slice(0, 900)
+
+  // O idioma vai em `languages[]` nos modelos atuais e em `language` nos
+  // antigos (whisper-1). Se o provedor recusar o primeiro formato, tenta o outro.
+  const pedir = (campoDoIdioma: 'languages[]' | 'language') => {
+    const form = new FormData()
+    form.append('file', new Blob([audio], { type: tipo }), `trecho.${ext}`)
+    form.append('model', cfg.modeloTranscricao)
+    form.append(campoDoIdioma, 'pt')
+    form.append('prompt', dica)
+    return fetch(`${cfg.base}/v1/audio/transcriptions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${cfg.chave}` },
+      body: form,
+      signal: AbortSignal.timeout(cfg.timeoutMs),
+    })
+  }
+
+  let res: Response
+  try {
+    res = await pedir('languages[]')
+    if (res.status === 400) {
+      const segunda = await pedir('language')
+      if (segunda.ok) res = segunda
+    }
+  } catch (e: any) {
+    const tempo = e?.name === 'TimeoutError' || e?.name === 'AbortError'
+    logger.warn({ erro: e?.name }, 'IA: transcrição sem resposta do provedor')
+    throw new IaErro(tempo ? 'tempo' : 'falha', 'Não foi possível transcrever este trecho agora.', 504)
+  }
+  if (!res.ok) {
+    let codigo: string | undefined
+    try {
+      const j: any = await res.json()
+      codigo = j?.error?.code ?? j?.error?.type
+    } catch {
+      /* corpo sem JSON */
+    }
+    logger.warn({ status: res.status, tipo: codigo, modelo: cfg.modeloTranscricao }, 'IA: o provedor recusou a transcrição')
+    if (res.status === 401 || res.status === 403) {
+      throw new IaErro('nao_configurada', 'A chave da IA foi recusada pelo provedor. Avise o suporte.', 503)
+    }
+    if (res.status === 429) throw new IaErro('limite', 'A IA está ocupada agora. Tente de novo em instantes.', 429)
+    throw new IaErro('falha', 'Não foi possível transcrever este trecho agora.', 502)
+  }
+  let j: any
+  try {
+    j = await res.json()
+  } catch {
+    throw new IaErro('resposta_invalida', 'A transcrição voltou em um formato inesperado.')
+  }
+  return { texto: String(j?.text ?? '').replace(/\u0000/g, '').trim().slice(0, 20000), modelo: cfg.modeloTranscricao }
 }

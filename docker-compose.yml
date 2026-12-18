@@ -65,6 +65,8 @@ services:
       # IA no prontuário: sem chave fica desligada (ver backend/start/env.ts)
       IA_API_KEY: ${IA_API_KEY:-}
       IA_MODEL: ${IA_MODEL:-}
+      IA_TRANSCRICAO_MODEL: ${IA_TRANSCRICAO_MODEL:-}
+      IA_VIVO_MODEL: ${IA_VIVO_MODEL:-}
       WHATSAPP_LIMITE_CLINICA_DIA: ${WHATSAPP_LIMITE_CLINICA_DIA:-200}
       RUN_SEED: ${RUN_SEED:-true}
       # Libera o seeder de demonstração (usuários com senha fixa).

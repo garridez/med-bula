@@ -14,7 +14,8 @@ export interface SugestaoIa {
   id: number
   origem: 'registro' | 'transcricao'
   bloco: LetraSoap | null
-  tipo: 'texto' | 'cid' | 'orientacao' | 'vitais'
+  /** `duvida`: ponto que a IA não conseguiu atribuir com segurança; o médico confere com o paciente. */
+  tipo: 'texto' | 'cid' | 'orientacao' | 'vitais' | 'duvida'
   titulo: string
   texto: string
   dados: Record<string, any> | null
@@ -37,7 +38,7 @@ export interface PerguntaIa {
 }
 
 export interface PainelIa {
-  ia: { ativa: boolean; restanteHoje: number }
+  ia: { ativa: boolean; restanteHoje: number; escutaRestanteMin?: number }
   alertas: AlertaIa[]
   resumo: ResumoIa | null
   sugestoes: SugestaoIa[]
@@ -55,8 +56,9 @@ export function useIa() {
       api.post<{ data: ResumoIa }>(`${base(consultaId)}/resumo`, { refazer }),
     sugestoes: (consultaId: number) =>
       api.post<{ data: { sugestoes: SugestaoIa[]; novas: number } }>(`${base(consultaId)}/sugestoes`, {}),
-    transcricao: (consultaId: number, texto: string, origem: 'ditado' | 'colado' | 'telefone' = 'colado') =>
-      api.post<{ data: { sugestoes: SugestaoIa[]; novas: number } }>(`${base(consultaId)}/transcricao`, { texto, origem }),
+    /** `parcial`: a consulta ainda está sendo ouvida (SOAP se formando). */
+    transcricao: (consultaId: number, texto: string, origem: 'ditado' | 'colado' | 'microfone' | 'telefone' = 'colado', parcial = false) =>
+      api.post<{ data: { sugestoes: SugestaoIa[]; novas: number } }>(`${base(consultaId)}/transcricao`, parcial ? { texto, origem, parcial: true } : { texto, origem }),
     perguntar: (consultaId: number, pergunta: string) =>
       api.post<{ data: PerguntaIa }>(`${base(consultaId)}/perguntar`, { pergunta }),
     decidir: (sugestaoId: number, decisao: 'aceita' | 'ignorada') =>

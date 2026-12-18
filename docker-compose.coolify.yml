@@ -144,6 +144,14 @@ services:
       - IA_API_KEY=${IA_API_KEY:-}
       - IA_MODEL=${IA_MODEL:-}
       - IA_LIMITE_MEDICO_DIA=${IA_LIMITE_MEDICO_DIA:-150}
+      # Escuta da consulta pelo microfone (usa a mesma chave). O áudio não é
+      # guardado. Teto em minutos de escuta por médico por dia.
+      # Ao vivo ou por trechos se escolhe no painel do dono (/admin/ia), sem deploy.
+      # A sessão ao vivo mora na memória do backend: manter UMA réplica.
+      - IA_VIVO_MODEL=${IA_VIVO_MODEL:-}
+      - IA_ESCUTA_PARCIAL_S=${IA_ESCUTA_PARCIAL_S:-60}
+      - IA_TRANSCRICAO_MODEL=${IA_TRANSCRICAO_MODEL:-}
+      - IA_ESCUTA_MIN_MEDICO_DIA=${IA_ESCUTA_MIN_MEDICO_DIA:-240}
     expose:
       - '3333'
     healthcheck:
