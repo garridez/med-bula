@@ -23,9 +23,10 @@ const emit = defineEmits<{
 const sig = useSignature()
 const assinatura = useAssinaturaAtiva()
 
-// "Manter a assinatura ativa hoje": escolha do médico, lembrada neste navegador.
+// "Manter a assinatura ativa hoje": já vem marcada. Se o médico desmarcar,
+// este navegador lembra e a opção passa a vir desmarcada.
 const CHAVE_MANTER = 'mb_assinatura_manter'
-const manter = ref(false)
+const manter = ref(true)
 const podeOferecerManter = computed(
   () => assinatura.podeManter.value && !assinatura.ativa.value && providersDisponiveis.value.length > 0
 )
@@ -57,9 +58,9 @@ watch(
     if (open) {
       reset()
       try {
-        manter.value = localStorage.getItem(CHAVE_MANTER) === '1'
+        manter.value = localStorage.getItem(CHAVE_MANTER) !== '0'
       } catch {
-        manter.value = false
+        manter.value = true
       }
       await Promise.all([loadProviders(), assinatura.atualizar()])
     } else {

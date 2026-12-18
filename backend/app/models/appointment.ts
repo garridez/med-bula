@@ -75,6 +75,20 @@ export default class Appointment extends BaseModel {
   @column.dateTime()
   declare reminderSentAt: DateTime | null
 
+  // Tempos do atendimento (migration 0034). Início e fim são postos pelo
+  // gatilho do banco quando o status muda.
+  @column.dateTime()
+  declare atendimentoIniciadoEm: DateTime | null
+
+  @column.dateTime()
+  declare atendimentoAtividadeEm: DateTime | null
+
+  @column.dateTime()
+  declare atendimentoEncerradoEm: DateTime | null
+
+  @column()
+  declare atendimentoEncerramento: 'medico' | 'retomado' | null
+
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
 

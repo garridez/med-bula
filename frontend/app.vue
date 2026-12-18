@@ -5,6 +5,7 @@
     </NuxtLayout>
     <ClientOnly>
       <DialogosGlobais />
+      <AtendimentoVigia />
     </ClientOnly>
   </div>
 </template>

@@ -9,6 +9,7 @@ const MedicalRecordsController = () =>
   import('#controllers/medical_records_controller')
 const DocumentsController = () => import('#controllers/documents_controller')
 const SignatureController = () => import('#controllers/signature_controller')
+const AtendimentoController = () => import('#controllers/atendimento_controller')
 const DocumentDeliveryController = () =>
   import('#controllers/document_delivery_controller')
 const ProfileController = () => import('#controllers/profile_controller')
@@ -212,6 +213,16 @@ router
             ])
           })
           .use(middleware.role(['doctor', 'admin', 'super_admin']))
+
+        // ---- Atendimento em andamento: minimizar, voltar, consulta esquecida (SÓ médico) ----
+        router
+          .group(() => {
+            router.get('/atendimentos/abertos', [AtendimentoController, 'abertos'])
+            router.post('/atendimentos/atividade', [AtendimentoController, 'atividade'])
+            router.post('/atendimentos/:id/continuar', [AtendimentoController, 'continuar'])
+            router.post('/atendimentos/:id/finalizar', [AtendimentoController, 'finalizar'])
+          })
+          .use(middleware.role(['doctor']))
 
         // ---- Assinatura (SÓ médico, secretária e admin BLOQUEADA) ----
         router

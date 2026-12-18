@@ -273,6 +273,8 @@ export default class AppointmentsController {
       if (horarioOcupado(e)) return response.conflict({ error: MSG_HORARIO_OCUPADO })
       throw e
     }
+    // Início e fim do atendimento são postos pelo gatilho do banco: relê.
+    await appointment.refresh()
     await appointment.load('patient')
     await appointment.load('doctor')
     await appointment.load('insurance')

@@ -26,6 +26,7 @@ const docsApi = useDocuments()
 const apptsApi = useAppointments()
 const confirmar = useConfirmar()
 const aviso = useAviso()
+const atendimento = useAtendimento()
 
 const appointmentId = computed(() => Number(route.params.id))
 
@@ -52,8 +53,16 @@ function ehHoje(iso: string | null | undefined) {
   return d.getFullYear() === h.getFullYear() && d.getMonth() === h.getMonth() && d.getDate() === h.getDate()
 }
 
-/** Liga o cronômetro, retomando o horário de início se a tela foi recarregada. */
+/**
+ * Liga o cronômetro. O início vem do servidor (vale em qualquer aba ou
+ * computador); sem ele, do que este navegador guardou.
+ */
 function ligarCronometro(id: number) {
+  const doServidor = appointment.value?.atendimentoIniciadoEm
+  if (doServidor) {
+    startedAt.value = new Date(doServidor)
+    return
+  }
   let inicio = 0
   try {
     inicio = Number(localStorage.getItem(chaveInicio(id)) ?? 0)
@@ -75,9 +84,11 @@ function ligarCronometro(id: number) {
 async function iniciarAtendimento() {
   if (!appointment.value) return
   try {
-    await apptsApi.update(appointment.value.id, { status: 'in_progress' })
+    const res = await apptsApi.update(appointment.value.id, { status: 'in_progress' })
     appointment.value.status = 'in_progress'
+    appointment.value.atendimentoIniciadoEm = res.data?.atendimentoIniciadoEm ?? null
     ligarCronometro(appointment.value.id)
+    atendimento.carregar()
   } catch (e: any) {
     aviso.erro(mensagemErro(e, 'Não foi possível iniciar o atendimento.'))
   }
@@ -259,6 +270,7 @@ async function loadAll() {
     documents.value = docsRes.data.filter(
       (d: any) => d.appointmentId === appointmentId.value
     )
+    restaurarRascunho()
   } catch (e: any) {
     error.value = mensagemErro(e, 'Erro ao carregar consulta')
   } finally {
@@ -333,6 +345,61 @@ watch([soap, vitals], () => {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(saveRecord, 1500)
 }, { deep: true })
+
+/** Salva já o que estiver pendente no prontuário (sem esperar o intervalo). */
+function salvarPendente() {
+  if (loading.value || !appointment.value || recordSaved.value) return
+  clearTimeout(saveTimer)
+  void saveRecord()
+}
+
+// --- Minimizar a consulta ---
+// O médico sai da tela, usa o resto do sistema e volta pela barra do rodapé.
+// O que ainda não foi emitido fica na memória da aba (não vai para o disco).
+interface Rascunho {
+  aba: typeof activeTab.value
+  itens: PrescriptionItem[]
+  exames: ExamItem[]
+  atestado: { reason: string; daysOff: number | null; cid: string; notes: string }
+}
+
+function guardarRascunho() {
+  if (!appointment.value || !emAtendimento.value) return
+  atendimento.guardarRascunho(appointment.value.id, {
+    aba: activeTab.value,
+    itens: JSON.parse(JSON.stringify(prescriptionItems.value)),
+    exames: JSON.parse(JSON.stringify(examItems.value)),
+    atestado: { ...certificate },
+  } satisfies Rascunho)
+}
+
+function restaurarRascunho() {
+  if (!appointment.value || !emAtendimento.value) return
+  const r = atendimento.pegarRascunho<Rascunho>(appointment.value.id)
+  if (!r) return
+  if (r.itens?.length) {
+    prescriptionItems.value = r.itens
+    versaoItens.value++
+  }
+  if (r.exames?.length) examItems.value = r.exames
+  Object.assign(certificate, r.atestado ?? {})
+  activeTab.value = r.aba ?? 'prontuario'
+}
+
+async function minimizar() {
+  await navigateTo('/inicio')
+}
+
+function aoEsconderTela() {
+  if (document.visibilityState === 'hidden') salvarPendente()
+}
+onMounted(() => document.addEventListener('visibilitychange', aoEsconderTela))
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', aoEsconderTela)
+  salvarPendente()
+  guardarRascunho()
+  atendimento.carregar()
+})
 
 // --- Document emission ---
 async function emitPrescription() {
@@ -501,6 +568,8 @@ async function finish() {
   saving.value = true
   try {
     await apptsApi.update(appointment.value.id, { status: 'completed' })
+    appointment.value.status = 'completed'
+    atendimento.limparRascunho(appointment.value.id)
     try {
       localStorage.removeItem(chaveInicio(appointment.value.id))
     } catch {
@@ -620,7 +689,8 @@ definePageMeta({ layout: false })
       <NuxtLink
         to="/inicio"
         class="w-11 h-11 rounded-2xl border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center justify-center"
-        aria-label="Voltar para o início"
+        :aria-label="emAtendimento ? 'Minimizar a consulta e ir para o início' : 'Voltar para o início'"
+        :title="emAtendimento ? 'Minimizar a consulta' : 'Voltar para o início'"
       >
         <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
       </NuxtLink>
@@ -655,6 +725,15 @@ definePageMeta({ layout: false })
             <span class="w-2 h-2 rounded-full bg-emerald-700 animate-pulse" aria-hidden="true" />
             Em atendimento · {{ elapsedTime }}
           </span>
+          <button
+            type="button"
+            class="btn-secondary"
+            title="A consulta continua aberta. Você volta pela barra no canto da tela."
+            @click="minimizar"
+          >
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 19h14" /></svg>
+            Minimizar
+          </button>
           <button @click="finish" class="btn-primary" :disabled="saving">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
             Finalizar atendimento

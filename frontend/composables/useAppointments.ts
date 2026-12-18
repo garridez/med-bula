@@ -42,6 +42,11 @@ export interface Appointment {
   paymentStatus: PaymentStatus
   paymentMethod: string | null
   reminderSent: boolean
+  /** Tempos do atendimento, postos pelo servidor. */
+  atendimentoIniciadoEm?: string | null
+  atendimentoAtividadeEm?: string | null
+  atendimentoEncerradoEm?: string | null
+  atendimentoEncerramento?: 'medico' | 'retomado' | null
   createdAt: string
   patient?: Patient
   doctor?: Doctor

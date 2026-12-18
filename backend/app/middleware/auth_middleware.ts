@@ -43,8 +43,13 @@ export default class AuthMiddleware {
     // repete sozinha). Depois de 30 minutos parado, a assinatura cai.
     if (user?.role === 'doctor') {
       const token = user.currentAccessToken
+      // Também ficam de fora os sinais de atendimento em andamento: a tela os
+      // manda sozinha com a consulta aberta, e não podem segurar a assinatura.
+      const rota = ctx.route?.pattern ?? ''
       const consultaDeStatus =
-        ctx.request.method() === 'GET' && (ctx.route?.pattern ?? '').startsWith('/api/signature/')
+        (ctx.request.method() === 'GET' && rota.startsWith('/api/signature/')) ||
+        rota === '/api/atendimentos/abertos' ||
+        rota === '/api/atendimentos/atividade'
       if (token && !consultaDeStatus && !ehPersonificacao(token)) {
         try {
           await tocar(user.id, Number(token.identifier))
