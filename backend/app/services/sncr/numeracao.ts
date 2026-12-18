@@ -1,13 +1,19 @@
 /**
  * Números do SNCR.
  *
- * Formato visto no manual e no Swagger: "2411.1-00.0000001" (14 dígitos:
- * ano e mês, tipo, UF e sequencial de 7). Guardamos o texto como veio
- * (`numero`) e só os dígitos (`numero_digitos`), que é a chave única.
+ * O manual e o Swagger mostram "2411.1-00.0000001" (ano e mês, tipo, UF e um
+ * sequencial de 7 dígitos). Em produção o sequencial vem com 9: as receitas
+ * reais trazem, por exemplo, "2611.2-31.010136425". Por isso o que identifica
+ * o número é o prefixo de 7 dígitos (ano e mês, tipo, UF) seguido de um
+ * sequencial de 7 a 12 dígitos. Guardamos o texto como veio (`numero`) e só
+ * os dígitos (`numero_digitos`), que é a chave única.
  */
 
-const PADRAO_FORMATADO = /\d{4}\.\d-\d{2}\.\d{7}/g
-const PADRAO_DIGITOS = /^\d{14}$/
+/** Dígitos do prefixo: ano e mês (4), tipo (1) e UF (2). */
+export const DIGITOS_PREFIXO = 7
+const SEQ = '\\d{7,12}'
+const PADRAO_FORMATADO = new RegExp(`\\d{4}\\.\\d-\\d{2}\\.${SEQ}`, 'g')
+const PADRAO_DIGITOS = /^\d{14,19}$/
 
 export interface NumeroSncr {
   numero: string
@@ -69,7 +75,7 @@ const MAX_FAIXA = 5000
 /**
  * Expande a faixa de RCE/RET ("inicio" e "fim", inclusive).
  *
- * Os 7 dígitos finais são o sequencial; o resto (ano/mês, tipo e UF) tem que
+ * Os dígitos finais são o sequencial; o resto (ano/mês, tipo e UF) tem que
  * ser igual nas duas pontas. O exemplo do Swagger traz fim 0000999 com
  * quantidade 1000, e o do manual fim 0001000: vale a faixa que veio, e a
  * diferença para `quantidade` fica registrada pelo chamador.
@@ -79,24 +85,29 @@ export function expandirFaixa(inicio: string, fim: string): NumeroSncr[] {
   const b = paraNumero(fim)
   if (!a || !b) throw new FaixaInvalida(`Faixa com número fora do formato: ${inicio} a ${fim}`)
 
-  const prefixoA = a.digitos.slice(0, 7)
-  const prefixoB = b.digitos.slice(0, 7)
+  const prefixoA = a.digitos.slice(0, DIGITOS_PREFIXO)
+  const prefixoB = b.digitos.slice(0, DIGITOS_PREFIXO)
   if (prefixoA !== prefixoB) {
     throw new FaixaInvalida(`Início e fim de prefixos diferentes: ${inicio} a ${fim}`)
   }
-  const seqA = Number(a.digitos.slice(7))
-  const seqB = Number(b.digitos.slice(7))
+  // O sequencial tem o mesmo tamanho nas duas pontas (7 no manual, 9 em produção).
+  const tamanho = a.digitos.length - DIGITOS_PREFIXO
+  if (b.digitos.length - DIGITOS_PREFIXO !== tamanho) {
+    throw new FaixaInvalida(`Início e fim com tamanhos diferentes: ${inicio} a ${fim}`)
+  }
+  const seqA = Number(a.digitos.slice(DIGITOS_PREFIXO))
+  const seqB = Number(b.digitos.slice(DIGITOS_PREFIXO))
   const total = seqB - seqA + 1
   if (total < 1 || total > MAX_FAIXA) {
     throw new FaixaInvalida(`Faixa com ${total} números: ${inicio} a ${fim}`)
   }
 
-  // Mantém a pontuação do texto original: troca só os 7 dígitos finais.
-  const usaPontuacao = /\.\d{7}$/.test(a.numero)
-  const cabeca = usaPontuacao ? a.numero.slice(0, -7) : prefixoA
+  // Mantém a pontuação do texto original: troca só o sequencial do final.
+  const usaPontuacao = new RegExp(`\\.\\d{${tamanho}}$`).test(a.numero)
+  const cabeca = usaPontuacao ? a.numero.slice(0, -tamanho) : prefixoA
   const saida: NumeroSncr[] = []
   for (let s = seqA; s <= seqB; s++) {
-    const seq = String(s).padStart(7, '0')
+    const seq = String(s).padStart(tamanho, '0')
     saida.push({ numero: `${cabeca}${seq}`, digitos: `${prefixoA}${seq}` })
   }
   return saida

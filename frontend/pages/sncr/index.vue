@@ -95,6 +95,10 @@ function quando(l: LoteSncr) {
   return iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '-'
 }
 
+function diaCurto(iso: string) {
+  return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+}
+
 onMounted(carregar)
 </script>
 
@@ -232,6 +236,7 @@ onMounted(carregar)
                   <th class="py-1.5 font-semibold">Tipo</th>
                   <th class="py-1.5 font-semibold text-right">Disponíveis</th>
                   <th class="py-1.5 font-semibold text-right">Usados</th>
+                  <th class="py-1.5 font-semibold text-right">Na vigilância</th>
                 </tr>
               </thead>
               <tbody>
@@ -247,9 +252,21 @@ onMounted(carregar)
                   <td class="py-2 text-right text-slate-500">
                     {{ (resumo.saldo[t.tipo]?.usado ?? 0).toLocaleString('pt-BR') }}
                   </td>
+                  <td class="py-2 text-right">
+                    <template v-if="resumo.naVigilancia?.[t.tipo]">
+                      <span class="font-semibold">{{ resumo.naVigilancia[t.tipo]!.saldo.toLocaleString('pt-BR') }}</span>
+                      <span class="block text-[11px] text-slate-500">em {{ diaCurto(resumo.naVigilancia[t.tipo]!.em) }}</span>
+                    </template>
+                    <span v-else class="text-slate-400 text-xs">sem pedido ainda</span>
+                  </td>
                 </tr>
               </tbody>
             </table>
+            <p class="text-xs text-slate-500 mt-3">
+              "Disponíveis" são os números já trazidos para o med.bula, prontos para sair em receita.
+              "Na vigilância" é o que ainda resta da sua cota no SNCR: a Anvisa só informa esse saldo
+              na resposta de um pedido, por isso vale o do último.
+            </p>
             <p
               v-if="cfg.tipos.some((t) => (resumo!.saldo[t.tipo]?.outroCrm ?? 0) > 0)"
               class="text-xs text-slate-500 mt-3"
@@ -274,6 +291,10 @@ onMounted(carregar)
                 <td class="py-3 pr-4">
                   <div class="font-medium text-slate-900">{{ ROTULO_CURTO_SNCR[l.tipo] }}</div>
                   <div v-if="l.mensagem" class="text-xs text-slate-500 mt-0.5">{{ l.mensagem }}</div>
+                  <details v-if="l.respostaCrua" class="mt-1">
+                    <summary class="text-xs font-semibold text-slate-600 cursor-pointer">Ver a resposta do SNCR</summary>
+                    <code class="block mt-1 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 break-all whitespace-pre-wrap">{{ l.respostaCrua }}</code>
+                  </details>
                 </td>
                 <td class="py-3 pr-4 whitespace-nowrap text-right">
                   <span v-if="l.quantidadeRecebida" class="font-semibold">

@@ -37,6 +37,15 @@ function lotePublico(l: SncrLote) {
     fim: l.fim,
     mensagem: l.mensagem,
     httpStatus: l.httpStatus,
+    // Pedido que não trouxe número: mostra o que o SNCR respondeu (só números
+    // e mensagens, sem dado pessoal), para o suporte entender sem ir ao banco.
+    respostaCrua:
+      l.status === 'sem_saldo' || l.status === 'incerto' || l.status === 'erro'
+        ? l.resposta == null
+          ? null
+          : JSON.stringify(l.resposta).slice(0, 600)
+        : null,
+    recuperadoEm: l.recuperadoEm?.toISO() ?? null,
     criadoEm: l.createdAt?.toISO() ?? null,
     respondidoEm: l.respondidoEm?.toISO() ?? null,
   }
@@ -76,6 +85,7 @@ export default class SncrController {
       data: {
         ambiente: r.ambiente,
         saldo: r.saldo,
+        naVigilancia: r.naVigilancia,
         lotes: r.lotes.map(lotePublico),
         crmVerificado: r.crmVerificado,
       },

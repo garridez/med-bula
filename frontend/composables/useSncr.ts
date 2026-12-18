@@ -40,6 +40,10 @@ export interface LoteSncr {
   quantidadePedida: number | null
   quantidadeRecebida: number | null
   saldoSncr: number | null
+  /** O que o SNCR respondeu, quando o pedido não trouxe número (para o suporte). */
+  respostaCrua?: string | null
+  /** Números lidos depois, da resposta gravada, sem novo pedido. */
+  recuperadoEm?: string | null
   inicio: string | null
   fim: string | null
   mensagem: string | null
@@ -52,6 +56,8 @@ export interface ResumoSncr {
   ambiente: 'hmg' | 'prd'
   /** disponivel: só o que serve ao CRM atual; outroCrm: pedido com CRM ou UF antigos. */
   saldo: Record<TipoSncr, { disponivel: number; usado: number; inutilizado: number; outroCrm: number }>
+  /** Saldo da cota na vigilância que o SNCR informou no último pedido de cada tipo. */
+  naVigilancia?: Partial<Record<TipoSncr, { saldo: number; em: string }>>
   lotes: LoteSncr[]
   crmVerificado: boolean
 }

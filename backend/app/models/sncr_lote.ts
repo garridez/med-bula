@@ -90,6 +90,10 @@ export default class SncrLote extends BaseModel {
   @column.dateTime()
   declare respondidoEm: DateTime | null
 
+  /** Números lidos depois, da resposta gravada, sem novo pedido (migration 0033). */
+  @column.dateTime()
+  declare recuperadoEm: DateTime | null
+
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
 

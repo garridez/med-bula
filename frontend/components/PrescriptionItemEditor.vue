@@ -161,6 +161,8 @@ async function selectMedication(med: MedicationSearchResult) {
   tipoSncr.value = classificarSncr(med.listType, med.prescriptionType, med.activeIngredient)
   anabolizante.value = (med.listType ?? '').trim().toUpperCase() === 'C5'
   if (!anabolizante.value) local.cid = null
+  // Receita controlada sempre leva quantidade: a unidade já vem escolhida.
+  if (tipoSncr.value) garantirUnidade()
   local.prescriptionType =
     tipoSncr.value === 'RET'
       ? 'controle_antimicrobiano'
@@ -196,6 +198,7 @@ async function loadPosologies(medId: string) {
       local.posology = res.data[0].content
       if (res.data[0].usageQuantity != null) {
         local.usageQuantity = res.data[0].usageQuantity
+        garantirUnidade()
       }
       emitUpdate()
     }
@@ -208,7 +211,10 @@ async function loadPosologies(medId: string) {
 
 function pickPosology(p: MedicationPosology) {
   local.posology = p.content
-  if (p.usageQuantity != null) local.usageQuantity = p.usageQuantity
+  if (p.usageQuantity != null) {
+    local.usageQuantity = p.usageQuantity
+    garantirUnidade()
+  }
   showPosologyDropdown.value = false
   emitUpdate()
 }
@@ -262,6 +268,35 @@ function onTypeChange() {
 const usoComQuantidade = computed(() =>
   ['comprimidos', 'embalagens', 'unidades'].includes(local.usageType ?? '')
 )
+
+/**
+ * Unidade que faz sentido para o medicamento escolhido: "Comprimidos" quando o
+ * catálogo diz comprimido; senão "Unidades", que imprime a unidade do catálogo
+ * (cápsula, frasco, caneta).
+ */
+function unidadePadrao(): 'comprimidos' | 'unidades' {
+  return /comprimid/i.test(local.unit ?? '') ? 'comprimidos' : 'unidades'
+}
+
+/** Há quantidade para informar: liga a unidade sozinho, em vez de travar o campo. */
+function garantirUnidade() {
+  if (!usoComQuantidade.value) local.usageType = unidadePadrao()
+}
+
+// Virou receita controlada (pelo medicamento ou pelo tipo escolhido à mão):
+// a unidade passa a ser uma das que levam quantidade.
+watch(avisoSncr, (t) => {
+  if (t && !usoComQuantidade.value) {
+    garantirUnidade()
+    emitUpdate()
+  }
+})
+
+function onUsageChange() {
+  // "Sem quantidade" e "Uso contínuo" não levam número.
+  if (!usoComQuantidade.value) local.usageQuantity = null
+  emitUpdate()
+}
 function onCidInput(e: Event) {
   const v = (e.target as HTMLInputElement).value.toUpperCase().replace(/\s+/g, '')
   local.cid = v || null
@@ -272,6 +307,7 @@ function onQuantityInput(e: Event) {
   const v = (e.target as HTMLInputElement).value
   const n = Number(v)
   local.usageQuantity = v === '' || !Number.isFinite(n) || n <= 0 ? null : Math.trunc(n)
+  if (local.usageQuantity !== null) garantirUnidade()
   emitUpdate()
 }
 
@@ -289,6 +325,12 @@ const usageTypeLabels = {
   embalagens: 'Embalagens',
   unidades: 'Unidades',
 } as const
+
+/** Em receita controlada a quantidade é obrigatória: só as unidades que levam número. */
+const opcoesUnidade = computed(() => {
+  const todas = Object.entries(usageTypeLabels) as [keyof typeof usageTypeLabels, string][]
+  return avisoSncr.value ? todas.filter(([k]) => k !== 'nao_informada' && k !== 'uso_continuo') : todas
+})
 
 const categoryColors: Record<string, string> = {
   Genérico: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -573,10 +615,10 @@ const categoryColors: Record<string, string> = {
               </label>
               <select
                 v-model="local.usageType"
-                @change="onTypeChange"
+                @change="onUsageChange"
                 class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white"
               >
-                <option v-for="(label, key) in usageTypeLabels" :key="key" :value="key">
+                <option v-for="[key, label] in opcoesUnidade" :key="key" :value="key">
                   {{ label }}
                 </option>
               </select>
@@ -591,9 +633,8 @@ const categoryColors: Record<string, string> = {
                 step="1"
                 inputmode="numeric"
                 :value="local.usageQuantity ?? ''"
-                :disabled="!usoComQuantidade"
-                :placeholder="usoComQuantidade ? 'Ex.: 30' : '-'"
-                class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm disabled:bg-slate-50"
+                placeholder="Ex.: 30"
+                class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm"
                 @input="onQuantityInput"
               />
             </div>

@@ -94,6 +94,14 @@ const ok = computed(() => lote.value?.status === 'concluido' && recebidos.value 
           </p>
           <p class="text-sm text-slate-600 mt-1">{{ lote.rotulo }}</p>
           <p v-if="lote.mensagem" class="text-sm text-slate-700 mt-3">{{ lote.mensagem }}</p>
+          <p v-if="!ok && lote.status === 'sem_saldo'" class="text-sm text-slate-600 mt-3">
+            Não peça de novo agora: confira com a vigilância sanitária quanto da sua numeração
+            eletrônica ainda está livre. Número já puxado por outro sistema fica nele.
+          </p>
+          <details v-if="!ok && lote.respostaCrua" class="mt-3">
+            <summary class="text-xs font-semibold text-slate-600 cursor-pointer">Ver a resposta do SNCR</summary>
+            <code class="block mt-1 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-700 break-all whitespace-pre-wrap">{{ lote.respostaCrua }}</code>
+          </details>
           <p v-if="lote.ambiente === 'hmg'" class="text-xs text-amber-700 mt-3">
             Ambiente de treinamento da Anvisa: estes números não valem em receita real.
           </p>

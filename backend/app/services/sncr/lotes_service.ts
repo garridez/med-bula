@@ -4,6 +4,7 @@ import logger from '@adonisjs/core/services/logger'
 import env from '#start/env'
 import SncrLote from '#models/sncr_lote'
 import type User from '#models/user'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import {
   LIMITES_API,
   MINUTOS_PEDIDO_CRIADO,
@@ -369,11 +370,82 @@ export async function executarPedido(
 }
 
 async function registrarResposta(lote: SncrLote, resp: RespostaSncr): Promise<ResultadoPedido> {
-  return db.transaction(async (trx) => {
+  return db.transaction((trx) => registrarRespostaNaTransacao(trx, lote, resp, false))
+}
+
+/**
+ * Lê os números de uma resposta do SNCR sem gravar nada. Devolve [] se não
+ * houver número legível (ou se a faixa de RCE/RET não puder ser lida).
+ */
+function numerosDaResposta(tipo: TipoSncr, corpoCru: unknown): NumeroSncr[] {
+  const corpo = (corpoCru && typeof corpoCru === 'object' ? corpoCru : {}) as Record<string, any>
+  if (isTipoNr(tipo)) return lerNumerosNotificacao(corpo)
+  try {
+    return expandirFaixa(String(corpo.inicio ?? ''), String(corpo.fim ?? ''))
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Recupera números que o SNCR entregou e o med.bula não leu.
+ *
+ * Aconteceu em 18/12/2026: o leitor só aceitava sequencial de 7 dígitos (o do
+ * manual) e os números de produção têm 9, então o pedido ficava como "sem
+ * números" com a cota já gasta. A resposta fica gravada no lote; aqui ela é
+ * lida de novo, uma única vez por lote, sem chamar o SNCR.
+ */
+export async function recuperarNumerosNaoLidos(doctorId: number): Promise<number> {
+  const candidatos = await db
+    .from('sncr_lotes')
+    .where('doctor_id', doctorId)
+    .whereIn('status', ['sem_saldo', 'incerto'])
+    .whereNotNull('resposta')
+    .whereNull('recuperado_em')
+    .whereBetween('http_status', [200, 299])
+    .whereNot('http_status', 204)
+    .select('id', 'tipo', 'resposta')
+  let recuperados = 0
+  for (const c of candidatos) {
+    // Sem número legível: não toca no lote.
+    if (!numerosDaResposta(c.tipo, c.resposta).length) continue
+    try {
+      const r = await db.transaction(async (trx) => {
+        const lote = await SncrLote.query({ client: trx })
+          .where('id', c.id)
+          .whereIn('status', ['sem_saldo', 'incerto'])
+          .whereNull('recuperado_em')
+          .forUpdate()
+          .first()
+        if (!lote) return null
+        return registrarRespostaNaTransacao(trx, lote, { status: lote.httpStatus!, corpo: lote.resposta }, true)
+      })
+      if (r) {
+        recuperados += r.recebidos
+        logger.warn({ loteId: c.id, recebidos: r.recebidos }, 'sncr: números recuperados da resposta gravada')
+      }
+    } catch (e: any) {
+      logger.error({ loteId: c.id, erro: String(e?.message ?? e).slice(0, 300) }, 'sncr: recuperação falhou')
+    }
+  }
+  return recuperados
+}
+
+async function registrarRespostaNaTransacao(
+  trx: TransactionClientContract,
+  lote: SncrLote,
+  resp: RespostaSncr,
+  recuperacao: boolean
+): Promise<ResultadoPedido> {
+  {
     lote.useTransaction(trx)
     lote.httpStatus = resp.status
-    lote.resposta = resp.corpo ?? null
-    lote.respondidoEm = DateTime.now()
+    if (recuperacao) {
+      lote.recuperadoEm = DateTime.now()
+    } else {
+      lote.resposta = resp.corpo ?? null
+      lote.respondidoEm = DateTime.now()
+    }
     const msgApi = mensagemDaResposta(resp.corpo)
     const corpo = (resp.corpo && typeof resp.corpo === 'object' ? resp.corpo : {}) as Record<string, any>
 
@@ -401,8 +473,8 @@ async function registrarResposta(lote: SncrLote, resp: RespostaSncr): Promise<Re
       lote.quantidadeInformada = numeros.length
       lote.saldoSncr = typeof corpo.saldoReceitas === 'number' ? corpo.saldoReceitas : null
     } else {
-      lote.inicio = typeof corpo.inicio === 'string' ? corpo.inicio.slice(0, 20) : null
-      lote.fim = typeof corpo.fim === 'string' ? corpo.fim.slice(0, 20) : null
+      lote.inicio = typeof corpo.inicio === 'string' ? corpo.inicio.slice(0, 30) : null
+      lote.fim = typeof corpo.fim === 'string' ? corpo.fim.slice(0, 30) : null
       lote.quantidadeInformada = typeof corpo.quantidade === 'number' ? corpo.quantidade : null
       try {
         numeros = expandirFaixa(lote.inicio ?? '', lote.fim ?? '')
@@ -417,7 +489,10 @@ async function registrarResposta(lote: SncrLote, resp: RespostaSncr): Promise<Re
 
     if (!numeros.length) {
       lote.status = 'sem_saldo'
-      lote.mensagem = (msgApi ?? 'O SNCR respondeu sem números.').slice(0, 500)
+      lote.mensagem = (
+        msgApi ??
+        'O SNCR respondeu sem números. A cota que a vigilância sanitária liberou para este CRM pode já ter sido toda puxada (inclusive por outro sistema de prescrição), ou ainda não há numeração eletrônica liberada.'
+      ).slice(0, 500)
       await lote.save()
       return { lote, recebidos: 0 }
     }
@@ -431,7 +506,7 @@ async function registrarResposta(lote: SncrLote, resp: RespostaSncr): Promise<Re
         doctor_id: lote.doctorId,
         ambiente: lote.ambiente,
         tipo: lote.tipo,
-        numero: n.numero.slice(0, 20),
+        numero: n.numero.slice(0, 30),
         numero_digitos: n.digitos,
         status: 'disponivel',
         created_at: agora,
@@ -463,16 +538,18 @@ async function registrarResposta(lote: SncrLote, resp: RespostaSncr): Promise<Re
     }
     if (repetidos > 0) partes.push(`${repetidos} já estavam no med.bula e foram ignorados.`)
     if (msgApi && !/sucesso/i.test(msgApi)) partes.push(msgApi)
+    if (recuperacao) partes.push('Recuperados da resposta que o SNCR já tinha dado, sem novo pedido.')
     lote.status = 'concluido'
     lote.quantidadeRecebida = inseridos
     lote.mensagem = partes.join(' ').slice(0, 500)
     await lote.save()
     return { lote, recebidos: inseridos }
-  })
+  }
 }
 
 export async function resumo(user: User) {
   await arrumarPedidosParados(user.id)
+  await recuperarNumerosNaoLidos(user.id)
   const ambiente = ambienteSncr()
 
   const prescritor = prescritorDe(user)
@@ -505,10 +582,29 @@ export async function resumo(user: User) {
     }
   }
 
+  // Quanto ainda há na cota da vigilância, por tipo: o SNCR só informa na
+  // resposta de um pedido (não existe consulta de saldo), então vale o que
+  // veio no último pedido respondido com o CRM atual.
+  const respostas: Array<{ tipo: TipoSncr; saldo_sncr: number; respondido_em: Date }> = await db
+    .from('sncr_lotes')
+    .where({ doctor_id: user.id, ambiente })
+    .where('documento', prescritor?.documento ?? '')
+    .where('uf', prescritor?.uf ?? '')
+    .whereNotNull('saldo_sncr')
+    .whereNotNull('respondido_em')
+    .orderBy('respondido_em', 'desc')
+    .select('tipo', 'saldo_sncr', 'respondido_em')
+  const naVigilancia: Partial<Record<TipoSncr, { saldo: number; em: string }>> = {}
+  for (const r of respostas) {
+    if (!naVigilancia[r.tipo]) {
+      naVigilancia[r.tipo] = { saldo: Number(r.saldo_sncr), em: new Date(r.respondido_em).toISOString() }
+    }
+  }
+
   const lotes = await SncrLote.query()
     .where('doctor_id', user.id)
     .orderBy('created_at', 'desc')
     .limit(20)
 
-  return { ambiente, saldo, lotes, crmVerificado: !!user.crmVerificadoEm }
+  return { ambiente, saldo, naVigilancia, lotes, crmVerificado: !!user.crmVerificadoEm }
 }
