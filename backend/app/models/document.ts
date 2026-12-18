@@ -138,6 +138,19 @@ export default class Document extends BaseModel {
   @column({ serializeAs: null, columnName: 'pdf_signed_base64' })
   declare pdfSignedBase64: string | null
 
+  // Receituário controlado (SNCR). Migration 0029: não mudam depois de gravados.
+  @column({ columnName: 'sncr_tipo' })
+  declare sncrTipo: 'NRA' | 'NRB' | 'NRB2' | 'NRR' | 'NRT' | 'RCE' | 'RET' | null
+
+  @column({ columnName: 'sncr_modo' })
+  declare sncrModo: 'numerado' | 'transicao' | null
+
+  @column({ columnName: 'sncr_numero' })
+  declare sncrNumero: string | null
+
+  @column({ columnName: 'sncr_ambiente' })
+  declare sncrAmbiente: 'hmg' | 'prd' | null
+
   @column()
   declare signatureProvider: string | null
 

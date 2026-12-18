@@ -11,6 +11,7 @@ type AuthStore = ReturnType<typeof useAuthStore>
  *
  * Lógica:
  *   - /consulta, /documentos: só quem tem permissão clínica (não secretária)
+ *   - /sncr: só médico (o número do SNCR é do CRM de quem prescreve)
  *   - /convenios, /financeiro: gestor da clínica (admin OU médico
  *     consultório). Médico em plano clínica NÃO vê, admin que cuida.
  *   - /medicos: admin de clínica (multi-médico). Consultório não tem.
@@ -21,6 +22,7 @@ const ROUTE_RULES: Record<string, (a: AuthStore) => boolean> = {
   '/inicio': (a) => a.canAccessAgenda,
   '/consulta': (a) => a.canStartConsultation,
   '/documentos': (a) => a.canAccessDocumentos,
+  '/sncr': (a) => a.isDoctor,
   '/convenios': (a) => a.isClinicAdmin,
   '/financeiro': (a) => a.isClinicAdmin,
   '/medicos': (a) => a.isAdmin || a.isSuperAdmin,

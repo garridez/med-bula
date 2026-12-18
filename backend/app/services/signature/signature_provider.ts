@@ -14,7 +14,7 @@
 
 export interface SignatureProviderInfo {
   id: string // identificador interno: 'vidaas', 'birdid', etc.
-  name: string // nome exibível: 'Vidaas (Soluti)', 'Bird ID (Soluti)', etc.
+  name: string // nome exibível: 'Vidaas (Valid)', 'Bird ID (Soluti)', etc.
   type: 'cloud_a3' | 'cloud_a1' | 'a3_card' // tipo de certificado suportado
   available: boolean // se está pronto pra uso (credenciais configuradas)
 }

@@ -1,15 +1,15 @@
 /**
- * Compatibilidade com a redirect_uri legada cadastrada na Soluti
+ * Compatibilidade com a redirect_uri legada cadastrada no VIDaaS
  * (`http://localhost:3000/vidaas/callback`).
  *
  * O Vidaas redireciona o navegador pra essa URL após o médico autenticar.
  * Como o backend do med-bula está em outra porta (3333), aqui apenas
  * proxiamos a request pro endpoint real `/api/signature/callback` no
  * backend, mantendo a URL bar do popup em `localhost:3000` (que é o que
- * a Soluti aceita).
+ * o VIDaaS aceita).
  *
  * Quando você cadastrar `http://localhost:3333/api/signature/callback` na
- * Soluti, pode trocar VIDAAS_REDIRECT_URI no .env e essa rota deixa de
+ * VIDaaS, pode trocar VIDAAS_REDIRECT_URI no .env e essa rota deixa de
  * ser necessária, mas pode continuar existindo sem prejuízo.
  */
 export default defineEventHandler(async (event) => {

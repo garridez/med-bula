@@ -25,6 +25,19 @@ export default await Env.create(new URL('../', import.meta.url), {
   VIDAAS_CLIENT_SECRET: Env.schema.string.optional(),
   VIDAAS_REDIRECT_URI: Env.schema.string.optional(),
 
+  // SNCR (Anvisa), números de receituário controlado. 'hmg' é o ambiente de
+  // treinamento: número de lá não vale em receita real. SNCR_API_URL só se a
+  // Anvisa mudar o endereço. SNCR_CNPJ_PLATAFORMA é o CNPJ da empresa dona do
+  // med.bula (exigido nos pedidos de RCE e RET).
+  SNCR_AMBIENTE: Env.schema.enum.optional(['hmg', 'prd'] as const),
+  SNCR_API_URL: Env.schema.string.optional(),
+  SNCR_CNPJ_PLATAFORMA: Env.schema.string.optional(),
+  // Receita controlada eletrônica (app/services/sncr/emissao.ts):
+  // desligada (padrão: só RCE e RET sem número, até 03/03/2027),
+  // treinamento (com SNCR_AMBIENTE=hmg, PDF marcado "sem validade") ou
+  // ativa (com SNCR_AMBIENTE=prd, número real).
+  SNCR_EMISSAO: Env.schema.enum.optional(['desligada', 'treinamento', 'ativa'] as const),
+
   WHATSAPP_PROVIDER: Env.schema.enum.optional(['mock', 'zapi', 'twilio', 'meta'] as const),
 
   // Arquivos (imagens e anexos). 'local' em dev, 's3' em produção.

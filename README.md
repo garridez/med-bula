@@ -100,7 +100,7 @@ com o proxy do Cloudflare ligado (o servidor só aceita 80/443 vindos dele).
 ### 4. Vidaas
 
 `VIDAAS_REDIRECT_URI` fica `https://api-med.bula.com.br/api/signature/callback`
-e precisa estar cadastrada igual no console da Soluti. `client_id` e
+e precisa estar cadastrada igual no VIDaaS (Valid). `client_id` e
 `client_secret` vão no segredo `med-bula/vidaas`
 (`{"client_id":"...","client_secret":"..."}`); enquanto ele não existir, a
 assinatura fica desligada e o resto funciona.

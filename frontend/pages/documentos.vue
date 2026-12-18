@@ -165,6 +165,9 @@ const pendingCount = computed(
           <tr v-for="doc in filtered" :key="doc.id" class="hover:bg-slate-50/70">
             <td class="px-6 py-3">
               <span class="badge" :class="typeBadge(doc.type)">{{ typeLabel(doc.type) }}</span>
+              <span v-if="doc.sncrTipo" class="block text-[11px] text-slate-500 mt-1">
+                {{ doc.sncrNumero ? `N.º ${doc.sncrNumero}` : 'Controlada sem número (transição)' }}
+              </span>
             </td>
             <td class="px-6 py-3 text-sm font-medium text-slate-900">
               {{ doc.patient?.fullName || '-' }}

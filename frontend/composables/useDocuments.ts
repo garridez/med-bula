@@ -78,6 +78,11 @@ export interface Document {
   createdAt: string
   patient?: { id: number; fullName: string }
   doctor?: { id: number; fullName: string; crm?: string | null }
+  /** Receituário controlado (SNCR) */
+  sncrTipo?: 'NRA' | 'NRB' | 'NRB2' | 'NRR' | 'NRT' | 'RCE' | 'RET' | null
+  sncrModo?: 'numerado' | 'transicao' | null
+  sncrNumero?: string | null
+  sncrAmbiente?: 'hmg' | 'prd' | null
 }
 
 export interface CreateDocumentInput {
@@ -129,7 +134,9 @@ export function useDocuments() {
       api.get<{ data: Document[] }>(`/api/documents?patientId=${patientId}`),
     listAll: () => api.get<{ data: Document[] }>('/api/documents'),
     create: (body: CreateDocumentInput) =>
-      api.post<{ data: Document }>('/api/documents', body),
+      // Receita com item controlado volta em vários documentos (`documentos`):
+      // um com os itens comuns e um por item controlado.
+      api.post<{ data: Document; documentos?: Document[] }>('/api/documents', body),
     cancel: (id: string) => api.delete<{ ok: true }>(`/api/documents/${id}`),
     pdfUrl: (id: string) => `${apiBase}/api/documents/${id}/pdf`,
     openPdf,

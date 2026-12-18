@@ -4,6 +4,14 @@ import {
   type MedicationSearchResult,
   type MedicationPosology,
 } from '~/composables/useMedications'
+import {
+  classificarSncr,
+  ROTULO_SNCR,
+  ROTULO_CURTO_SNCR,
+  type TipoSncr,
+} from '~/utils/sncr'
+import { useSncrConfig } from '~/composables/useSncr'
+import { useAuthStore } from '~/stores/auth'
 
 export interface PrescriptionItem {
   medicationId?: string | null
@@ -61,6 +69,45 @@ const loadingPosologies = ref(false)
 const showPosologyDropdown = ref(false)
 
 const freeTextValue = ref(props.modelValue.freeText ?? '')
+
+// Receituário do SNCR que o medicamento do catálogo exige (só para o aviso;
+// o backend é quem recusa a receita eletrônica com item controlado).
+const tipoSncr = ref<TipoSncr | null>(null)
+const sncrCfg = useAuthStore().isDoctor ? useSncrConfig() : ref(null)
+
+/** Como o item controlado vai sair, conforme a config do SNCR do servidor. */
+const textoSncr = computed(() => {
+  const t = avisoSncr.value
+  if (!t) return ''
+  if (t === 'NRR' || t === 'NRT') {
+    return 'Ainda não sai pelo med.bula (exige termo de consentimento): use o receituário físico.'
+  }
+  const exige =
+    t === 'RET'
+      ? 'Exige quantidade, posologia, idade e sexo do paciente.'
+      : 'Exige quantidade, posologia, CPF e endereço completo do paciente.'
+  const cfg = sncrCfg.value
+  if (!cfg) return `Sai em documento próprio. ${exige}`
+  const branca = t === 'RCE' || t === 'RET'
+  if (cfg.emissao === 'desligada') {
+    if (!branca) return 'A notificação eletrônica ainda não está ligada no med.bula: use o receituário físico.'
+    if (!cfg.emTransicao) return 'Desde 04/03/2027 exige número do SNCR, e a emissão numerada não está ligada: use o receituário físico.'
+    const ate = cfg.transicaoAte.split('-').reverse().join('/')
+    return `Sai em documento próprio, sem número do SNCR (permitido até ${ate}). ${exige}`
+  }
+  const treino = cfg.emissao === 'treinamento' ? ' Ambiente de treinamento: o PDF sai marcado "sem validade".' : ''
+  return `Sai em documento próprio, no modelo da Anvisa, com número do SNCR. ${exige}${treino}`
+})
+
+/** Texto de "use o receituário físico" = este item não sai por aqui. */
+const sncrBloqueado = computed(() => textoSncr.value.includes('receituário físico'))
+
+const avisoSncr = computed<TipoSncr | null>(() => {
+  if (tipoSncr.value) return tipoSncr.value
+  if (local.prescriptionType === 'controle_especial') return 'RCE'
+  if (local.prescriptionType === 'controle_antimicrobiano') return 'RET'
+  return null
+})
 const posologyFocused = ref(false)
 
 // Form local, espelho do modelValue, emite up on every change
@@ -106,8 +153,15 @@ async function selectMedication(med: MedicationSearchResult) {
   local.category = med.category
   local.unit = med.unitSingular ?? null
   local.freeText = null
-  // Pré-seleciona prescriptionType conforme catálogo
-  local.prescriptionType = mapCliquerxToType(med.prescriptionType)
+  // Pré-seleciona prescriptionType conforme catálogo. Azul e amarela caíam
+  // em 'simples' pelo texto da cor; agora vêm da classificação do SNCR.
+  tipoSncr.value = classificarSncr(med.listType, med.prescriptionType, med.activeIngredient)
+  local.prescriptionType =
+    tipoSncr.value === 'RET'
+      ? 'controle_antimicrobiano'
+      : tipoSncr.value
+        ? 'controle_especial'
+        : mapCliquerxToType(med.prescriptionType)
   searchTerm.value = med.title ?? ''
   showResults.value = false
   emitUpdate()
@@ -155,6 +209,7 @@ function pickPosology(p: MedicationPosology) {
 }
 
 function clearMedication() {
+  tipoSncr.value = null
   local.medicationId = null
   local.medicationTitle = null
   local.activeIngredient = null
@@ -193,6 +248,17 @@ function onPosologyInput(e: Event) {
 }
 
 function onTypeChange() {
+  emitUpdate()
+}
+
+// Quantidade (obrigatória em receita controlada; vai por extenso no PDF).
+const usoComQuantidade = computed(() =>
+  ['comprimidos', 'embalagens', 'unidades'].includes(local.usageType ?? '')
+)
+function onQuantityInput(e: Event) {
+  const v = (e.target as HTMLInputElement).value
+  const n = Number(v)
+  local.usageQuantity = v === '' || !Number.isFinite(n) || n <= 0 ? null : Math.trunc(n)
   emitUpdate()
 }
 
@@ -324,7 +390,13 @@ const categoryColors: Record<string, string> = {
                         {{ med.category }}
                       </span>
                       <span
-                        v-if="med.prescriptionType"
+                        v-if="classificarSncr(med.listType, med.prescriptionType, med.activeIngredient)"
+                        class="text-[10px] font-medium text-red-700"
+                      >
+                        {{ ROTULO_CURTO_SNCR[classificarSncr(med.listType, med.prescriptionType, med.activeIngredient)!] }}
+                      </span>
+                      <span
+                        v-else-if="med.prescriptionType"
                         class="text-[10px] text-slate-500"
                       >
                         {{ med.prescriptionType }}
@@ -464,7 +536,7 @@ const categoryColors: Record<string, string> = {
           </template>
 
           <!-- Type + usage row -->
-          <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div class="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
               <label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
                 Tipo de receita
@@ -493,7 +565,36 @@ const categoryColors: Record<string, string> = {
                 </option>
               </select>
             </div>
+            <div>
+              <label class="text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+                Quantidade
+              </label>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                inputmode="numeric"
+                :value="local.usageQuantity ?? ''"
+                :disabled="!usoComQuantidade"
+                :placeholder="usoComQuantidade ? 'Ex.: 30' : '-'"
+                class="mt-0.5 w-full px-2.5 py-1.5 border border-slate-200 rounded-md text-xs disabled:bg-slate-50"
+                @input="onQuantityInput"
+              />
+            </div>
           </div>
+
+          <p
+            v-if="avisoSncr"
+            class="mt-2 text-[11px] leading-snug px-2.5 py-1.5 rounded-md border"
+            :class="
+              sncrBloqueado
+                ? 'bg-red-50 text-red-800 border-red-200'
+                : 'bg-amber-50 text-amber-900 border-amber-200'
+            "
+          >
+            <strong>{{ ROTULO_SNCR[avisoSncr] }}.</strong>
+            {{ textoSncr }}
+          </p>
         </div>
 
         <!-- Remove button -->

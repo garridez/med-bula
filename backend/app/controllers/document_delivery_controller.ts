@@ -176,6 +176,13 @@ export default class DocumentDeliveryController {
     if (document.status === 'cancelled') {
       return response.gone({ error: 'Documento cancelado' })
     }
+    // Receita com número do SNCR: a dispensação vale só se registrada no
+    // SNCR (RDC 1.000/2025, art. 13). A baixa daqui não substitui.
+    if (document.sncrModo === 'numerado') {
+      return response.conflict({
+        error: `Receita controlada com número do SNCR (${document.sncrNumero}). Registre a dispensação em sncr.anvisa.gov.br.`,
+      })
+    }
 
     const cnpj = digitsOnlyCnpj(data.cnpj)
     if (!isValidCnpj(cnpj)) {

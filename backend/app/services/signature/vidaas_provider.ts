@@ -11,7 +11,7 @@ import type {
 } from '#services/signature/signature_provider'
 
 /**
- * Vidaas (Soluti), assinatura ICP-Brasil em nuvem.
+ * Vidaas (Valid), assinatura ICP-Brasil em nuvem.
  *
  * Documentação base usada:
  *   - Authorize: GET {VIDAAS_BASE_URL}/v0/oauth/authorize  (PKCE S256)
@@ -24,7 +24,7 @@ import type {
 export default class VidaasProvider implements SignatureProvider {
   readonly info: SignatureProviderInfo = {
     id: 'vidaas',
-    name: 'Vidaas (Soluti)',
+    name: 'Vidaas (Valid)',
     type: 'cloud_a3',
     /**
      * "Disponível" = tem credenciais OAuth básicas. O REDIRECT_URI é
@@ -64,7 +64,7 @@ export default class VidaasProvider implements SignatureProvider {
           'https://abc123.ngrok-free.app/api/signature/callback em dev, ou ' +
           'https://api.med.bula.com.br/api/signature/callback em prod). ' +
           'IMPORTANTE: essa URL precisa estar cadastrada como redirect_uri permitida ' +
-          'no console da Soluti pro seu CLIENT_ID.'
+          'no cadastro do VIDaaS (Valid) pro seu CLIENT_ID.'
       )
     }
     const { codeVerifier, codeChallenge } = makePkce()

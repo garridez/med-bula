@@ -20,6 +20,7 @@ const MedicationsController = () =>
   import('#controllers/medications_controller')
 const PlansController = () => import('#controllers/plans_controller')
 const LeadsController = () => import('#controllers/leads_controller')
+const SncrController = () => import('#controllers/sncr_controller')
 
 router.get('/', async () => ({ ok: true, app: 'med-bula', version: '0.5.0a' }))
 
@@ -203,6 +204,18 @@ router
             router.get('/signature/providers', [SignatureController, 'providers'])
             router.post('/signature/sessions', [SignatureController, 'createSession'])
             router.get('/signature/sessions/:id', [SignatureController, 'getSession'])
+          })
+          .use(middleware.role(['doctor']))
+
+        // ---- SNCR, números de receituário controlado (SÓ médico) ----
+        router
+          .group(() => {
+            router.get('/sncr/config', [SncrController, 'config'])
+            router.get('/sncr/resumo', [SncrController, 'resumo'])
+            router.post('/sncr/lotes', [SncrController, 'criar'])
+            router
+              .post('/sncr/lotes/:id/executar', [SncrController, 'executar'])
+              .where('id', router.matchers.uuid())
           })
           .use(middleware.role(['doctor']))
       })

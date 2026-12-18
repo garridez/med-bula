@@ -56,6 +56,25 @@ export default class SignatureController {
           error: `Documento ${d.id} ainda não tem PDF gerado`,
         })
       }
+      // Receita controlada (SNCR): só o próprio prescritor assina (RDC
+      // 1.000/2025, art. 6º), e no mesmo dia em que foi gerada, porque a data
+      // da assinatura é a data de emissão (art. 12) e o PDF traz a data em que
+      // foi gerado. De outro dia: cancelar e emitir de novo.
+      if (d.sncrTipo) {
+        if (d.doctorId !== user.id) {
+          return response.forbidden({ error: 'Receita controlada só pode ser assinada pelo médico que a emitiu.' })
+        }
+        if (d.status !== 'awaiting_signature') {
+          return response.badRequest({ error: 'Esta receita controlada não está aguardando assinatura.' })
+        }
+        const fuso = 'America/Sao_Paulo'
+        const gerada = d.createdAt?.setZone(fuso).toISODate()
+        if (gerada && gerada !== DateTime.now().setZone(fuso).toISODate()) {
+          return response.conflict({
+            error: 'Esta receita controlada foi gerada em outro dia. Cancele e emita de novo para a data sair certa.',
+          })
+        }
+      }
     }
 
     // Monta URL de autorização (PKCE)

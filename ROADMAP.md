@@ -109,7 +109,7 @@ e, a parte que todo mundo pula, **um restore de teste** antes de confiar.
 Manual, uma vez, no ambiente real: login → paciente → agenda → consulta →
 SOAP → receita → assinatura Vidaas → link do documento → OTP → baixa por
 CNPJ. É o único jeito de saber se o `VIDAAS_REDIRECT_URI` bate com o
-cadastro na Soluti, e essa peça só funciona em HTTPS público.
+cadastro no VIDaaS, e essa peça só funciona em HTTPS público.
 
 ---
 

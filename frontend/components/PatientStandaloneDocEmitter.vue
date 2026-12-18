@@ -15,6 +15,11 @@ const activeTab = ref<'prescription' | 'exam' | 'certificate'>('prescription')
 
 // Prescription
 const prescriptionItems = ref<PrescriptionItem[]>([emptyPrescriptionItem()])
+// Muda a key dos editores quando a lista é refeita (emissão, remoção). Com a
+// key só pelo índice, o editor guardava o item antigo na tela depois de
+// emitir, e um segundo clique emitia de novo (com controlado, gastando outro
+// número do SNCR).
+const versaoItens = ref(0)
 function emptyPrescriptionItem(): PrescriptionItem {
   return {
     medicationId: null,
@@ -33,6 +38,7 @@ function addPrescriptionItem() {
 }
 function removePrescriptionItem(idx: number) {
   prescriptionItems.value.splice(idx, 1)
+  versaoItens.value++
   if (prescriptionItems.value.length === 0)
     prescriptionItems.value.push(emptyPrescriptionItem())
 }
@@ -79,8 +85,10 @@ async function emitPrescription() {
       medicalRecordId: null,
       payload: { items: valid },
     })
-    emit('created', res.data)
+    // Receita com item controlado volta dividida em vários documentos.
+    for (const d of res.documentos?.length ? res.documentos : [res.data]) emit('created', d)
     prescriptionItems.value = [emptyPrescriptionItem()]
+    versaoItens.value++
   } catch (e: any) {
     error.value = mensagemErro(e, 'Erro ao emitir receita')
   } finally {
@@ -183,7 +191,7 @@ async function emitCertificate() {
     <div v-if="activeTab === 'prescription'" class="space-y-3">
       <PrescriptionItemEditor
         v-for="(item, idx) in prescriptionItems"
-        :key="idx"
+        :key="`${versaoItens}-${idx}`"
         v-model="prescriptionItems[idx]"
         :index="idx"
         @remove="removePrescriptionItem(idx)"

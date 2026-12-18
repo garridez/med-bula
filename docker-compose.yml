@@ -51,6 +51,10 @@ services:
       VIDAAS_CLIENT_ID: ${VIDAAS_CLIENT_ID:-}
       VIDAAS_CLIENT_SECRET: ${VIDAAS_CLIENT_SECRET:-}
       VIDAAS_REDIRECT_URI: ${VIDAAS_REDIRECT_URI:-}
+      SNCR_AMBIENTE: ${SNCR_AMBIENTE:-hmg}
+      SNCR_API_URL: ${SNCR_API_URL:-}
+      SNCR_CNPJ_PLATAFORMA: ${SNCR_CNPJ_PLATAFORMA:-}
+      SNCR_EMISSAO: ${SNCR_EMISSAO:-desligada}
       WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-mock}
       RUN_SEED: ${RUN_SEED:-true}
       # Libera o seeder de demonstração (usuários com senha fixa).

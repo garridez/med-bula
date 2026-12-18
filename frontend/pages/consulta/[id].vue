@@ -128,6 +128,11 @@ const docStatusColor = (s: string) =>
 
 // ---- Prescription form state ----
 const prescriptionItems = ref<PrescriptionItem[]>([emptyPrescriptionItem()])
+// Muda a key dos editores quando a lista é refeita (emissão, remoção). Com a
+// key só pelo índice, o editor guardava o item antigo na tela depois de
+// emitir, e um segundo clique emitia de novo (com controlado, gastando outro
+// número do SNCR).
+const versaoItens = ref(0)
 function emptyPrescriptionItem(): PrescriptionItem {
   return {
     medicationId: null,
@@ -277,10 +282,14 @@ async function emitPrescription() {
       medicalRecordId: record.value?.id ?? null,
       payload: { items: valid },
     })
-    documents.value.unshift(res.data)
+    // Com item controlado a receita vem dividida: um documento por controlado
+    // (com o seu número do SNCR) e um com os itens comuns. Assina tudo junto.
+    const novos = res.documentos?.length ? res.documentos : [res.data]
+    documents.value.unshift(...novos)
     prescriptionItems.value = [emptyPrescriptionItem()]
+    versaoItens.value++
     // Drop C, abre modal de assinatura imediatamente com a receita recém-emitida
-    openSignature([res.data.id])
+    openSignature(novos.map((d) => d.id))
   } catch (e: any) {
     error.value = mensagemErro(e, 'Erro ao emitir receita')
   } finally {
@@ -400,6 +409,7 @@ function addPrescriptionItem() {
 }
 function removePrescriptionItem(idx: number) {
   prescriptionItems.value.splice(idx, 1)
+  versaoItens.value++
   if (prescriptionItems.value.length === 0) prescriptionItems.value.push(emptyPrescriptionItem())
 }
 function addExamItem() {
@@ -422,7 +432,9 @@ definePageMeta({ layout: false })
 
 <template>
   <div v-if="loading" class="p-12 text-center text-slate-500">Carregando consulta…</div>
-  <div v-else-if="error || !appointment" class="p-12 text-center">
+  <!-- Só erro de carga troca a tela. Erro de ação (emitir, salvar) aparece no
+       aviso dentro da consulta, sem tirar o médico do atendimento. -->
+  <div v-else-if="!appointment" class="p-12 text-center">
     <p class="text-red-600 font-medium">{{ error || 'Consulta não encontrada' }}</p>
     <NuxtLink to="/agenda" class="mt-3 inline-block text-bula-600 hover:underline text-sm">
       ← Voltar pra agenda
@@ -542,6 +554,13 @@ definePageMeta({ layout: false })
                   {{ docStatusLabel(doc.status) }}
                 </span>
               </div>
+              <p v-if="doc.sncrTipo" class="text-[11px] text-slate-600 mb-1.5 leading-snug">
+                {{ doc.title }}
+                <span class="block font-semibold text-slate-800">
+                  {{ doc.sncrNumero ? `N.º ${doc.sncrNumero}` : 'Sem número do SNCR (transição)' }}
+                  <span v-if="doc.sncrAmbiente === 'hmg'" class="text-amber-700 font-medium"> · treinamento</span>
+                </span>
+              </p>
               <div class="flex items-center gap-1">
                 <button
                   @click="openPdf(doc)"
@@ -674,7 +693,7 @@ definePageMeta({ layout: false })
 
               <PrescriptionItemEditor
                 v-for="(item, idx) in prescriptionItems"
-                :key="idx"
+                :key="`${versaoItens}-${idx}`"
                 v-model="prescriptionItems[idx]"
                 :index="idx"
                 @remove="removePrescriptionItem(idx)"

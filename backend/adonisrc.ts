@@ -45,5 +45,12 @@ export default defineConfig({
       pattern: 'resources/views/**/*.edge',
       reloadServer: false,
     },
+    // Modelos eletrônicos oficiais da Anvisa (NR A, B, B2 e RCE), usados
+    // como fundo das receitas controladas. Não editar: a Anvisa proíbe
+    // mudar o leiaute das Notificações de Receita.
+    {
+      pattern: 'resources/sncr/**',
+      reloadServer: false,
+    },
   ],
 })

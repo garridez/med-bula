@@ -8,6 +8,10 @@ import Clinic from '#models/clinic'
 import PdfService from '#services/pdf_service'
 import { sha256Base64 } from '#utils/hash'
 import { createDocumentValidator } from '#validators/document'
+import type { PrescriptionItem } from '#models/document'
+import { emitirReceita, inutilizarNumeroDoDocumento, planejarReceita } from '#services/sncr/emissao'
+import { SncrErro } from '#services/sncr/lotes_service'
+import db from '@adonisjs/lucid/services/db'
 
 function scopeToClinic(query: any, ctx: HttpContext) {
   const user = ctx.auth.getUserOrFail()
@@ -89,6 +93,43 @@ export default class DocumentsController {
 
     const doctor = user.role === 'doctor' ? user : await User.find(user.id)
     if (!doctor) return response.badRequest({ error: 'Médico não encontrado' })
+
+    // Receituário controlado (SNCR, RDC 1.000/2025). Com item controlado, a
+    // receita vira um documento por item controlado (com número do SNCR ou,
+    // para RCE e RET, sem número até 03/03/2027) mais um com os itens comuns.
+    // Regras em app/services/sncr/emissao.ts.
+    if (data.type === 'prescription') {
+      const itens = ((data.payload as any)?.items ?? []) as PrescriptionItem[]
+      const plano = await planejarReceita(itens, { user: doctor, patient, clinic })
+      if (plano.problemas.length) {
+        return response.unprocessableEntity({
+          error: plano.problemas.join(' '),
+          code: 'SNCR_PENDENCIAS',
+          problemas: plano.problemas,
+          itens: plano.classificados,
+        })
+      }
+      if (plano.controlados.length) {
+        try {
+          const docs = await emitirReceita(plano, {
+            user: doctor,
+            patient,
+            clinic,
+            appointmentId: data.appointmentId ?? null,
+            medicalRecordId: data.medicalRecordId ?? null,
+            titulo: data.title ?? null,
+          })
+          for (const d of docs) {
+            await d.load('patient')
+            await d.load('doctor')
+          }
+          return response.created({ data: docs[0], documentos: docs })
+        } catch (e) {
+          if (e instanceof SncrErro) return response.status(e.status).send({ error: e.message, code: e.codigo })
+          throw e
+        }
+      }
+    }
 
     // Cria o registro inicial
     const document = await Document.create({
@@ -173,8 +214,14 @@ export default class DocumentsController {
       })
     }
 
-    document.status = 'cancelled'
-    await document.save()
+    // Documento com número do SNCR: o número vira inutilizado na mesma
+    // transação (não volta para o estoque; o SNCR não tem devolução).
+    await db.transaction(async (trx) => {
+      document.useTransaction(trx)
+      document.status = 'cancelled'
+      await document.save()
+      if (document.sncrNumero) await inutilizarNumeroDoDocumento(document.id, trx)
+    })
     return { ok: true }
   }
 }

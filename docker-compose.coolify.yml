@@ -96,12 +96,22 @@ services:
       - SUPER_ADMIN_NAME=${SUPER_ADMIN_NAME:-}
 
       # ---- Vidaas (assinatura ICP-Brasil) ----
-      # O redirect_uri precisa estar cadastrado no console da Soluti
+      # O redirect_uri precisa estar cadastrado no VIDaaS (Valid)
       # EXATAMENTE igual ao valor abaixo.
       - VIDAAS_BASE_URL=${VIDAAS_BASE_URL:-https://certificado.vidaas.com.br}
       - VIDAAS_CLIENT_ID=${VIDAAS_CLIENT_ID:-}
       - VIDAAS_CLIENT_SECRET=${VIDAAS_CLIENT_SECRET:-}
       - VIDAAS_REDIRECT_URI=${SERVICE_URL_BACKEND}/api/signature/callback
+
+      # ---- SNCR (Anvisa), números de receituário controlado ----
+      # 'hmg' = treinamento (número de lá não vale em receita real).
+      # CNPJ da empresa dona do med.bula: exigido nos pedidos de RCE e RET.
+      - SNCR_AMBIENTE=${SNCR_AMBIENTE:-hmg}
+      - SNCR_API_URL=${SNCR_API_URL:-}
+      - SNCR_CNPJ_PLATAFORMA=${SNCR_CNPJ_PLATAFORMA:-}
+      # Receita controlada eletrônica: desligada | treinamento (só com hmg,
+      # PDF "sem validade") | ativa (só com prd, número real).
+      - SNCR_EMISSAO=${SNCR_EMISSAO:-desligada}
 
       # ---- WhatsApp ---- ('mock' só loga no console)
       - WHATSAPP_PROVIDER=${WHATSAPP_PROVIDER:-mock}
