@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DadosEnvio } from '~/components/EnviarDocumentoModal.vue'
+import type { EnvioWhatsApp } from '~/composables/useDocuments'
 import { useDocuments, type Document } from '~/composables/useDocuments'
 import { useSignature } from '~/composables/useSignature'
 import { formatDateTimeBR } from '~/utils/format'
@@ -104,12 +105,19 @@ async function sendWA(doc: Document) {
   sendingWa.value = doc.id
   try {
     const res = await sig.sendToWhatsApp(doc.id)
-    envio.value = { ...res.data, pacienteNome: doc.patient?.fullName }
+    if (res.data.envio) doc.whatsapp = res.data.envio
+    envio.value = { ...res.data, pacienteNome: doc.patient?.fullName, documentId: doc.id }
   } catch (e: any) {
-    aviso.erro(mensagemErro(e, 'Não foi possível preparar o envio.'))
+    aviso.erro(mensagemErro(e, 'Não foi possível enviar.'))
   } finally {
     sendingWa.value = null
   }
+}
+
+/** O modal acompanhou o envio: a linha da tabela mostra o mesmo status. */
+function envioAtualizado(e: EnvioWhatsApp) {
+  const doc = documents.value.find((d) => d.id === envio.value?.documentId)
+  if (doc) doc.whatsapp = e
 }
 
 const pendingCount = computed(
@@ -192,6 +200,7 @@ const pendingCount = computed(
             <td class="px-6 py-3 text-sm text-slate-600">{{ formatDateTimeBR(doc.createdAt) }}</td>
             <td class="px-6 py-3">
               <span class="badge" :class="statusBadge(doc.status)">{{ statusLabel(doc.status) }}</span>
+              <EnvioWhatsappSelo v-if="doc.whatsapp" :envio="doc.whatsapp" class="!flex w-fit mt-1" />
             </td>
             <td class="px-6 py-3 text-right whitespace-nowrap">
               <div class="inline-flex items-center gap-1">
@@ -218,7 +227,7 @@ const pendingCount = computed(
                   class="text-[13px] font-bold text-emerald-700 hover:text-emerald-800 px-2 disabled:opacity-50"
                   title="Enviar ao paciente pelo WhatsApp"
                 >
-                  {{ sendingWa === doc.id ? 'Preparando…' : 'Enviar' }}
+                  {{ sendingWa === doc.id ? 'Enviando…' : doc.whatsapp ? 'Reenviar' : 'Enviar' }}
                 </button>
               </div>
             </td>
@@ -227,7 +236,7 @@ const pendingCount = computed(
       </table>
     </div>
 
-    <EnviarDocumentoModal :open="!!envio" :dados="envio" @close="envio = null" />
+    <EnviarDocumentoModal :open="!!envio" :dados="envio" @close="envio = null" @atualizado="envioAtualizado" />
     <SignatureModal
       :open="sigModalOpen"
       :document-ids="sigDocIds"

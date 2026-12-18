@@ -22,6 +22,7 @@ const MedicationsController = () =>
 const PlansController = () => import('#controllers/plans_controller')
 const LeadsController = () => import('#controllers/leads_controller')
 const SncrController = () => import('#controllers/sncr_controller')
+const WhatsappStatusController = () => import('#controllers/whatsapp_status_controller')
 
 router.get('/', async () => ({ ok: true, app: 'med-bula', version: '0.5.0a' }))
 
@@ -33,6 +34,8 @@ router.post('/api/public/r/:token/verify', [DocumentDeliveryController, 'verify'
 router.post('/api/public/r/:token/dispense', [DocumentDeliveryController, 'dispense'])
 router.get('/api/public/r/:token/pdf', [DocumentDeliveryController, 'pdf'])
 router.get('/api/signature/callback', [SignatureController, 'callback'])
+// Status de entrega do WhatsApp, repassados pelo bula (assinados, ver whatsapp_status_controller).
+router.post('/api/webhooks/whatsapp/status', [WhatsappStatusController, 'receber'])
 
 // Landing (med.bula.com.br/): planos do catálogo e pedido de contato.
 router.get('/api/public/plans', [PlansController, 'publicIndex'])
@@ -211,6 +214,7 @@ router
               DocumentDeliveryController,
               'sendToWhatsApp',
             ])
+            router.get('/documents/:id/envios', [DocumentDeliveryController, 'envios'])
           })
           .use(middleware.role(['doctor', 'admin', 'super_admin']))
 

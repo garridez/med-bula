@@ -1,4 +1,5 @@
 import { useApi } from '~/composables/useApi'
+import type { EnvioWhatsApp } from '~/composables/useDocuments'
 
 export type SignatureSessionStatus =
   | 'pending'
@@ -53,9 +54,21 @@ export function useSignature() {
       api.get<{ data: SignatureSession }>(`/api/signature/sessions/${id}`),
     sendToWhatsApp: (documentId: string) =>
       api.post<{
-        data: { ok: true; enviado: boolean; url: string; telefone: string; mensagem: string }
+        data: {
+          ok: true
+          /** Só true com wamid da Meta (ou já enviado/entregue). */
+          enviado: boolean
+          /** O servidor mandou pela Cloud API (false = o médico manda pelo WhatsApp dele). */
+          automatico?: boolean
+          envio?: EnvioWhatsApp
+          url: string
+          telefone: string
+          mensagem: string
+        }
       }>(
         `/api/documents/${documentId}/send-whatsapp`
       ),
+    envios: (documentId: string) =>
+      api.get<{ data: EnvioWhatsApp[] }>(`/api/documents/${documentId}/envios`),
   }
 }

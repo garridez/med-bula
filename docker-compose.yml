@@ -57,6 +57,12 @@ services:
       SNCR_EMISSAO: ${SNCR_EMISSAO:-desligada}
       CFM_WS_CHAVE: ${CFM_WS_CHAVE:-}
       WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-mock}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v22.0}
+      WHATSAPP_TEMPLATE_DOCUMENTO: ${WHATSAPP_TEMPLATE_DOCUMENTO:-medbula_documento_paciente}
+      WHATSAPP_TEMPLATE_IDIOMA: ${WHATSAPP_TEMPLATE_IDIOMA:-pt_BR}
+      WHATSAPP_LIMITE_CLINICA_DIA: ${WHATSAPP_LIMITE_CLINICA_DIA:-200}
       RUN_SEED: ${RUN_SEED:-true}
       # Libera o seeder de demonstração (usuários com senha fixa).
       # Só existe neste compose; o de produção não define.

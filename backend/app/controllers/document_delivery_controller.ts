@@ -4,8 +4,14 @@ import type { HttpContext } from '@adonisjs/core/http'
 import Document from '#models/document'
 import DocumentDispensing from '#models/document_dispensing'
 import { whatsapp } from '#services/whatsapp_service'
+import {
+  EnvioRecusado,
+  enviarDocumentoPorWhatsApp,
+  enviosDoDocumento,
+  textoDaMensagem,
+  urlDocumento,
+} from '#services/whatsapp/enviar_documento'
 import { isValidCnpj, digitsOnlyCnpj, formatCnpj } from '#utils/cnpj'
-import env from '#start/env'
 import db from '@adonisjs/lucid/services/db'
 
 /** Erros seguidos no código do paciente antes de bloquear o link. */
@@ -327,6 +333,12 @@ export default class DocumentDeliveryController {
 
   /**
    * POST /api/documents/:id/send-whatsapp  (auth)
+   *
+   * Com a Cloud API configurada (WHATSAPP_PROVIDER=meta + token + número),
+   * envia o template pelo número do bula e devolve o envio ('aceito' não é
+   * entrega: a tela acompanha por GET /documents/:id/envios). Sem integração,
+   * ou se a Meta recusar na hora, devolve enviado:false com o texto e o link
+   * para o médico mandar pelo WhatsApp dele. Nunca diz "enviado" sem wamid.
    */
   async sendToWhatsApp({ params, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
@@ -338,6 +350,9 @@ export default class DocumentDeliveryController {
       .first()
     if (!document) return response.notFound({ error: 'Documento não encontrado' })
 
+    if (document.status === 'cancelled') {
+      return response.conflict({ error: 'Documento cancelado não é enviado.' })
+    }
     if (!assinado(document)) {
       return response.conflict({ error: 'Assine o documento antes de enviar ao paciente.' })
     }
@@ -348,28 +363,50 @@ export default class DocumentDeliveryController {
       })
     }
 
-    const frontendUrl = env.get('FRONTEND_URL', 'http://localhost:3000').split(',')[0].trim()
-    const url = `${frontendUrl}/r/${document.deliveryToken}`
-    const msg = {
-      template: 'document_delivery' as const,
-      variables: {
-        patientName: document.patient!.fullName.split(' ')[0],
-        doctorName: document.doctor?.fullName ?? '',
-        docTypeLabel: TYPE_LABELS[document.type] ?? 'seu documento',
-        url,
-      },
-    }
-    const mensagem = whatsapp.texto(msg)
+    const url = urlDocumento(document)
+    const mensagem = textoDaMensagem(document)
+    const manual = { url, telefone: phone, mensagem }
 
     // Sem integração de envio, quem manda é o próprio médico, pelo WhatsApp
-    // dele: a tela abre a conversa com a mensagem pronta. Nunca dizer
-    // "enviado" sem ter enviado.
+    // dele: a tela abre a conversa com a mensagem pronta.
     if (!whatsapp.enviaDeVerdade()) {
-      return { data: { ok: true, enviado: false, url, telefone: phone, mensagem } }
+      return { data: { ok: true, enviado: false, automatico: false, ...manual } }
     }
 
-    const result = await whatsapp.send({ to: phone, ...msg })
-    return { data: { ok: true, enviado: true, messageId: result.messageId, url, telefone: phone, mensagem } }
+    try {
+      const envio = await enviarDocumentoPorWhatsApp(document, user.id)
+      const recusado = envio.status === 'erro_envio'
+      return {
+        data: {
+          ok: true,
+          automatico: true,
+          // 'incerto' também não é "enviado": a tela mostra o aviso.
+          enviado: !recusado && envio.status !== 'incerto',
+          envio,
+          ...manual,
+        },
+      }
+    } catch (e) {
+      if (e instanceof EnvioRecusado) {
+        return response.status(e.status).send({ error: e.message, code: e.code })
+      }
+      throw e
+    }
+  }
+
+  /**
+   * GET /api/documents/:id/envios  (auth)
+   * Envios do documento pelo WhatsApp, mais novo primeiro.
+   */
+  async envios({ params, auth, response }: HttpContext) {
+    const user = auth.getUserOrFail()
+    const document = await Document.query()
+      .where('id', params.id)
+      .where('clinic_id', user.clinicId!)
+      .select('id')
+      .first()
+    if (!document) return response.notFound({ error: 'Documento não encontrado' })
+    return { data: await enviosDoDocumento(document.id) }
   }
 
   // ----- Helpers -----

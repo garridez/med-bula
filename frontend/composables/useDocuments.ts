@@ -61,6 +61,30 @@ export interface CertificatePayload {
   notes?: string | null
 }
 
+/** Envio do documento pelo WhatsApp (resumo do servidor; sem telefone inteiro). */
+export type StatusEnvioWhatsApp =
+  | 'criado'
+  | 'incerto'
+  | 'aceito'
+  | 'enviado'
+  | 'entregue'
+  | 'lido'
+  | 'erro_envio'
+  | 'falhou'
+
+export interface EnvioWhatsApp {
+  id: string
+  status: StatusEnvioWhatsApp
+  /** "(31) •••••-4321" */
+  telefone: string
+  motivo: string | null
+  erroCodigo: number | null
+  criadoEm: string | null
+  entregueEm: string | null
+  lidoEm: string | null
+  falhouEm: string | null
+}
+
 export interface Document {
   id: string
   clinicId: number
@@ -85,6 +109,8 @@ export interface Document {
   sncrModo?: 'numerado' | 'transicao' | null
   sncrNumero?: string | null
   sncrAmbiente?: 'hmg' | 'prd' | null
+  /** Último envio pelo WhatsApp (lista de documentos). */
+  whatsapp?: EnvioWhatsApp | null
 }
 
 export interface CreateDocumentInput {

@@ -18,6 +18,7 @@ import { mensagemErro } from '~/utils/erros'
 import type { Patient } from '~/composables/usePatients'
 import { ROTULO_CURTO_SNCR } from '~/utils/sncr'
 import type { DadosEnvio } from '~/components/EnviarDocumentoModal.vue'
+import type { EnvioWhatsApp } from '~/composables/useDocuments'
 
 const route = useRoute()
 const api = useApi()
@@ -175,12 +176,19 @@ async function sendWhatsApp(doc: Document) {
   sendingWa.value = doc.id
   try {
     const res = await sig.sendToWhatsApp(doc.id)
-    envio.value = { ...res.data, pacienteNome: appointment.value?.patient?.fullName }
+    if (res.data.envio) doc.whatsapp = res.data.envio
+    envio.value = { ...res.data, pacienteNome: appointment.value?.patient?.fullName, documentId: doc.id }
   } catch (e: any) {
-    aviso.erro(mensagemErro(e, 'Não foi possível preparar o envio.'))
+    aviso.erro(mensagemErro(e, 'Não foi possível enviar.'))
   } finally {
     sendingWa.value = null
   }
+}
+
+/** O modal acompanhou o envio: o cartão do documento mostra o mesmo status. */
+function envioAtualizado(e: EnvioWhatsApp) {
+  const doc = documents.value.find((d) => d.id === envio.value?.documentId)
+  if (doc) doc.whatsapp = e
 }
 
 const docStatusLabel = (s: string) =>
@@ -844,9 +852,12 @@ definePageMeta({ layout: false })
                       <span v-if="doc.sncrAmbiente === 'hmg'" class="text-amber-700"> · treinamento</span>
                     </span>
                   </p>
-                  <span class="badge mt-1.5" :class="docStatusColor(doc.status)">
-                    {{ docStatusLabel(doc.status) }}
-                  </span>
+                  <div class="flex flex-wrap gap-1.5 mt-1.5">
+                    <span class="badge" :class="docStatusColor(doc.status)">
+                      {{ docStatusLabel(doc.status) }}
+                    </span>
+                    <EnvioWhatsappSelo v-if="doc.whatsapp" :envio="doc.whatsapp" />
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -884,7 +895,7 @@ definePageMeta({ layout: false })
                   :disabled="sendingWa === doc.id"
                   class="flex-1 text-[13px] font-bold text-emerald-800 bg-emerald-50 rounded-lg px-2 h-9 hover:bg-emerald-100 disabled:opacity-50"
                 >
-                  {{ sendingWa === doc.id ? 'Preparando…' : 'Enviar' }}
+                  {{ sendingWa === doc.id ? 'Enviando…' : doc.whatsapp ? 'Reenviar' : 'Enviar' }}
                 </button>
               </div>
             </div>
@@ -1088,7 +1099,7 @@ definePageMeta({ layout: false })
       @close="sigModalOpen = false"
       @signed="onSigned"
     />
-    <EnviarDocumentoModal :open="!!envio" :dados="envio" @close="envio = null" />
+    <EnviarDocumentoModal :open="!!envio" :dados="envio" @close="envio = null" @atualizado="envioAtualizado" />
 
     <PatientEditModal
       :open="cadastroAberto"

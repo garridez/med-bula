@@ -1,0 +1,129 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import db from '@adonisjs/lucid/services/db'
+
+/**
+ * Status de entrega repassados pelo bula.
+ *
+ * O webhook da Meta é um só por app e mora no bula. Toda mensagem do med.bula
+ * sai com biz_opaque_callback_data = 'medbula:<id do envio>'; o bula, ao ver
+ * esse prefixo num status, repassa para POST /api/webhooks/whatsapp/status
+ * (job na fila do bula, com novas tentativas).
+ *
+ * Assinatura: cabeçalho `X-MedBula-Assinatura: t=<unix>,v1=<hex>`, com
+ *   chave = HMAC-SHA256(WHATSAPP_TOKEN, 'medbula-status-v1')  (hex)
+ *   v1    = HMAC-SHA256(chave, `${t}.${corpo cru}`)          (hex)
+ * O token é o mesmo nos dois sistemas (mesma conta da Meta), então não há
+ * segredo novo para configurar. Trocou o token num lado, troque no outro.
+ * Diferença de relógio aceita: 5 minutos.
+ */
+
+export const TOLERANCIA_S = 300
+const ROTULO_CHAVE = 'medbula-status-v1'
+
+export function chaveRepasse(token: string): string {
+  return createHmac('sha256', token).update(ROTULO_CHAVE).digest('hex')
+}
+
+export function assinar(token: string, t: number, corpo: string): string {
+  return createHmac('sha256', chaveRepasse(token)).update(`${t}.${corpo}`).digest('hex')
+}
+
+export function assinaturaValida(
+  cabecalho: string | null | undefined,
+  corpo: string,
+  token: string,
+  agora = Math.floor(Date.now() / 1000)
+): boolean {
+  if (!cabecalho || !token) return false
+  const partes = Object.fromEntries(
+    String(cabecalho)
+      .split(',')
+      .map((p) => p.trim().split('='))
+      .filter((kv) => kv.length === 2)
+  ) as Record<string, string>
+  const t = Number(partes.t)
+  const v1 = partes.v1 ?? ''
+  if (!Number.isInteger(t) || Math.abs(agora - t) > TOLERANCIA_S) return false
+  if (!/^[0-9a-f]{64}$/.test(v1)) return false
+  const esperado = Buffer.from(assinar(token, t, corpo), 'hex')
+  const recebido = Buffer.from(v1, 'hex')
+  return esperado.length === recebido.length && timingSafeEqual(esperado, recebido)
+}
+
+export interface StatusRepassado {
+  envio: string
+  wamid?: string | null
+  status: string
+  timestamp?: string | number | null
+  erros?: { code?: number | string | null; title?: string | null }[] | null
+}
+
+const MAPA: Record<string, { status: string; coluna: string; de: string[] }> = {
+  sent: { status: 'enviado', coluna: 'enviado_em', de: ['criado', 'incerto', 'aceito'] },
+  delivered: {
+    status: 'entregue',
+    coluna: 'entregue_em',
+    de: ['criado', 'incerto', 'aceito', 'enviado'],
+  },
+  read: {
+    status: 'lido',
+    coluna: 'lido_em',
+    de: ['criado', 'incerto', 'aceito', 'enviado', 'entregue'],
+  },
+  failed: { status: 'falhou', coluna: 'falhou_em', de: ['criado', 'incerto', 'aceito', 'enviado'] },
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export type ResultadoStatus = 'aplicado' | 'complementado' | 'ignorado' | 'desconhecido'
+
+/**
+ * Aplica um status. Fora de ordem (lido antes de entregue) não volta o status:
+ * só preenche a hora que faltava. wamid diferente do gravado é ignorado.
+ */
+export async function aplicarStatus(s: StatusRepassado): Promise<ResultadoStatus> {
+  const envio = String(s.envio ?? '').replace(/^medbula:/, '')
+  const regra = MAPA[String(s.status ?? '')]
+  if (!UUID.test(envio) || !regra) return 'ignorado'
+
+  const wamid = s.wamid ? String(s.wamid).slice(0, 200) : null
+  const ts = Number(s.timestamp)
+  const quando = Number.isFinite(ts) && ts > 1_500_000_000 ? ts : Math.floor(Date.now() / 1000)
+  const erro = (s.erros ?? [])[0] ?? null
+  const erroCodigo = erro && Number.isFinite(Number(erro.code)) ? Number(erro.code) : null
+  const erroTitulo =
+    regra.status === 'falhou'
+      ? String(erro?.title || 'Falha na entrega informada pela Meta').slice(0, 290)
+      : null
+
+  const existe = await db.rawQuery('SELECT wamid FROM document_envios WHERE id = ?', [envio])
+  if (!existe.rows.length) return 'desconhecido'
+  const wamidGravado = existe.rows[0].wamid as string | null
+  if (wamid && wamidGravado && wamid !== wamidGravado) return 'ignorado'
+
+  const coluna = regra.coluna // vem do MAPA fixo, nunca do payload
+  const sets = [`status = ?`, `wamid = COALESCE(wamid, ?)`, `${coluna} = to_timestamp(?)`]
+  const valores: unknown[] = [regra.status, wamid, quando]
+  if (regra.status === 'falhou') {
+    sets.push('erro_codigo = ?', 'erro_titulo = ?')
+    valores.push(erroCodigo, erroTitulo)
+  }
+  const u = await db.rawQuery(
+    `UPDATE document_envios SET ${sets.join(', ')}
+      WHERE id = ? AND status = ANY(?::text[])`,
+    [...valores, envio, regra.de]
+  )
+  if (u.rowCount) return 'aplicado'
+
+  // Já está à frente (ou encerrado): só completa a hora deste passo, se faltar.
+  if (regra.status !== 'falhou') {
+    const c = await db.rawQuery(
+      `UPDATE document_envios
+          SET ${coluna} = COALESCE(${coluna}, to_timestamp(?)), wamid = COALESCE(wamid, ?)
+        WHERE id = ? AND ${coluna} IS NULL AND status NOT IN ('erro_envio', 'falhou')`,
+      [quando, wamid, envio]
+    )
+    if (c.rowCount) return 'complementado'
+  }
+  return 'ignorado'
+}

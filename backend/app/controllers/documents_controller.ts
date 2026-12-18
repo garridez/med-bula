@@ -12,6 +12,7 @@ import type { PrescriptionItem } from '#models/document'
 import { emitirReceita, inutilizarNumeroDoDocumento, planejarReceita } from '#services/sncr/emissao'
 import { SncrErro } from '#services/sncr/lotes_service'
 import db from '@adonisjs/lucid/services/db'
+import { ultimoEnvioPorDocumento } from '#services/whatsapp/enviar_documento'
 
 function scopeToClinic(query: any, ctx: HttpContext) {
   const user = ctx.auth.getUserOrFail()
@@ -52,7 +53,11 @@ export default class DocumentsController {
     if (type) query.where('type', type)
 
     const documents = await query
-    return { data: documents }
+    // Último envio pelo WhatsApp de cada documento (uma consulta só).
+    const envios = await ultimoEnvioPorDocumento(documents.map((d) => d.id))
+    return {
+      data: documents.map((d) => ({ ...d.serialize(), whatsapp: envios.get(d.id) ?? null })),
+    }
   }
 
   /**

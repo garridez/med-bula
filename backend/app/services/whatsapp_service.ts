@@ -1,5 +1,6 @@
 import logger from '@adonisjs/core/services/logger'
 import env from '#start/env'
+import { metaConfigurada } from '#services/whatsapp/cloud_api'
 
 export interface WhatsAppMessage {
   to: string // E.164 ou só dígitos BR
@@ -14,8 +15,9 @@ export interface WhatsAppResult {
 }
 
 /**
- * Provider mock, só loga no console + retorna ID fake.
- * Drop 6 troca por impl real (Z-API / Twilio / Meta Cloud API).
+ * Provider mock, só loga no console + retorna ID fake. O envio real do
+ * documento ao paciente é o template da Cloud API, em
+ * services/whatsapp/enviar_documento.ts.
  */
 class WhatsAppMockProvider {
   async send(msg: WhatsAppMessage): Promise<WhatsAppResult> {
@@ -65,12 +67,12 @@ const mock = new WhatsAppMockProvider()
 
 export const whatsapp = {
   /**
-   * Existe envio de verdade? Hoje não: só o provider 'mock', que apenas
-   * registra no log. Enquanto for assim, quem chama não pode dizer ao
-   * usuário que a mensagem foi enviada.
+   * Existe envio de verdade? Só com WHATSAPP_PROVIDER=meta, token e
+   * phone_number_id (services/whatsapp/cloud_api.ts). Sem isso, quem chama não
+   * pode dizer ao usuário que a mensagem foi enviada.
    */
   enviaDeVerdade(): boolean {
-    return false
+    return metaConfigurada()
   },
 
   /** Texto da mensagem, para mostrar na tela ou abrir no WhatsApp do próprio usuário. */

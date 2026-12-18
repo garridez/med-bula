@@ -45,7 +45,20 @@ export default await Env.create(new URL('../', import.meta.url), {
   CFM_WS_CHAVE: Env.schema.string.optional(),
   CFM_WS_URL: Env.schema.string.optional(),
 
+  // WhatsApp: envio do documento ao paciente (app/services/whatsapp/).
+  // 'meta' = Cloud API, mesma conta (WABA) e mesmo número do bula. Sem token ou
+  // sem phone_number_id, cai no fluxo manual (abre o WhatsApp do médico).
+  // O token vem do segredo med-bula/whatsapp (chave "token") ou do painel.
   WHATSAPP_PROVIDER: Env.schema.enum.optional(['mock', 'zapi', 'twilio', 'meta'] as const),
+  WHATSAPP_PHONE_NUMBER_ID: Env.schema.string.optional(),
+  WHATSAPP_TOKEN: Env.schema.string.optional(),
+  WHATSAPP_API_VERSION: Env.schema.string.optional(),
+  WHATSAPP_TEMPLATE_DOCUMENTO: Env.schema.string.optional(),
+  WHATSAPP_TEMPLATE_IDIOMA: Env.schema.string.optional(),
+  // Teto de envios por clínica em 24 h (o número também manda o OTP do bula).
+  WHATSAPP_LIMITE_CLINICA_DIA: Env.schema.number.optional(),
+  // Só para teste (servidor falso da Graph API). Em produção, vazio.
+  WHATSAPP_GRAPH_URL: Env.schema.string.optional(),
 
   // Arquivos (imagens e anexos). 'local' em dev, 's3' em produção.
   // No S3 não há chave de acesso: a credencial é o papel da instância EC2.

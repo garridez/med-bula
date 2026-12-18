@@ -62,7 +62,7 @@ services:
       # aqui no painel tem precedência sobre o segredo.
       - AWS_REGION=${AWS_REGION:-us-east-1}
       # (Literal de propósito, sem ${...}: são só nomes de segredo, não valores.)
-      - 'SECRETS_MANAGER_MAP=APP_KEY=med-bula/app-key#value,DB_USER=med-bula/aurora-master#username,DB_PASSWORD=med-bula/aurora-master#password,?SUPER_ADMIN_PASSWORD=med-bula/super-admin#password,?VIDAAS_CLIENT_ID=med-bula/vidaas#client_id,?VIDAAS_CLIENT_SECRET=med-bula/vidaas#client_secret,?CFM_WS_CHAVE=med-bula/cfm#chave'
+      - 'SECRETS_MANAGER_MAP=APP_KEY=med-bula/app-key#value,DB_USER=med-bula/aurora-master#username,DB_PASSWORD=med-bula/aurora-master#password,?SUPER_ADMIN_PASSWORD=med-bula/super-admin#password,?VIDAAS_CLIENT_ID=med-bula/vidaas#client_id,?VIDAAS_CLIENT_SECRET=med-bula/vidaas#client_secret,?CFM_WS_CHAVE=med-bula/cfm#chave,?WHATSAPP_TOKEN=med-bula/whatsapp#token'
       - APP_KEY=${APP_KEY:-}
 
       # ---- Aurora PostgreSQL ----
@@ -118,8 +118,21 @@ services:
       # painel: valor aqui passaria por cima do segredo.
       - CFM_WS_CHAVE=${CFM_WS_CHAVE:-}
 
-      # ---- WhatsApp ---- ('mock' só loga no console)
+      # ---- WhatsApp ----
+      # 'meta' envia de verdade pela Cloud API (mesma WABA e mesmo número do
+      # bula, 31 3939-3339 = phone_number_id 999550986573240). 'mock' só loga e
+      # a tela abre o WhatsApp do próprio médico com a mensagem pronta.
+      # O token vem do segredo med-bula/whatsapp (chave "token"); deixe vazio
+      # no painel para valer o segredo. Tem que ser O MESMO token do .env do
+      # bula em produção: o repasse de status (entregue/lido/falhou) é
+      # assinado com uma chave derivada dele.
       - WHATSAPP_PROVIDER=${WHATSAPP_PROVIDER:-mock}
+      - WHATSAPP_PHONE_NUMBER_ID=${WHATSAPP_PHONE_NUMBER_ID:-}
+      - WHATSAPP_TOKEN=${WHATSAPP_TOKEN:-}
+      - WHATSAPP_API_VERSION=${WHATSAPP_API_VERSION:-v22.0}
+      - WHATSAPP_TEMPLATE_DOCUMENTO=${WHATSAPP_TEMPLATE_DOCUMENTO:-medbula_documento_paciente}
+      - WHATSAPP_TEMPLATE_IDIOMA=${WHATSAPP_TEMPLATE_IDIOMA:-pt_BR}
+      - WHATSAPP_LIMITE_CLINICA_DIA=${WHATSAPP_LIMITE_CLINICA_DIA:-200}
     expose:
       - '3333'
     healthcheck:
