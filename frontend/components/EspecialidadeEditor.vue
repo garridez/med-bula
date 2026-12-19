@@ -11,10 +11,15 @@ export interface EspecialidadeEscolhida {
   rqe: string | null
   principal: boolean
 }
-const props = defineProps<{
-  especialidades: EspecialidadeEscolhida[]
-  generalista: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    especialidades: EspecialidadeEscolhida[]
+    generalista: boolean
+    /** De onde vem a lista do CFM. Sem login (convite da rede): a rota pública. */
+    fonte?: string
+  }>(),
+  { fonte: '/api/especialidades' }
+)
 const emit = defineEmits<{
   'update:especialidades': [lista: EspecialidadeEscolhida[]]
   'update:generalista': [v: boolean]
@@ -42,7 +47,7 @@ const MAXIMO = 5
 
 onMounted(async () => {
   try {
-    catalogo.value = (await api.get<{ data: Array<{ codigo: string; nome: string }> }>('/api/especialidades')).data
+    catalogo.value = (await api.get<{ data: Array<{ codigo: string; nome: string }> }>(props.fonte)).data
   } catch {
     catalogo.value = []
   }

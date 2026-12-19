@@ -173,6 +173,23 @@ export default class IaController {
         error: 'A escuta só começa depois de o paciente ser informado e autorizar.',
       })
     }
+    // Teleconsulta: com a sala de vídeo aberta, vale o aceite do próprio
+    // paciente na sala (gravado com hora), não só a declaração do médico.
+    const sala = await db
+      .from('tele_salas')
+      .where('appointment_id', p.consulta.id)
+      .whereNull('encerrada_em')
+      .select('escuta_consentida_em', 'paciente_entrou_em')
+      .first()
+      .catch(() => null)
+    if (sala && !sala.escuta_consentida_em) {
+      return ctx.response.conflict({
+        code: 'ESCUTA_SEM_CONSENTIMENTO_PACIENTE',
+        error: sala.paciente_entrou_em
+          ? 'O paciente não autorizou a escuta na sala de vídeo. Peça para ele tocar em "Autorizar a transcrição por IA" na tela dele.'
+          : 'Na teleconsulta, a escuta liga depois que o paciente entrar na sala e autorizar.',
+      })
+    }
     const cfg = iaConfig()
     const usados = await segundosDeEscutaHoje(p.user.id)
     if (usados >= cfg.escutaMinutosDia * 60) {

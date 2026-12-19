@@ -9,7 +9,7 @@ export interface AdminClinic {
   cnpj: string | null
   phone: string | null
   address: string | null
-  plan: 'consultorio' | 'clinica'
+  plan: 'consultorio' | 'clinica' | 'portal'
   isActive: boolean
   subscriptionStatus: SubscriptionStatus
   monthlyFee: number | null
@@ -114,7 +114,7 @@ export interface AdminUser {
   sessoesAbertas: number
   cfmConfigurado: boolean
   auditoria: AdminAuditoria[]
-  clinic: { id: number; name: string; plan: 'consultorio' | 'clinica' } | null
+  clinic: { id: number; name: string; plan: 'consultorio' | 'clinica' | 'portal' } | null
 }
 
 export interface UpdateUserBody {

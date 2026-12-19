@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
 
 export type UserRole = 'super_admin' | 'admin' | 'doctor' | 'secretary'
-export type ClinicPlan = 'consultorio' | 'clinica'
+/** 'portal': médico da rede do bula sem assinatura (só pacientes vindos do bula). */
+export type ClinicPlan = 'consultorio' | 'clinica' | 'portal'
 
 export interface AuthUser {
   id: number
@@ -46,8 +47,7 @@ export const useAuthStore = defineStore('auth', {
   getters: {
     isAuthenticated: (s) => !!s.token && !!s.user,
     role: (s) => s.user?.role,
-    clinicPlan: (s): 'consultorio' | 'clinica' | null =>
-      (s.user?.clinic?.plan as any) ?? null,
+    clinicPlan: (s): ClinicPlan | null => (s.user?.clinic?.plan as ClinicPlan) ?? null,
     /**
      * Pra onde mandar o usuário quando ele cair em "/" ou quando uma rota
      * bloqueada precisa redirecionar. Cada papel tem seu home natural.
@@ -56,6 +56,8 @@ export const useAuthStore = defineStore('auth', {
       const role = this.user?.role
       if (role === 'super_admin') return '/admin/clinicas'
       if (role === 'admin') return '/financeiro'
+      // Médico da rede sem assinatura: a casa dele é a rede.
+      if (role === 'doctor' && this.user?.clinic?.plan === 'portal') return '/rede'
       // doctor + secretary → painel do dia
       return '/inicio'
     },
@@ -65,6 +67,11 @@ export const useAuthStore = defineStore('auth', {
     isSuperAdmin: (s) => s.user?.role === 'super_admin',
     isConsultorio: (s) => s.user?.clinic?.plan === 'consultorio',
     isClinica: (s) => s.user?.clinic?.plan === 'clinica',
+    isPortal: (s) => s.user?.clinic?.plan === 'portal',
+    /** Quem pode atender os pacientes do bula: médico do Consultório ou da rede. */
+    podeAtenderRede: (s) =>
+      s.user?.role === 'doctor' &&
+      (s.user?.clinic?.plan === 'consultorio' || s.user?.clinic?.plan === 'portal'),
     /**
      * "Admin da clínica" no sentido operacional: quem manda dentro de
      * UMA clínica específica. Super_admin NÃO entra aqui, ele opera a
@@ -77,14 +84,17 @@ export const useAuthStore = defineStore('auth', {
         (this.role === 'doctor' && this.clinicPlan === 'consultorio')
       )
     },
+    // A agenda é do consultório; o médico só da rede não marca consulta à mão.
     canAccessAgenda: (s) =>
-      !!s.user && (s.user.role === 'doctor' || s.user.role === 'secretary'),
+      !!s.user &&
+      (s.user.role === 'doctor' || s.user.role === 'secretary') &&
+      s.user.clinic?.plan !== 'portal',
     canAccessProntuario: (s) =>
       !!s.user &&
       (s.user.role === 'doctor' ||
         s.user.role === 'admin' ||
         s.user.role === 'super_admin'),
-    canAccessDocumentos: (s) => !!s.user && s.user.role === 'doctor',
+    canAccessDocumentos: (s) => !!s.user && s.user.role === 'doctor' && s.user.clinic?.plan !== 'portal',
     canStartConsultation: (s) => s.user?.role === 'doctor',
   },
   actions: {

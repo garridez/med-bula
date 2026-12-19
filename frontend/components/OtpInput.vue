@@ -66,7 +66,7 @@ function onPaste(e: ClipboardEvent) {
 </script>
 
 <template>
-  <div class="flex gap-2.5 justify-center" @paste="onPaste">
+  <div class="flex justify-center" :class="len > 4 ? 'gap-2' : 'gap-2.5'" @paste="onPaste">
     <input
       v-for="(_, i) in len"
       :key="i"
@@ -76,14 +76,13 @@ function onPaste(e: ClipboardEvent) {
       inputmode="numeric"
       maxlength="1"
       autocomplete="one-time-code"
-      class="w-14 h-16 text-center text-2xl font-bold rounded-lg border-2
+      class="text-center font-bold rounded-lg border-2
              bg-white text-slate-900 transition-all
              focus:outline-none focus:ring-4 focus:ring-bula-500/15"
-      :class="
-        error
-          ? 'border-red-400 focus:border-red-500'
-          : 'border-slate-200 focus:border-bula-500'
-      "
+      :class="[
+        len > 4 ? 'flex-1 min-w-0 max-w-[52px] h-14 text-xl' : 'w-14 h-16 text-2xl',
+        error ? 'border-red-400 focus:border-red-500' : 'border-slate-200 focus:border-bula-500',
+      ]"
       @input="onInput($event, i)"
       @keydown="onKeydown($event, i)"
     />

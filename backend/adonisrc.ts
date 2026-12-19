@@ -21,6 +21,11 @@ export default defineConfig({
     () => import('#start/routes'),
     () => import('#start/kernel'),
     () => import('#start/validator'),
+    // Varredor da rede (conferência de chave Pix parada). Só no servidor web:
+    // migration e comando não ficam rodando consulta à Efí.
+    { file: () => import('#start/rede'), environment: ['web'] },
+    // Varredor do dinheiro da consulta (cob, devolução, envio ao médico, conferência).
+    { file: () => import('#start/dinheiro'), environment: ['web'] },
   ],
   tests: {
     suites: [

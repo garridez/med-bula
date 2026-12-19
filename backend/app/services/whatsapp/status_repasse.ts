@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import db from '@adonisjs/lucid/services/db'
+import logger from '@adonisjs/core/services/logger'
 
 /**
  * Status de entrega repassados pelo bula.
@@ -84,7 +85,18 @@ export type ResultadoStatus = 'aplicado' | 'complementado' | 'ignorado' | 'desco
 export async function aplicarStatus(s: StatusRepassado): Promise<ResultadoStatus> {
   const envio = String(s.envio ?? '').replace(/^medbula:/, '')
   const regra = MAPA[String(s.status ?? '')]
-  if (!UUID.test(envio) || !regra) return 'ignorado'
+  if (!regra) return 'ignorado'
+  // Oferta de consulta ao médico (etapa 4): 'oferta:<id>'.
+  const oferta = /^oferta:(\d{1,12})$/.exec(envio)
+  if (oferta) return aplicarStatusOferta(Number(oferta[1]), s, regra.status)
+  // Código de acesso do paciente: não há onde gravar; a falha vai para o log.
+  if (/^codigo:\d{1,12}$/.test(envio)) {
+    if (regra.status === 'falhou') {
+      logger.warn({ envio, erro: (s.erros ?? [])[0] ?? null }, '[paciente] código de acesso não entregue')
+    }
+    return 'ignorado'
+  }
+  if (!UUID.test(envio)) return 'ignorado'
 
   const wamid = s.wamid ? String(s.wamid).slice(0, 200) : null
   const ts = Number(s.timestamp)
@@ -126,4 +138,19 @@ export async function aplicarStatus(s: StatusRepassado): Promise<ResultadoStatus
     if (c.rowCount) return 'complementado'
   }
   return 'ignorado'
+}
+
+/** Mesma ordem dos documentos: o status só anda para a frente. */
+async function aplicarStatusOferta(id: number, s: StatusRepassado, novo: string): Promise<ResultadoStatus> {
+  const de = MAPA[String(s.status)]!.de
+  const wamid = s.wamid ? String(s.wamid).slice(0, 200) : null
+  const atual = (await db.rawQuery('SELECT wamid FROM tele_ofertas WHERE id = ?', [id])).rows[0]
+  if (!atual) return 'desconhecido'
+  if (wamid && atual.wamid && wamid !== atual.wamid) return 'ignorado'
+  const u = await db.rawQuery(
+    `UPDATE tele_ofertas SET envio_status = ?, wamid = COALESCE(wamid, ?)
+      WHERE id = ? AND envio_status = ANY(?::text[])`,
+    [novo, wamid, id, de]
+  )
+  return u.rowCount ? 'aplicado' : 'ignorado'
 }

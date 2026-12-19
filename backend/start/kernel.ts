@@ -16,4 +16,6 @@ router.use([
 export const middleware = router.named({
   auth: () => import('#middleware/auth_middleware'),
   role: () => import('#middleware/role_middleware'),
+  portalEscopo: () => import('#middleware/portal_escopo_middleware'),
+  paciente: () => import('#middleware/paciente_middleware'),
 })

@@ -62,7 +62,7 @@ services:
       # aqui no painel tem precedência sobre o segredo.
       - AWS_REGION=${AWS_REGION:-us-east-1}
       # (Literal de propósito, sem ${...}: são só nomes de segredo, não valores.)
-      - 'SECRETS_MANAGER_MAP=APP_KEY=med-bula/app-key#value,DB_USER=med-bula/aurora-master#username,DB_PASSWORD=med-bula/aurora-master#password,?SUPER_ADMIN_PASSWORD=med-bula/super-admin#password,?VIDAAS_CLIENT_ID=med-bula/vidaas#client_id,?VIDAAS_CLIENT_SECRET=med-bula/vidaas#client_secret,?CFM_WS_CHAVE=med-bula/cfm#chave,?WHATSAPP_TOKEN=med-bula/whatsapp#token,?IA_API_KEY=med-bula/ia#chave'
+      - 'SECRETS_MANAGER_MAP=APP_KEY=med-bula/app-key#value,DB_USER=med-bula/aurora-master#username,DB_PASSWORD=med-bula/aurora-master#password,?SUPER_ADMIN_PASSWORD=med-bula/super-admin#password,?VIDAAS_CLIENT_ID=med-bula/vidaas#client_id,?VIDAAS_CLIENT_SECRET=med-bula/vidaas#client_secret,?CFM_WS_CHAVE=med-bula/cfm#chave,?WHATSAPP_TOKEN=med-bula/whatsapp#token,?IA_API_KEY=med-bula/ia#chave,?EFI_CLIENT_ID=med-bula/efi#client_id,?EFI_CLIENT_SECRET=med-bula/efi#client_secret,?EFI_CERTIFICADO=med-bula/efi#certificado,?EFI_CERTIFICADO_SENHA=med-bula/efi#certificado_senha,?EFI_WEBHOOK_SEGREDO=med-bula/efi#webhook_segredo'
       - APP_KEY=${APP_KEY:-}
 
       # ---- Aurora PostgreSQL ----
@@ -132,7 +132,38 @@ services:
       - WHATSAPP_API_VERSION=${WHATSAPP_API_VERSION:-v22.0}
       - WHATSAPP_TEMPLATE_DOCUMENTO=${WHATSAPP_TEMPLATE_DOCUMENTO:-medbula_documento_paciente}
       - WHATSAPP_TEMPLATE_IDIOMA=${WHATSAPP_TEMPLATE_IDIOMA:-pt_BR}
+      # Consulta avulsa (etapa 4): código de acesso do paciente (template de autenticação,
+      # o mesmo do bula) e oferta ao médico. Oferta vazia = só o painel /rede, até a Meta aprovar.
+      - WHATSAPP_TEMPLATE_CODIGO=${WHATSAPP_TEMPLATE_CODIGO:-codigo_verificacao}
+      - WHATSAPP_TEMPLATE_OFERTA=${WHATSAPP_TEMPLATE_OFERTA:-}
+      # Sala de vídeo: Worker da Cloudflare que entrega o TURN (o token da chave mora só lá).
+      # Vazio = a chamada usa só STUN.
+      - TURN_WORKER_URL=${TURN_WORKER_URL:-https://medbula-turn.garridez.workers.dev}
       - WHATSAPP_LIMITE_CLINICA_DIA=${WHATSAPP_LIMITE_CLINICA_DIA:-200}
+
+      # ---- Efí (Pix de saída: conferência da chave do médico da rede e repasse) ----
+      # Credencial e certificado vêm do segredo med-bula/efi (chaves client_id,
+      # client_secret, certificado = .p12 em base64 e certificado_senha, se
+      # houver). Deixe vazio no painel para valer o segredo. A aplicação da Efí
+      # precisa dos escopos pix.send e gn.pix.send.read.
+      # EFI_CHAVE_PAGADORA: chave Pix da conta Efí que paga (não é segredo).
+      # Conferir em /admin/rede > Regras e Efí > Testar conexão.
+      - EFI_CLIENT_ID=${EFI_CLIENT_ID:-}
+      - EFI_CLIENT_SECRET=${EFI_CLIENT_SECRET:-}
+      - EFI_CERTIFICADO=${EFI_CERTIFICADO:-}
+      - EFI_CERTIFICADO_SENHA=${EFI_CERTIFICADO_SENHA:-}
+      - EFI_CHAVE_PAGADORA=${EFI_CHAVE_PAGADORA:-}
+      - EFI_AMBIENTE=${EFI_AMBIENTE:-producao}
+      # Dinheiro da consulta (etapa 3). Chave que RECEBE o Pix do paciente
+      # (vazio = a mesma que paga). Cada chave aceita UM webhook e cadastrar
+      # substitui o anterior: chaves exclusivas do med.bula, nunca as do bula.
+      # Webhook: URL pública do backend; o segredo (24+ caracteres) vem de
+      # med-bula/efi#webhook_segredo. IP de onde a Efí chama.
+      # Cadastrar em /admin/rede > Dinheiro > Efí e teste. Manter UMA réplica.
+      - EFI_CHAVE_RECEBEDORA=${EFI_CHAVE_RECEBEDORA:-}
+      - EFI_WEBHOOK_URL_BASE=${SERVICE_URL_BACKEND}
+      - EFI_WEBHOOK_SEGREDO=${EFI_WEBHOOK_SEGREDO:-}
+      - EFI_WEBHOOK_IPS=${EFI_WEBHOOK_IPS:-34.193.116.226}
 
       # ---- IA no prontuário (API da OpenAI) ----
       # Sem chave a IA fica desligada e o resto segue igual (os alertas de

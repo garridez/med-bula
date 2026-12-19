@@ -26,6 +26,15 @@ const SncrController = () => import('#controllers/sncr_controller')
 const WhatsappStatusController = () => import('#controllers/whatsapp_status_controller')
 const RecordTemplatesController = () => import('#controllers/record_templates_controller')
 const IaController = () => import('#controllers/ia_controller')
+const RedeController = () => import('#controllers/rede_controller')
+const RedeConviteController = () => import('#controllers/rede_convite_controller')
+const AdminRedeController = () => import('#controllers/admin_rede_controller')
+const AdminDinheiroController = () => import('#controllers/admin_dinheiro_controller')
+const EfiWebhookController = () => import('#controllers/efi_webhook_controller')
+const PacienteController = () => import('#controllers/paciente_controller')
+const RedeOfertaController = () => import('#controllers/rede_oferta_controller')
+const AdminPedidosController = () => import('#controllers/admin_pedidos_controller')
+const SalaController = () => import('#controllers/sala_controller')
 
 router.get('/', async () => ({ ok: true, app: 'med-bula', version: '0.5.0a' }))
 
@@ -39,6 +48,54 @@ router.get('/api/public/r/:token/pdf', [DocumentDeliveryController, 'pdf'])
 router.get('/api/signature/callback', [SignatureController, 'callback'])
 // Status de entrega do WhatsApp, repassados pelo bula (assinados, ver whatsapp_status_controller).
 router.post('/api/webhooks/whatsapp/status', [WhatsappStatusController, 'receber'])
+// Webhook Pix da Efí (segredo no caminho; a Efí acrescenta /pix). Só dispara consulta.
+router.post('/api/webhooks/efi/:segredo', [EfiWebhookController, 'receber'])
+router.post('/api/webhooks/efi/:segredo/pix', [EfiWebhookController, 'receber'])
+
+// Convite da rede (médico avulso): confere os dados e cria a conta.
+router.get('/api/public/rede/convites/:token', [RedeConviteController, 'mostrar'])
+router.post('/api/public/rede/convites/:token/cadastro', [RedeConviteController, 'cadastrar'])
+// Oferta de pedido ao médico pelo link do WhatsApp (o token é o médico e o pedido; sem queixa).
+router.get('/api/public/rede/ofertas/:token', [RedeOfertaController, 'mostrar'])
+router.post('/api/public/rede/ofertas/:token/aceitar', [RedeOfertaController, 'aceitarPeloLink'])
+router.post('/api/public/rede/ofertas/:token/recusar', [RedeOfertaController, 'recusarPeloLink'])
+
+// Paciente da consulta avulsa: entrada por código no WhatsApp e área própria (sessão 'pc_').
+router.get('/api/public/medico-online', [PacienteController, 'vitrine'])
+router.post('/api/paciente/codigo', [PacienteController, 'codigo'])
+router.post('/api/paciente/entrar', [PacienteController, 'entrar'])
+router
+  .group(() => {
+    router.post('/sair', [PacienteController, 'sair'])
+    router.get('/eu', [PacienteController, 'eu'])
+    router.post('/pessoas', [PacienteController, 'criarPessoa'])
+    router.put('/pessoas/:id', [PacienteController, 'editarPessoa']).where('id', router.matchers.number())
+    router.delete('/pessoas/:id', [PacienteController, 'removerPessoa']).where('id', router.matchers.number())
+    router.get('/pedidos', [PacienteController, 'pedidos'])
+    router.post('/pedidos', [PacienteController, 'comecar'])
+    router.get('/pedidos/:codigo', [PacienteController, 'pedido'])
+    router.put('/pedidos/:codigo/queixa', [PacienteController, 'queixa'])
+    router.post('/pedidos/:codigo/fotos', [PacienteController, 'foto'])
+    router.delete('/pedidos/:codigo/fotos/:id', [PacienteController, 'apagarFoto']).where('id', router.matchers.number())
+    router.post('/pedidos/:codigo/enviar', [PacienteController, 'enviar'])
+    router.post('/pedidos/:codigo/cancelar', [PacienteController, 'cancelar'])
+    router.get('/pedidos/:codigo/qrcode', [PacienteController, 'qrcode'])
+    router.get('/fotos/:id', [PacienteController, 'verFoto']).where('id', router.matchers.number())
+  })
+  .prefix('/api/paciente')
+  .use(middleware.paciente())
+
+// Sala de vídeo da teleconsulta: o paciente entra pelo link (token) que o médico mandou.
+router.get('/api/public/salas/:token', [SalaController, 'paciente'])
+router.post('/api/public/salas/:token/entrar', [SalaController, 'pacienteEntra'])
+router.post('/api/public/salas/:token/ice', [SalaController, 'icePaciente'])
+router.post('/api/public/salas/:token/sinais', [SalaController, 'sinalPaciente'])
+router.get('/api/public/salas/:token/sinais', [SalaController, 'sinaisPaciente'])
+// O Worker `medbula-turn` (Cloudflare) confere o tíquete antes de entregar o TURN.
+router.post('/api/public/turn/conferir', [SalaController, 'conferirTiquete'])
+
+// Lista de especialidades do CFM (dado público): a tela do convite usa antes do login.
+router.get('/api/public/especialidades', [ProfileController, 'especialidades'])
 
 // Landing (med.bula.com.br/): planos do catálogo e pedido de contato.
 router.get('/api/public/plans', [PlansController, 'publicIndex'])
@@ -124,6 +181,49 @@ router
             router.delete('/admin/plans/:id', [PlansController, 'destroy'])
             router.get('/admin/ia', [AdminIaController, 'show'])
             router.patch('/admin/ia', [AdminIaController, 'update'])
+            // Rede que atende a demanda do bula: convites, análise, preço, regras, Efí
+            router.get('/admin/rede', [AdminRedeController, 'resumo'])
+            router.get('/admin/rede/medicos', [AdminRedeController, 'medicos'])
+            router.get('/admin/rede/medicos/:id', [AdminRedeController, 'medico']).where('id', router.matchers.number())
+            router
+              .post('/admin/rede/medicos/:id/decisao', [AdminRedeController, 'decidir'])
+              .where('id', router.matchers.number())
+            router.get('/admin/rede/convites', [AdminRedeController, 'convites'])
+            router.post('/admin/rede/convites', [AdminRedeController, 'convidar'])
+            router
+              .post('/admin/rede/convites/:id/link', [AdminRedeController, 'novoLink'])
+              .where('id', router.matchers.number())
+            router.get('/admin/rede/precos', [AdminRedeController, 'precos'])
+            router.post('/admin/rede/precos', [AdminRedeController, 'novoPreco'])
+            router.get('/admin/rede/config', [AdminRedeController, 'config'])
+            router.patch('/admin/rede/config', [AdminRedeController, 'salvarConfig'])
+            router.get('/admin/rede/efi', [AdminRedeController, 'efi'])
+            // Pedidos de consulta avulsa (sem queixa, fotos nem celular do paciente)
+            router.get('/admin/rede/pedidos', [AdminPedidosController, 'lista'])
+            router.get('/admin/rede/pedidos/:codigo', [AdminPedidosController, 'detalhe'])
+            // Dinheiro da rede: cobranças, devoluções, créditos, envios, ajustes, conferência
+            router.get('/admin/rede/dinheiro', [AdminDinheiroController, 'resumo'])
+            router.get('/admin/rede/dinheiro/cobrancas', [AdminDinheiroController, 'cobrancas'])
+            router.get('/admin/rede/dinheiro/cobrancas/:id', [AdminDinheiroController, 'cobranca']).where('id', router.matchers.number())
+            router.post('/admin/rede/dinheiro/cobrancas/:id/conferir', [AdminDinheiroController, 'conferirCobranca']).where('id', router.matchers.number())
+            router.post('/admin/rede/dinheiro/cobrancas/:id/devolver', [AdminDinheiroController, 'devolver']).where('id', router.matchers.number())
+            router.get('/admin/rede/dinheiro/devolucoes', [AdminDinheiroController, 'devolucoes'])
+            router.post('/admin/rede/dinheiro/devolucoes/:id/conferir', [AdminDinheiroController, 'conferirDevolucao']).where('id', router.matchers.number())
+            router.get('/admin/rede/dinheiro/creditos', [AdminDinheiroController, 'creditos'])
+            router.patch('/admin/rede/dinheiro/medicos/:id/modo', [AdminDinheiroController, 'modoRepasse']).where('id', router.matchers.number())
+            router.get('/admin/rede/dinheiro/pagamentos', [AdminDinheiroController, 'pagamentos'])
+            router.post('/admin/rede/dinheiro/pagamentos', [AdminDinheiroController, 'enviar'])
+            router.post('/admin/rede/dinheiro/pagamentos/:id/conferir', [AdminDinheiroController, 'conferirPagamento']).where('id', router.matchers.number())
+            router.get('/admin/rede/dinheiro/ajustes', [AdminDinheiroController, 'ajustes'])
+            router.post('/admin/rede/dinheiro/ajustes', [AdminDinheiroController, 'novoAjuste'])
+            router.post('/admin/rede/dinheiro/ajustes/:id/cancelar', [AdminDinheiroController, 'cancelarAjuste']).where('id', router.matchers.number())
+            router.get('/admin/rede/dinheiro/conciliacoes', [AdminDinheiroController, 'conciliacoes'])
+            router.post('/admin/rede/dinheiro/conciliacoes', [AdminDinheiroController, 'conciliar'])
+            router.patch('/admin/rede/dinheiro/config', [AdminDinheiroController, 'salvarConfig'])
+            router.post('/admin/rede/dinheiro/teste/cobranca', [AdminDinheiroController, 'testeCobranca'])
+            router.post('/admin/rede/dinheiro/teste/credito', [AdminDinheiroController, 'testeCredito'])
+            router.get('/admin/rede/dinheiro/webhook', [AdminDinheiroController, 'webhook'])
+            router.post('/admin/rede/dinheiro/webhook', [AdminDinheiroController, 'cadastrarWebhook'])
             router.get('/admin/leads', [LeadsController, 'index'])
             router.patch('/admin/leads/:id', [LeadsController, 'update'])
             router.delete('/admin/leads/:id', [LeadsController, 'destroy'])
@@ -284,6 +384,46 @@ router
           })
           .use(middleware.role(['doctor']))
 
+        // ---- Pacientes do bula: entrada do médico na rede (SÓ médico) ----
+        router
+          .group(() => {
+            router.get('/rede/eu', [RedeController, 'eu'])
+            router.post('/rede/entrar', [RedeController, 'entrar'])
+            router.post('/rede/termos', [RedeController, 'termos'])
+            router.patch('/rede/modalidades', [RedeController, 'modalidades'])
+            router.post('/rede/chaves', [RedeController, 'chaveCriar'])
+            router.post('/rede/chaves/:id/validar', [RedeController, 'chaveValidar']).where('id', router.matchers.number())
+            router.delete('/rede/chaves/:id', [RedeController, 'chaveDescartar']).where('id', router.matchers.number())
+            router.get('/rede/validacoes/:id', [RedeController, 'validacao']).where('id', router.matchers.number())
+            router.post('/rede/analise', [RedeController, 'enviarAnalise'])
+            router.post('/rede/disponibilidade', [RedeController, 'disponivel'])
+            router.delete('/rede/disponibilidade', [RedeController, 'indisponivel'])
+            router.post('/rede/pausa', [RedeController, 'pausar'])
+            router.delete('/rede/pausa', [RedeController, 'retomar'])
+            router.get('/rede/recebimentos', [RedeController, 'recebimentos'])
+            router.get('/rede/ofertas', [RedeOfertaController, 'abertas'])
+            router.post('/rede/ofertas/:id/aceitar', [RedeOfertaController, 'aceitar']).where('id', router.matchers.number())
+            router.post('/rede/ofertas/:id/recusar', [RedeOfertaController, 'recusar']).where('id', router.matchers.number())
+            router.get('/rede/pedidos', [RedeOfertaController, 'meusPedidos'])
+          })
+          .use(middleware.role(['doctor']))
+
+        // ---- Sala de vídeo da teleconsulta (SÓ o médico da consulta) ----
+        router
+          .group(() => {
+            router.get('/consultas/:id/sala', [SalaController, 'mostrar'])
+            router.post('/consultas/:id/sala', [SalaController, 'abrir'])
+            router.post('/consultas/:id/sala/novo-link', [SalaController, 'novoLink'])
+            router.post('/consultas/:id/sala/encerrar', [SalaController, 'encerrar'])
+            router.post('/consultas/:id/sala/entrar', [SalaController, 'medicoEntra'])
+            router.post('/consultas/:id/sala/ice', [SalaController, 'iceMedico'])
+            router.post('/consultas/:id/sala/sinais', [SalaController, 'sinalMedico'])
+            router.get('/consultas/:id/sala/sinais', [SalaController, 'sinaisMedico'])
+            router.post('/consultas/:id/sala/conexao', [SalaController, 'conexao'])
+          })
+          .where('id', router.matchers.number())
+          .use(middleware.role(['doctor']))
+
         // ---- SNCR, números de receituário controlado (SÓ médico) ----
         router
           .group(() => {
@@ -296,6 +436,6 @@ router
           })
           .use(middleware.role(['doctor']))
       })
-      .use(middleware.auth())
+      .use([middleware.auth(), middleware.portalEscopo()])
   })
   .prefix('/api')

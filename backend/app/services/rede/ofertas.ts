@@ -1,0 +1,263 @@
+import { createHash, randomBytes } from 'node:crypto'
+import db from '@adonisjs/lucid/services/db'
+import logger from '@adonisjs/core/services/logger'
+import env from '#start/env'
+import { enviarTemplate, metaConfigurada } from '#services/whatsapp/cloud_api'
+import { lerConfiguracao } from '#services/configuracoes'
+import { comoAtor, iso, RedeErro } from '#services/rede/comum'
+import { TERMOS_VERSAO } from '#services/rede/termos'
+import { criarCobranca } from '#services/dinheiro/cobrancas'
+import { reais } from '#services/dinheiro/comum'
+
+/**
+ * Oferta do pedido aos médicos da rede (etapa 4).
+ *
+ *  - recebe quem está ativo, disponível agora, atende a modalidade, tem chave
+ *    Pix vigente e termos atuais; vídeo só sem outro vídeo em andamento;
+ *    escrita só abaixo do limite de abertas;
+ *  - a oferta NUNCA leva a queixa: modalidade, idade, honorário e prazo;
+ *  - WhatsApp com botão para /rede/oferta/<token> (link de uso único, vale
+ *    até a oferta vencer) e aviso no painel do médico;
+ *  - o aceite é o UPDATE condicional (status 'aberto' e prazo no WHERE), o
+ *    mesmo pelo link e pelo painel: quem chega depois recebe zero linhas.
+ *    O banco fecha as outras ofertas (perdeu) e confere que o médico recebeu
+ *    a oferta, é ativo, atende a modalidade e tem chave.
+ */
+
+const MAX_OFERTAS = 30
+const hashToken = (t: string) => createHash('sha256').update(t).digest('hex')
+
+export const ROTULO_MODALIDADE: Record<string, string> = { video: 'Vídeo agora', escrita: 'Por escrito' }
+
+export function idadeDe(nascimento: string | Date | null): number | null {
+  if (!nascimento) return null
+  const n = new Date(nascimento)
+  const h = new Date()
+  let a = h.getFullYear() - n.getFullYear()
+  if (h.getMonth() < n.getMonth() || (h.getMonth() === n.getMonth() && h.getDate() < n.getDate())) a--
+  return a
+}
+
+/** Médicos que podem receber a oferta de um pedido dessa modalidade agora. */
+export async function medicosElegiveis(modalidade: 'video' | 'escrita', client: any = db): Promise<number[]> {
+  const rede = await lerConfiguracao('tele.rede')
+  const r = await client.rawQuery(
+    `SELECT m.id FROM tele_medicos m JOIN users u ON u.id = m.user_id
+      WHERE m.status = 'ativo' AND m.disponivel_ate > now() AND u.is_active
+        AND m.termos_versao = ?
+        AND (CASE ? WHEN 'video' THEN m.aceita_video ELSE m.aceita_escrita END)
+        AND tele_chave_vigente(m.id) IS NOT NULL
+        AND (? <> 'video' OR NOT EXISTS (SELECT 1 FROM tele_pedidos p WHERE p.medico_id = m.id AND p.modalidade = 'video'
+                                           AND p.status IN ('aceito', 'pago', 'em_atendimento')))
+        AND (? <> 'escrita' OR (SELECT count(*) FROM tele_pedidos p WHERE p.medico_id = m.id AND p.modalidade = 'escrita'
+                                   AND p.status IN ('aceito', 'pago', 'em_atendimento')) < ?)
+      ORDER BY m.presenca_em DESC NULLS LAST, m.id
+      LIMIT ?`,
+    [TERMOS_VERSAO, modalidade, modalidade, modalidade, rede.escritasAbertasMax, MAX_OFERTAS]
+  )
+  return r.rows.map((x: any) => Number(x.id))
+}
+
+/** Quantos médicos podem pegar agora, por modalidade (para a tela do paciente). */
+export async function disponibilidade() {
+  const [video, escrita] = await Promise.all([medicosElegiveis('video'), medicosElegiveis('escrita')])
+  return { video: video.length, escrita: escrita.length }
+}
+
+/**
+ * Cria as ofertas do pedido recém-aberto (na mesma transação do envio) e
+ * devolve o que mandar por WhatsApp depois do commit.
+ */
+export async function criarOfertas(trx: any, pedido: any, medicos: number[]) {
+  const envios: Array<{ ofertaId: number; medicoId: number; token: string }> = []
+  for (const medicoId of medicos) {
+    const o = (await trx.rawQuery(`INSERT INTO tele_ofertas (pedido_id, medico_id, envio_status) VALUES (?, ?, 'criado') RETURNING id`, [pedido.id, medicoId]))
+      .rows[0]
+    const token = randomBytes(24).toString('base64url')
+    await trx.rawQuery(
+      `INSERT INTO tele_medico_links (medico_id, token_hash, finalidade, pedido_id, expira_em) VALUES (?, ?, 'oferta', ?, ?)`,
+      [medicoId, hashToken(token), pedido.id, pedido.oferta_expira_em]
+    )
+    envios.push({ ofertaId: Number(o.id), medicoId, token })
+  }
+  return envios
+}
+
+/** Manda o WhatsApp de cada oferta (depois do commit). Sem template configurado, só o painel. */
+export async function avisarOfertas(pedido: any, envios: Array<{ ofertaId: number; medicoId: number; token: string }>) {
+  const template = (env.get('WHATSAPP_TEMPLATE_OFERTA') ?? '').trim()
+  if (!template || !metaConfigurada()) {
+    if (envios.length) {
+      await db.rawQuery(`UPDATE tele_ofertas SET envio_status = NULL WHERE id = ANY(?) AND envio_status = 'criado'`, [envios.map((e) => e.ofertaId)])
+    }
+    return
+  }
+  const pessoa = (await db.rawQuery(`SELECT nascimento FROM plat_pessoas WHERE id = ?`, [pedido.pessoa_id])).rows[0]
+  const idade = idadeDe(pessoa?.nascimento)
+  const minutos = Math.max(1, Math.round((new Date(pedido.oferta_expira_em).getTime() - Date.now()) / 60_000))
+  for (const e of envios) {
+    const cel = (
+      await db.rawQuery(`SELECT u.phone FROM tele_medicos m JOIN users u ON u.id = m.user_id WHERE m.id = ?`, [e.medicoId])
+    ).rows[0]?.phone
+    const to = String(cel ?? '').replace(/\D+/g, '')
+    if (!/^\d{10,11}$/.test(to)) {
+      await db.rawQuery(`UPDATE tele_ofertas SET envio_status = 'erro_envio' WHERE id = ?`, [e.ofertaId])
+      continue
+    }
+    const r = await enviarTemplate({
+      to: `55${to}`,
+      template,
+      idioma: (env.get('WHATSAPP_TEMPLATE_IDIOMA') ?? '').trim() || 'pt_BR',
+      corpo: [
+        ROTULO_MODALIDADE[pedido.modalidade] ?? pedido.modalidade,
+        idade == null ? 'idade não informada' : `${idade} anos`,
+        reais(Number(pedido.honorario_centavos)),
+        String(minutos),
+      ],
+      botaoUrl: e.token,
+      callback: `medbula:oferta:${e.ofertaId}`,
+    })
+    await db.rawQuery(`UPDATE tele_ofertas SET envio_status = ?, wamid = ? WHERE id = ? AND envio_status IN ('criado', 'incerto')`, [
+      r.ok ? 'aceito' : r.incerto ? 'incerto' : 'erro_envio',
+      r.ok ? r.wamid : null,
+      e.ofertaId,
+    ])
+    if (!r.ok) logger.warn({ oferta: e.ofertaId, meta: r.codigo, titulo: r.titulo }, '[rede] WhatsApp da oferta não saiu')
+  }
+}
+
+/** O que o médico vê de uma oferta (nunca a queixa). */
+export function serializarOferta(l: any) {
+  return {
+    ofertaId: Number(l.oferta_id ?? l.id),
+    pedidoCodigo: l.codigo,
+    modalidade: l.modalidade,
+    idade: idadeDe(l.nascimento),
+    sexo: l.sexo ?? null,
+    dependente: l.titular === false,
+    honorarioCentavos: Number(l.honorario_centavos),
+    expiraEm: iso(l.oferta_expira_em),
+    resposta: l.resposta ?? null,
+    pedidoStatus: l.status,
+  }
+}
+
+const SQL_OFERTA = `SELECT o.id AS oferta_id, o.resposta, o.medico_id, o.vista_em, p.id AS pedido_id, p.codigo, p.modalidade, p.status,
+                           p.honorario_centavos, p.oferta_expira_em, pe.nascimento, pe.sexo, pe.titular
+                      FROM tele_ofertas o JOIN tele_pedidos p ON p.id = o.pedido_id JOIN plat_pessoas pe ON pe.id = p.pessoa_id`
+
+/** Ofertas abertas do médico (painel). Marca a entrega no painel. */
+export async function ofertasAbertas(medicoId: number) {
+  const r = await db.rawQuery(
+    `${SQL_OFERTA} WHERE o.medico_id = ? AND o.resposta IS NULL AND p.status = 'aberto' AND p.oferta_expira_em > now() ORDER BY p.oferta_expira_em`,
+    [medicoId]
+  )
+  if (r.rows.length) {
+    await db.rawQuery(`UPDATE tele_ofertas SET painel_entregue_em = coalesce(painel_entregue_em, now()) WHERE id = ANY(?)`, [
+      r.rows.map((x: any) => x.oferta_id),
+    ])
+  }
+  return r.rows.map(serializarOferta)
+}
+
+/** Oferta pelo link do WhatsApp. Marca como vista. */
+export async function ofertaDoLink(token: string) {
+  if (!/^[A-Za-z0-9_-]{30,40}$/.test(token)) return null
+  const l = (
+    await db.rawQuery(
+      `SELECT k.id AS link_id, k.medico_id AS link_medico, k.usado_em, k.expira_em AS link_expira, u.full_name AS medico_nome
+         FROM tele_medico_links k JOIN tele_medicos m ON m.id = k.medico_id JOIN users u ON u.id = m.user_id
+        WHERE k.token_hash = ? AND k.finalidade = 'oferta'`,
+      [hashToken(token)]
+    )
+  ).rows[0]
+  if (!l) return null
+  const o = (
+    await db.rawQuery(`${SQL_OFERTA} WHERE o.medico_id = ? AND o.pedido_id = (SELECT pedido_id FROM tele_medico_links WHERE id = ?)`, [
+      l.link_medico,
+      l.link_id,
+    ])
+  ).rows[0]
+  if (!o) return null
+  if (!o.vista_em) await db.rawQuery(`UPDATE tele_ofertas SET vista_em = now() WHERE id = ?`, [o.oferta_id])
+  return { linkId: Number(l.link_id), medicoId: Number(l.link_medico), medicoNome: l.medico_nome as string, oferta: serializarOferta(o), pedidoId: Number(o.pedido_id) }
+}
+
+/**
+ * Aceite (link ou painel). Devolve o pedido aceito ou um RedeErro claro.
+ * A cobrança Pix é criada logo depois; se a Efí falhar, o varredor cria.
+ */
+export async function aceitarOferta(medicoId: number, pedidoId: number) {
+  const rede = await lerConfiguracao('tele.rede')
+  const aceito = await db.transaction(async (trx) => {
+    await comoAtor(trx, 'medico', medicoId, null)
+    const p = (await trx.rawQuery(`SELECT status, modalidade, oferta_expira_em, medico_id FROM tele_pedidos WHERE id = ?`, [pedidoId])).rows[0]
+    if (!p) throw new RedeErro(404, 'Pedido não encontrado.')
+    if (p.status !== 'aberto') {
+      if (p.medico_id === medicoId) throw new RedeErro(409, 'Você já aceitou este pedido.', 'JA_ACEITO')
+      if (p.medico_id) throw new RedeErro(409, 'Outro médico já aceitou este pedido.', 'JA_ACEITO')
+      throw new RedeErro(409, 'Este pedido não está mais disponível (o paciente cancelou ou o prazo acabou).', 'INDISPONIVEL')
+    }
+    if (new Date(p.oferta_expira_em).getTime() <= Date.now()) throw new RedeErro(410, 'A oferta venceu.', 'OFERTA_VENCIDA')
+    const minha = (await trx.rawQuery(`SELECT resposta FROM tele_ofertas WHERE pedido_id = ? AND medico_id = ?`, [pedidoId, medicoId])).rows[0]
+    if (!minha) throw new RedeErro(404, 'Este pedido não foi oferecido a você.', 'SEM_OFERTA')
+    if (minha.resposta) throw new RedeErro(409, 'Você já respondeu a esta oferta.', 'JA_RESPONDIDA')
+    // Limite de escritas abertas (o de vídeo é índice no banco).
+    if (p.modalidade === 'escrita') {
+      const n = (
+        await trx.rawQuery(
+          `SELECT count(*) AS n FROM tele_pedidos WHERE medico_id = ? AND modalidade = 'escrita' AND status IN ('aceito', 'pago', 'em_atendimento')`,
+          [medicoId]
+        )
+      ).rows[0].n
+      if (Number(n) >= rede.escritasAbertasMax) {
+        throw new RedeErro(409, `Você já tem ${rede.escritasAbertasMax} atendimentos por escrito em aberto.`, 'LIMITE_ESCRITAS')
+      }
+    }
+    try {
+      const r = await trx.rawQuery(
+        `UPDATE tele_pedidos SET status = 'aceito', medico_id = ?, pagamento_expira_em = now() + make_interval(mins => ?)
+          WHERE id = ? AND status = 'aberto' AND oferta_expira_em > now() RETURNING *`,
+        [medicoId, rede.minutosPagamento, pedidoId]
+      )
+      if (!r.rows[0]) throw new RedeErro(409, 'Outro médico já aceitou este pedido.', 'JA_ACEITO')
+      return r.rows[0]
+    } catch (e: any) {
+      if (e?.constraint === 'tele_pedidos_um_video_por_medico') {
+        throw new RedeErro(409, 'Você já tem uma consulta por vídeo em andamento.', 'VIDEO_EM_ANDAMENTO')
+      }
+      throw e
+    }
+  })
+  await db.rawQuery(`UPDATE tele_medico_links SET usado_em = now() WHERE pedido_id = ? AND medico_id = ? AND finalidade = 'oferta' AND usado_em IS NULL`, [
+    pedidoId,
+    medicoId,
+  ])
+  logger.info({ pedido: pedidoId, medico: medicoId }, '[rede] pedido aceito')
+  try {
+    await criarCobranca(pedidoId)
+  } catch (e: any) {
+    logger.warn({ pedido: pedidoId, erro: e?.message }, '[rede] cobrança não criada no aceite: o varredor tenta')
+  }
+  return aceito
+}
+
+export async function recusarOferta(medicoId: number, pedidoId: number) {
+  const r = await db.rawQuery(
+    `UPDATE tele_ofertas SET resposta = 'recusou' WHERE medico_id = ? AND pedido_id = ? AND resposta IS NULL RETURNING id`,
+    [medicoId, pedidoId]
+  )
+  if (!r.rows[0]) throw new RedeErro(409, 'Esta oferta já foi respondida.', 'JA_RESPONDIDA')
+  await db.rawQuery(`UPDATE tele_medico_links SET usado_em = now() WHERE pedido_id = ? AND medico_id = ? AND finalidade = 'oferta' AND usado_em IS NULL`, [
+    pedidoId,
+    medicoId,
+  ])
+}
+
+/** Oferta vencida sem aceite: o pedido fecha como sem médico (o banco fecha as ofertas). */
+export async function encerrarSemMedico(pedidoId: number) {
+  await db.transaction(async (trx) => {
+    await comoAtor(trx, 'sistema', null, 'Nenhum médico aceitou no prazo')
+    await trx.rawQuery(`UPDATE tele_pedidos SET status = 'sem_medico' WHERE id = ? AND status = 'aberto' AND oferta_expira_em <= now()`, [pedidoId])
+  })
+}

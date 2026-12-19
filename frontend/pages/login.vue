@@ -15,8 +15,13 @@ const ajudaSenha = ref(false)
 async function submit() {
   error.value = null
   try {
-    await auth.login(email.value, password.value)
-    await router.push('/')
+    const u = await auth.login(email.value, password.value)
+    // Veio do link de convite da rede com conta que já existia: volta para a rede.
+    let convite: string | null = null
+    try {
+      convite = sessionStorage.getItem('mb_rede_convite')
+    } catch {}
+    await router.push(convite && u.role === 'doctor' ? '/rede' : '/')
   } catch (e: any) {
     error.value =
       mensagemErro(e, 'Não foi possível fazer login. Tente novamente.')

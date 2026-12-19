@@ -6,6 +6,7 @@
     <ClientOnly>
       <DialogosGlobais />
       <AtendimentoVigia />
+      <OfertasVigia />
     </ClientOnly>
   </div>
 </template>

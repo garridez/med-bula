@@ -185,6 +185,7 @@ const statusClasses: Record<string, string> = {
 const planLabels: Record<string, string> = {
   consultorio: 'Consultório',
   clinica: 'Clínica',
+  portal: 'Rede bula',
 }
 
 function navTo(id: number) {

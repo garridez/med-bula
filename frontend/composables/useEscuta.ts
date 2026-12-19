@@ -21,6 +21,11 @@ import { ligarMotorVivo, vivoDisponivel, type MotorVivo, type TurnoVivo } from '
  *  - Sair da tela desliga o microfone na hora.
  */
 export type EstadoEscuta = 'parada' | 'pedindo' | 'ouvindo' | 'pausada' | 'encerrando'
+/**
+ * Som de fora do microfone: na teleconsulta, a voz do médico e a do paciente
+ * já misturadas (ver utils/misturarAudio.ts). `fechar` solta a mistura.
+ */
+export type FonteDeAudio = () => Promise<{ fluxo: MediaStream; fechar: () => void }>
 export type ModoEscuta = 'vivo' | 'trechos'
 
 interface SessaoEscuta {
@@ -71,6 +76,10 @@ export function useEscuta(consultaId: () => number) {
   const microfoneId = ref<string>('')
   /** O médico marcou que o paciente autorizou. Vale para esta consulta, nesta tela. */
   const consentido = ref(false)
+  /** A escuta ouve a chamada de vídeo (os dois lados), não o microfone escolhido. */
+  const ouvindoChamada = ref(false)
+  let fonteExterna: FonteDeAudio | null = null
+  let fecharFonte: (() => void) | null = null
   const ativa = computed(() => estado.value === 'ouvindo' || estado.value === 'pausada')
 
   let sessao: SessaoEscuta | null = null
@@ -329,12 +338,22 @@ export function useEscuta(consultaId: () => number) {
     relogio = null
     fluxo?.getTracks().forEach((t) => t.stop())
     fluxo = null
+    fecharFonte?.()
+    fecharFonte = null
     void trava?.release?.().catch(() => undefined)
     trava = null
   }
 
   async function pegarMicrofone(id: string) {
-    fluxo = await abrirMicrofone(id)
+    fecharFonte?.()
+    fecharFonte = null
+    if (fonteExterna) {
+      const f = await fonteExterna()
+      fluxo = f.fluxo
+      fecharFonte = f.fechar
+    } else {
+      fluxo = await abrirMicrofone(id)
+    }
     // Microfone desligado da tomada no meio da consulta.
     fluxo.getAudioTracks()[0]?.addEventListener('ended', () => {
       if (!ativa.value) return
@@ -463,13 +482,18 @@ export function useEscuta(consultaId: () => number) {
     } catch {
       /* segue sem guardar */
     }
-    if (!ativa.value) return
+    if (!ativa.value || fonteExterna) return
+    await religar()
+  }
+
+  /** Troca o som que a escuta ouve, sem parar a escuta (microfone novo, chamada que começou ou acabou). */
+  async function religar() {
     const ouvindo = estado.value === 'ouvindo'
     if (modo.value === 'trechos') desligarTrechos()
     fluxo?.getTracks().forEach((t) => t.stop())
     fluxo = null
     try {
-      await pegarMicrofone(id)
+      await pegarMicrofone(microfoneId.value)
       if (motor && fluxo) motor.trocarFluxo(fluxo)
       else if (ouvindo) ligarTrechos()
       if (!ouvindo) (fluxo as MediaStream | null)?.getAudioTracks().forEach((t) => (t.enabled = false))
@@ -478,6 +502,16 @@ export function useEscuta(consultaId: () => number) {
       motor?.pausar()
       estado.value = 'pausada'
     }
+  }
+
+  /**
+   * Teleconsulta: a escuta passa a ouvir a chamada (os dois lados). Com
+   * `null`, volta ao microfone. Se a escuta já estiver ligada, troca na hora.
+   */
+  async function definirFonte(f: FonteDeAudio | null) {
+    fonteExterna = f
+    ouvindoChamada.value = !!f
+    if (ativa.value) await religar()
   }
 
   /**
@@ -492,6 +526,8 @@ export function useEscuta(consultaId: () => number) {
     // O microfone solta já; o que foi captado até aqui ainda é entregue.
     desligarTrechos()
     fluxo?.getTracks().forEach((t) => t.stop())
+    fecharFonte?.()
+    fecharFonte = null
     if (vivo) await vivo.parar()
     // No modo por trechos o último trecho entra na fila no onstop do gravador, logo depois do stop().
     await new Promise((r) => setTimeout(r, 150))
@@ -545,6 +581,8 @@ export function useEscuta(consultaId: () => number) {
     microfones,
     microfoneId,
     consentido,
+    ouvindoChamada,
+    definirFonte,
     iniciar,
     pausar,
     retomar,

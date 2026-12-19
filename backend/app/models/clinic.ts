@@ -15,7 +15,7 @@ export default class Clinic extends BaseModel {
   declare cnpj: string | null
 
   @column()
-  declare plan: 'consultorio' | 'clinica'
+  declare plan: 'consultorio' | 'clinica' | 'portal'
 
   @column()
   declare phone: string | null

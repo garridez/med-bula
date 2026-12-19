@@ -55,6 +55,12 @@ export default await Env.create(new URL('../', import.meta.url), {
   WHATSAPP_API_VERSION: Env.schema.string.optional(),
   WHATSAPP_TEMPLATE_DOCUMENTO: Env.schema.string.optional(),
   WHATSAPP_TEMPLATE_IDIOMA: Env.schema.string.optional(),
+  /** Código de acesso do paciente (template de autenticação; o mesmo do bula). Padrão: codigo_verificacao. */
+  WHATSAPP_TEMPLATE_CODIGO: Env.schema.string.optional(),
+  /** Oferta de pedido ao médico. Vazio = a oferta vai só para o painel /rede. */
+  WHATSAPP_TEMPLATE_OFERTA: Env.schema.string.optional(),
+  /** Worker da Cloudflare que entrega credenciais de TURN (vídeo). Vazio = só STUN. */
+  TURN_WORKER_URL: Env.schema.string.optional(),
   // Teto de envios por clínica em 24 h (o número também manda o OTP do bula).
   WHATSAPP_LIMITE_CLINICA_DIA: Env.schema.number.optional(),
   // Só para teste (servidor falso da Graph API). Em produção, vazio.
@@ -94,6 +100,25 @@ export default await Env.create(new URL('../', import.meta.url), {
 
   // Seeder de demonstração (usuários com senha fixa). Só o compose de dev liga.
   ALLOW_DEMO_SEED: Env.schema.boolean.optional(),
+
+  // Efí, API Pix (envio e consulta): conferência da chave do médico da rede e,
+  // na etapa 3, o repasse do honorário. Segredo med-bula/efi. Ver
+  // app/services/efi/cliente.ts.
+  EFI_CLIENT_ID: Env.schema.string.optional(),
+  EFI_CLIENT_SECRET: Env.schema.string.optional(),
+  EFI_CERTIFICADO: Env.schema.string.optional(),
+  EFI_CERTIFICADO_SENHA: Env.schema.string.optional(),
+  EFI_CHAVE_PAGADORA: Env.schema.string.optional(),
+  EFI_AMBIENTE: Env.schema.enum.optional(['producao', 'homologacao'] as const),
+  // Só para teste com servidor falso; ignorado em produção.
+  EFI_PIX_BASE: Env.schema.string.optional(),
+  // Dinheiro da consulta (etapa 3). Chave que recebe o Pix do paciente (vazio
+  // = a pagadora). Webhook: URL pública do backend + segredo (24+ caracteres)
+  // no caminho; IPs de onde a Efí chama (vazio = não confere IP).
+  EFI_CHAVE_RECEBEDORA: Env.schema.string.optional(),
+  EFI_WEBHOOK_URL_BASE: Env.schema.string.optional(),
+  EFI_WEBHOOK_SEGREDO: Env.schema.string.optional(),
+  EFI_WEBHOOK_IPS: Env.schema.string.optional(),
 
   // Primeiro super_admin de produção (node ace bootstrap:admin). Sem fallback.
   SUPER_ADMIN_EMAIL: Env.schema.string.optional(),

@@ -311,7 +311,8 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
               {{ soapAtualizadoEm ? `SOAP atualizado às ${soapAtualizadoEm}. As sugestões abaixo vão se completando.` : 'O SOAP vai se formando nas sugestões abaixo durante a consulta.' }}
             </p>
             <p v-if="escuta.aviso" class="text-[12px] leading-snug text-amber-800" data-escuta-aviso>{{ escuta.aviso }}</p>
-            <label v-if="escuta.microfones.length > 1" class="block">
+            <p v-if="escuta.ouvindoChamada" class="text-[12px] leading-snug text-slate-600" data-escuta-chamada>Ouvindo a chamada de vídeo: a sua voz e a do paciente.</p>
+            <label v-if="escuta.microfones.length > 1 && !escuta.ouvindoChamada" class="block">
               <span class="sr-only">Microfone</span>
               <select class="input !py-1.5 text-[13px]" :value="escuta.microfoneId" @change="escuta.trocarMicrofone(($event.target as HTMLSelectElement).value)">
                 <option v-for="m in escuta.microfones" :key="m.id" :value="m.id">{{ m.nome }}</option>
@@ -341,11 +342,12 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
           <!-- Desligada -->
           <template v-else>
             <p class="text-[13px] leading-snug text-slate-700">
-              O microfone da sala ouve a conversa e a IA separa em S, O, A e P. Você aceita bloco a bloco.
+              {{ escuta.ouvindoChamada ? 'A IA ouve a chamada de vídeo (você e o paciente)' : 'O microfone da sala ouve a conversa' }} e separa em S, O, A e P. Você aceita bloco a bloco.
             </p>
             <label class="flex items-start gap-2 text-[12.5px] leading-snug text-slate-800 cursor-pointer">
               <input v-model="escuta.consentido" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 text-marinho-900 focus:ring-marinho-900" />
-              <span>Informei o paciente de que a consulta será ouvida pelo microfone para preencher o prontuário, e ele autorizou.</span>
+              <span v-if="escuta.ouvindoChamada">Informei o paciente de que a consulta será transcrita por IA, e ele autorizou na tela dele.</span>
+              <span v-else>Informei o paciente de que a consulta será ouvida pelo microfone para preencher o prontuário, e ele autorizou.</span>
             </label>
             <button
               type="button"

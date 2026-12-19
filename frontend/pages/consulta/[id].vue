@@ -350,6 +350,20 @@ const avisosIa = ref(0)
 // direita vira a biblioteca (Personalizar).
 const iaApi = useIa()
 const escuta = reactive(useEscuta(() => appointment.value?.id ?? 0))
+
+// ---- Teleconsulta: sala de vídeo flutuando sobre a consulta ----
+const videoAberto = ref(false)
+const salaApi = useSalaMedico(() => appointment.value?.id ?? 0)
+/** Consulta a distância ou com sala aberta: a tela já abre o painel do vídeo. */
+async function verificarSala() {
+  if (!appointment.value || !auth.isDoctor) return
+  try {
+    const r = (await salaApi.mostrar()).data
+    if (r && !r.encerrada) videoAberto.value = true
+  } catch {
+    /* sem sala: o médico abre no botão */
+  }
+}
 const versaoIa = ref(0)
 const organizandoEscuta = ref(false)
 const relogioEscuta = computed(() => {
@@ -656,6 +670,7 @@ async function loadAll() {
     reg.carregar(recordsRes.data[0] ?? null)
     if (!reg.modeloRef.value && modelos.value) reg.modeloRef.value = modelos.value.padrao
     void carregarAnterior()
+    void verificarSala()
 
     // Existing documents
     const docsRes = await docsApi.listByAppointment(appointmentId.value)
@@ -928,6 +943,9 @@ async function finish() {
   try {
     await apptsApi.update(appointment.value.id, { status: 'completed' })
     appointment.value.status = 'completed'
+    // A consulta acabou: a sala de vídeo fecha junto (o link para de valer).
+    if (auth.isDoctor) await salaApi.encerrar().catch(() => undefined)
+    videoAberto.value = false
     atendimento.limparRascunho(appointment.value.id)
     try {
       localStorage.removeItem(chaveInicio(appointment.value.id))
@@ -1083,6 +1101,19 @@ definePageMeta({ layout: false })
         <span v-else-if="travado" class="text-[13px] font-semibold text-slate-700">Prontuário finalizado</span>
         <span v-else-if="recordSaved && record" class="text-[13px] font-semibold text-emerald-700">Prontuário salvo</span>
         <AssinaturaAtiva />
+        <button
+          v-if="auth.isDoctor && !encerrada"
+          type="button"
+          class="btn-secondary max-sm:w-11 max-sm:!px-0"
+          :class="videoAberto ? '!border-emerald-300 !bg-emerald-50 !text-emerald-800' : ''"
+          :aria-pressed="videoAberto"
+          title="Teleconsulta: abre a sala de vídeo e o link para o paciente"
+          data-botao-video
+          @click="videoAberto = !videoAberto"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="13" height="10" rx="2" /><path d="M16 11l5-3v8l-5-3z" /></svg>
+          <span class="hidden sm:inline">Vídeo</span>
+        </button>
         <button
           v-if="escuta.ativa"
           type="button"
@@ -1491,6 +1522,13 @@ definePageMeta({ layout: false })
         </template>
       </aside>
     </div>
+
+    <SalaVideo
+      v-if="videoAberto && appointment && !encerrada"
+      :consulta-id="appointment.id"
+      @fonte="escuta.definirFonte($event)"
+      @fechar="videoAberto = false"
+    />
 
     <!-- O registro lido como SOAP corrido -->
     <Modal :open="soapAberto" title="Prontuário como SOAP corrido" size="lg" @close="soapAberto = false">

@@ -62,6 +62,11 @@ export const storageKeys = {
     return `clinics/${p.clinicId}/patients/${p.patientId}/anexos/${randomUUID()}.${ext(p.ext)}`
   },
 
+  /** Foto que o paciente anexa ao pedido de consulta avulsa. DADO SENSÍVEL. */
+  pedidoAnexo(p: { pedidoId: number; ext: string }): string {
+    return `plataforma/pedidos/${p.pedidoId}/anexos/${randomUUID()}.${ext(p.ext)}`
+  },
+
   /** Usado só pelo `node ace storage:check`. Uma regra do bucket apaga em 1 dia. */
   healthcheck(): string {
     return `_healthcheck/${randomUUID()}.txt`

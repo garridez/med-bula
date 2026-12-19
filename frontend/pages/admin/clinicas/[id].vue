@@ -21,7 +21,7 @@ const editForm = reactive({
   cnpj: '',
   phone: '',
   address: '',
-  plan: 'consultorio' as 'consultorio' | 'clinica',
+  plan: 'consultorio' as 'consultorio' | 'clinica' | 'portal',
   monthlyFee: null as number | null,
   subscriptionStatus: 'active' as 'active' | 'past_due' | 'cancelled' | 'trial',
   isActive: true,
@@ -71,7 +71,8 @@ async function save() {
       cnpj: editForm.cnpj || null,
       phone: editForm.phone || null,
       address: editForm.address || null,
-      plan: editForm.plan,
+      // A rede (portal) não é escolhida aqui: só sai dela para Consultório.
+      plan: editForm.plan === 'portal' ? undefined : editForm.plan,
       monthlyFee: numeroOuNulo(editForm.monthlyFee),
       subscriptionStatus: editForm.subscriptionStatus,
       isActive: editForm.isActive,
@@ -172,7 +173,7 @@ const fmtDate = (iso: string | null) =>
         <h1 class="page-title mb-1">{{ clinic.name }}</h1>
         <p class="text-sm text-slate-500 mb-6">
           {{ clinic.cnpj ? maskCNPJ(clinic.cnpj) : 'sem CNPJ' }} ·
-          {{ clinic.plan === 'consultorio' ? 'Consultório' : 'Clínica' }}
+          {{ clinic.plan === 'consultorio' ? 'Consultório' : clinic.plan === 'portal' ? 'Rede bula (só pacientes do bula)' : 'Clínica' }}
         </p>
 
         <!-- Edit form -->
@@ -206,9 +207,13 @@ const fmtDate = (iso: string | null) =>
             <div>
               <label class="label">Plano</label>
               <select v-model="editForm.plan" class="input">
+                <option v-if="clinic.plan === 'portal'" value="portal">Rede bula (só pacientes do bula)</option>
                 <option value="consultorio">Consultório</option>
-                <option value="clinica">Clínica</option>
+                <option v-if="clinic.plan !== 'portal'" value="clinica">Clínica</option>
               </select>
+              <p v-if="clinic.plan === 'portal'" class="mt-1 text-xs text-slate-500">
+                Médico que entrou pelo convite da rede. Passar para Consultório libera agenda, pacientes próprios e equipe.
+              </p>
             </div>
             <div class="sm:col-span-2">
               <label class="label">Endereço</label>

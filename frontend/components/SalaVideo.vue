@@ -1,0 +1,285 @@
+<script setup lang="ts">
+import { useAuthStore } from '~/stores/auth'
+import { useConexaoSala } from '~/composables/useConexaoSala'
+import { useSalaMedico, type SalaMedico } from '~/composables/useSala'
+import type { FonteDeAudio } from '~/composables/useEscuta'
+import { misturarAudio } from '~/utils/misturarAudio'
+
+/**
+ * Sala de vídeo da teleconsulta, do lado do médico, flutuando sobre a tela
+ * da consulta (o prontuário continua ao lado). O paciente entra pelo link.
+ * Com a chamada de pé, a escuta da consulta passa a ouvir os dois lados.
+ */
+const props = defineProps<{ consultaId: number }>()
+const emit = defineEmits<{ fonte: [FonteDeAudio | null]; fechar: [] }>()
+
+const auth = useAuthStore()
+const aviso = useAviso()
+const confirmar = useConfirmar()
+const salaApi = useSalaMedico(() => props.consultaId)
+const conexao = useConexaoSala('medico', salaApi.canal)
+
+const sala = ref<SalaMedico | null>(null)
+const carregando = ref(true)
+const tamanho = ref<'pequeno' | 'grande'>('pequeno')
+const recolhida = ref(false)
+const copiado = ref(false)
+/** Conectado, o link some para o painel ficar baixo (o prontuário e a IA aparecem). */
+const verLink = ref(false)
+const mostrarLink = computed(() => conexao.estado.value !== 'conectada' || verLink.value)
+const ocupado = ref(false)
+const videoRemoto = ref<HTMLVideoElement | null>(null)
+const videoLocal = ref<HTMLVideoElement | null>(null)
+let laco: ReturnType<typeof setInterval> | null = null
+
+async function abrir() {
+  try {
+    sala.value = (await salaApi.abrir()).data
+  } catch (e: any) {
+    aviso.erro(mensagemErro(e, 'Não foi possível abrir a sala de vídeo.'))
+    emit('fechar')
+  } finally {
+    carregando.value = false
+  }
+}
+async function atualizar() {
+  try {
+    const r = (await salaApi.mostrar()).data
+    if (r) sala.value = r
+  } catch {
+    /* o próximo giro tenta */
+  }
+}
+
+onMounted(async () => {
+  await abrir()
+  laco = setInterval(atualizar, 4000)
+})
+onBeforeUnmount(() => {
+  if (laco) clearInterval(laco)
+  if (conexao.ativo()) {
+    conexao.sair()
+    emit('fonte', null)
+  }
+})
+
+watch(
+  () => conexao.remoto.value,
+  async (s) => {
+    await nextTick()
+    if (videoRemoto.value) videoRemoto.value.srcObject = s
+  }
+)
+watch(
+  () => conexao.local.value,
+  async (s) => {
+    await nextTick()
+    if (videoLocal.value) videoLocal.value.srcObject = s
+  }
+)
+// Mudou o tamanho ou voltou de recolhida: garante a imagem nos dois vídeos.
+watch([recolhida, tamanho], async () => {
+  await nextTick()
+  if (videoRemoto.value) videoRemoto.value.srcObject = conexao.remoto.value
+  if (videoLocal.value) videoLocal.value.srcObject = conexao.local.value
+})
+
+async function entrar() {
+  const ok = await conexao.entrar({
+    aoConectar: () => {
+      // A escuta ouve a mistura da chamada (médico + paciente).
+      emit('fonte', async () => misturarAudio(conexao.local.value, conexao.remoto.value))
+    },
+    aoTique: (s) => {
+      if (s % 15 === 1) void salaApi.conexao(s).catch(() => undefined)
+    },
+  })
+  if (ok) await atualizar()
+}
+function sairDaChamada() {
+  void salaApi.conexao(conexao.segundos.value).catch(() => undefined)
+  conexao.sair()
+  emit('fonte', null)
+}
+async function encerrarSala() {
+  const ok = await confirmar({
+    titulo: 'Encerrar a sala de vídeo?',
+    mensagem: 'O link deixa de funcionar. Para outra chamada nesta consulta, abra uma sala nova.',
+    confirmar: 'Encerrar sala',
+    perigo: true,
+  })
+  if (!ok) return
+  ocupado.value = true
+  try {
+    if (conexao.ativo()) sairDaChamada()
+    await salaApi.encerrar()
+    emit('fechar')
+  } catch (e: any) {
+    aviso.erro(mensagemErro(e, 'Não foi possível encerrar a sala.'))
+  } finally {
+    ocupado.value = false
+  }
+}
+async function trocarLink() {
+  const ok = await confirmar({ titulo: 'Gerar um link novo?', mensagem: 'O link anterior para de funcionar.', confirmar: 'Gerar link novo' })
+  if (!ok) return
+  try {
+    sala.value = (await salaApi.novoLink()).data
+    aviso.sucesso('Link novo gerado. Mande para o paciente.')
+  } catch (e: any) {
+    aviso.erro(mensagemErro(e, 'Não foi possível trocar o link.'))
+  }
+}
+async function copiar() {
+  if (!sala.value?.link) return
+  try {
+    await navigator.clipboard.writeText(sala.value.link)
+    copiado.value = true
+    setTimeout(() => (copiado.value = false), 2500)
+  } catch {
+    aviso.erro('Não deu para copiar. Selecione o link e copie à mão.')
+  }
+}
+const linkWhatsapp = computed(() => {
+  const fone = String(sala.value?.paciente?.fone ?? '').replace(/\D/g, '')
+  if (!sala.value?.link || fone.length < 10) return null
+  const nome = sala.value.paciente?.nome.split(' ')[0] ?? ''
+  const medico = auth.user?.fullName ?? 'seu médico'
+  const texto = `Olá, ${nome}. Sua teleconsulta com ${medico} é por este link: ${sala.value.link}\nAbra no celular ou no computador, com câmera e microfone.`
+  return `https://wa.me/55${fone}?text=${encodeURIComponent(texto)}`
+})
+
+const naChamada = computed(() => ['abrindo', 'aguardando', 'conectando', 'conectada', 'reconectando'].includes(conexao.estado.value))
+const legenda = computed(() => {
+  switch (conexao.estado.value) {
+    case 'abrindo':
+      return 'Abrindo câmera e microfone…'
+    case 'aguardando':
+      return sala.value?.pacienteEntrouEm ? 'O paciente saiu da sala. Aguardando voltar.' : 'Aguardando o paciente entrar pelo link.'
+    case 'conectando':
+      return 'Paciente na sala. Conectando…'
+    case 'reconectando':
+      return 'A conexão caiu. Reconectando…'
+    case 'encerrada':
+      return 'Sala encerrada.'
+    default:
+      return ''
+  }
+})
+const tempo = computed(() => {
+  const s = conexao.segundos.value
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+})
+</script>
+
+<template>
+  <!-- Recolhida: só a pílula -->
+  <button
+    v-if="recolhida"
+    type="button"
+    class="fixed z-40 bottom-4 right-4 flex items-center gap-2 rounded-full bg-marinho-900 text-white px-4 h-11 text-[13.5px] font-bold shadow-soft-lg"
+    @click="recolhida = false"
+  >
+    <span class="w-2 h-2 rounded-full" :class="conexao.estado.value === 'conectada' ? 'bg-emerald-400 animate-pulse' : 'bg-slate-400'" aria-hidden="true" />
+    Teleconsulta<template v-if="conexao.estado.value === 'conectada'"> · {{ tempo }}</template>
+  </button>
+
+  <!-- v-show, não v-if: recolhida, a chamada continua tocando o som do paciente. -->
+  <section
+    v-show="!recolhida"
+    class="fixed z-40 bottom-2 left-2 right-2 sm:left-auto sm:bottom-4 sm:right-4 rounded-2xl bg-white border border-slate-200 shadow-soft-lg overflow-hidden flex flex-col"
+    :class="tamanho === 'grande' ? 'sm:w-[640px]' : 'sm:w-[380px]'"
+    aria-label="Sala de vídeo da teleconsulta"
+  >
+    <header class="flex items-center justify-between gap-2 px-3 h-10 border-b border-slate-100">
+      <p class="text-[13px] font-bold text-slate-800 truncate">
+        Teleconsulta
+        <span v-if="conexao.estado.value === 'conectada'" class="text-emerald-700 tabular-nums"> · {{ tempo }}</span>
+        <span v-if="conexao.estado.value === 'conectada' && conexao.usandoTurn.value" class="text-slate-500 font-semibold"> · via TURN</span>
+      </p>
+      <div class="flex items-center gap-1">
+        <button type="button" class="w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 hidden sm:flex items-center justify-center" :title="tamanho === 'grande' ? 'Diminuir' : 'Aumentar'" @click="tamanho = tamanho === 'grande' ? 'pequeno' : 'grande'">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path v-if="tamanho === 'grande'" d="M9 4v5H4M15 20v-5h5M4 9l5-5M20 15l-5 5" />
+            <path v-else d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6" />
+          </svg>
+        </button>
+        <button type="button" class="w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 flex items-center justify-center" title="Recolher" @click="recolhida = true">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 19h14" /></svg>
+        </button>
+        <button v-if="!naChamada" type="button" class="w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 flex items-center justify-center" title="Fechar o painel (a sala continua aberta)" @click="emit('fechar')">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <div v-if="carregando" class="p-6 text-center text-[13.5px] text-slate-500">Abrindo a sala…</div>
+
+    <template v-else-if="sala">
+      <!-- Vídeo -->
+      <div class="relative bg-slate-900 aspect-video">
+        <video ref="videoRemoto" autoplay playsinline class="absolute inset-0 w-full h-full object-cover" :class="conexao.remoto.value ? '' : 'invisible'" />
+        <div v-if="!conexao.remoto.value || conexao.estado.value !== 'conectada'" class="absolute inset-0 flex items-center justify-center p-4 text-center">
+          <p class="text-[13.5px] font-semibold text-white/85">{{ naChamada ? legenda : 'Entre na chamada quando quiser. O paciente entra pelo link.' }}</p>
+        </div>
+        <video
+          v-show="conexao.local.value && conexao.camLigada.value"
+          ref="videoLocal"
+          autoplay
+          playsinline
+          muted
+          class="absolute bottom-2 right-2 w-1/4 aspect-video object-cover rounded-lg border border-white/30 -scale-x-100 bg-slate-800"
+        />
+      </div>
+
+      <div class="p-3 space-y-3">
+        <p v-if="conexao.erro.value" class="text-[12.5px] text-red-700" role="alert">{{ conexao.erro.value }}</p>
+
+        <!-- Controles -->
+        <div class="flex items-center gap-2">
+          <template v-if="naChamada">
+            <button type="button" class="w-10 h-10 rounded-full flex items-center justify-center border" :class="conexao.micLigado.value ? 'border-slate-200 text-slate-700 hover:bg-slate-50' : 'bg-red-600 border-red-600 text-white'" :title="conexao.micLigado.value ? 'Desligar microfone' : 'Ligar microfone'" @click="conexao.alternarMic()">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /><path v-if="!conexao.micLigado.value" d="M4 4l16 16" /></svg>
+            </button>
+            <button type="button" class="w-10 h-10 rounded-full flex items-center justify-center border disabled:opacity-50" :disabled="conexao.semCamera.value" :class="conexao.camLigada.value ? 'border-slate-200 text-slate-700 hover:bg-slate-50' : 'bg-red-600 border-red-600 text-white'" :title="conexao.camLigada.value ? 'Desligar câmera' : 'Ligar câmera'" @click="conexao.alternarCam()">
+              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="13" height="10" rx="2" /><path d="M16 11l5-3v8l-5-3z" /><path v-if="!conexao.camLigada.value" d="M3 4l18 16" /></svg>
+            </button>
+            <button type="button" class="btn-danger h-10 flex-1" @click="sairDaChamada">Sair da chamada</button>
+          </template>
+          <button v-else type="button" class="btn-primary h-10 flex-1" :disabled="sala.encerrada" @click="entrar">Entrar na chamada</button>
+        </div>
+
+        <!-- Paciente -->
+        <div class="flex flex-wrap items-center gap-1.5 text-[12px]">
+          <span class="badge" :class="sala.pacienteOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'">
+            {{ sala.pacienteOnline ? 'Paciente na sala' : sala.pacienteEntrouEm ? 'Paciente fora da sala' : 'Paciente ainda não entrou' }}
+          </span>
+          <span v-if="sala.pacienteConsentiu" class="badge bg-slate-100 text-slate-700">Aceitou a teleconsulta</span>
+          <span v-if="sala.pacienteConsentiu" class="badge" :class="sala.escutaConsentida ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'">
+            {{ sala.escutaConsentida ? 'Escuta por IA autorizada' : 'Escuta por IA não autorizada' }}
+          </span>
+        </div>
+
+        <!-- Link -->
+        <div v-if="mostrarLink" class="space-y-2">
+          <div class="flex items-center gap-1.5">
+            <input :value="sala.link ?? ''" readonly class="input !h-9 text-[12px] font-mono flex-1 min-w-0" aria-label="Link do paciente" @focus="($event.target as HTMLInputElement).select()" />
+            <button type="button" class="btn-secondary h-9 !px-3 text-[13px]" @click="copiar">{{ copiado ? 'Copiado' : 'Copiar' }}</button>
+          </div>
+          <a v-if="linkWhatsapp" :href="linkWhatsapp" target="_blank" rel="noopener" class="block text-[13px] font-bold text-emerald-700 hover:text-emerald-800">Mandar o link no WhatsApp do paciente</a>
+          <p v-else class="text-[12px] text-slate-500">Sem celular no cadastro: copie o link e mande ao paciente.</p>
+        </div>
+        <div class="flex items-center justify-between gap-3 text-[12px] font-semibold">
+          <button v-if="conexao.estado.value === 'conectada'" type="button" class="text-slate-500 hover:text-slate-800" @click="verLink = !verLink">
+            {{ verLink ? 'Esconder o link' : 'Link do paciente' }}
+          </button>
+          <span v-else />
+          <div class="flex items-center gap-3">
+            <button type="button" class="text-slate-500 hover:text-slate-800" @click="trocarLink">Novo link</button>
+            <button type="button" class="text-slate-500 hover:text-red-700" :disabled="ocupado" @click="encerrarSala">Encerrar sala</button>
+          </div>
+        </div>
+      </div>
+    </template>
+  </section>
+</template>

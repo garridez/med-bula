@@ -24,7 +24,13 @@ watch(
 
 const logado = computed(() => auth.isDoctor && !!auth.token)
 const telaPublica = computed(
-  () => route.path === '/' || route.path.startsWith('/login') || route.path.startsWith('/r/')
+  () =>
+    route.path === '/' ||
+    route.path.startsWith('/login') ||
+    route.path.startsWith('/r/') ||
+    route.path.startsWith('/medico-online') ||
+    route.path.startsWith('/rede/oferta') ||
+    route.path.startsWith('/sala/')
 )
 
 /**
