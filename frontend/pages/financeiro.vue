@@ -178,7 +178,7 @@ const statusBadge = (s: string) => {
 </script>
 
 <template>
-  <div class="p-8">
+  <div class="px-4 py-5 sm:p-6 lg:p-8">
     <div class="max-w-7xl mx-auto">
       <!-- Header -->
       <div class="mb-6">
@@ -441,7 +441,7 @@ const statusBadge = (s: string) => {
             Nenhuma consulta no período
           </div>
           <div v-else class="overflow-x-auto">
-            <table class="w-full text-sm">
+            <table class="w-full min-w-[640px] text-sm">
               <thead class="bg-slate-50 border-b border-slate-200">
                 <tr class="text-left text-slate-500 text-[11px] uppercase tracking-wide">
                   <th class="px-4 py-2.5 font-semibold">Data</th>

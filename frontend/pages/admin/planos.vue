@@ -140,7 +140,7 @@ const ativos = computed(() => planos.value.filter((p) => p.isActive).length)
 </script>
 
 <template>
-  <div class="p-6 lg:p-8">
+  <div class="px-4 py-5 sm:p-6 lg:p-8">
     <div class="max-w-5xl mx-auto">
       <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>

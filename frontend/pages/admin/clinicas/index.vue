@@ -193,9 +193,9 @@ function navTo(id: number) {
 </script>
 
 <template>
-  <div class="p-8">
+  <div class="px-4 py-5 sm:p-6 lg:p-8">
     <div class="max-w-7xl mx-auto">
-      <div class="flex items-center justify-between mb-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
           <h1 class="page-title">Clínicas</h1>
           <p class="text-sm text-slate-500 mt-0.5">
@@ -245,7 +245,7 @@ function navTo(id: number) {
         {{ error }}
       </div>
 
-      <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+      <div class="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
         <div v-if="loading" class="p-8 text-center text-slate-500 text-sm">
           Carregando…
         </div>
@@ -255,7 +255,7 @@ function navTo(id: number) {
         >
           Nenhuma clínica.
         </div>
-        <table v-else class="w-full text-sm">
+        <table v-else class="w-full min-w-[640px] text-sm">
           <thead class="bg-slate-50 border-b border-slate-200">
             <tr class="text-left text-slate-500 text-[11px] uppercase tracking-wide">
               <th class="px-4 py-2.5 font-semibold">Clínica</th>

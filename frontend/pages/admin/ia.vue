@@ -58,7 +58,7 @@ const economiaSeTrechos = computed(() => {
 </script>
 
 <template>
-  <div class="p-8">
+  <div class="px-4 py-5 sm:p-6 lg:p-8">
     <div class="max-w-5xl mx-auto">
       <h1 class="page-title mb-1">IA</h1>
       <p class="text-sm text-slate-600 mb-6">Como a consulta é ouvida e quanto a escuta está consumindo. As mudanças valem na hora, para as escutas que começarem a partir de agora.</p>
@@ -135,7 +135,7 @@ const economiaSeTrechos = computed(() => {
           <h2 id="titulo-consumo" class="section-title mb-1">Consumo da escuta</h2>
           <p class="text-[13.5px] text-slate-600 mb-4">Minutos de fala enviados para transcrição. Teto por médico: {{ dados.ia.escutaMinutosDia }} minutos por dia.</p>
           <div class="overflow-x-auto">
-            <table class="w-full text-[13.5px]">
+            <table class="w-full min-w-[640px] text-[13.5px]">
               <thead>
                 <tr class="text-left text-slate-600 border-b border-slate-200">
                   <th class="py-2 pr-3 font-semibold">Modo</th>

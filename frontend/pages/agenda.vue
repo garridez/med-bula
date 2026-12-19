@@ -134,9 +134,9 @@ const todayCount = computed(() => {
 </script>
 
 <template>
-  <div class="p-6 max-w-[1400px] mx-auto animate-fade-in">
+  <div class="px-3 py-5 sm:p-6 max-w-[1400px] mx-auto animate-fade-in">
     <!-- Header -->
-    <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
+    <div class="flex flex-wrap items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-5 px-1 sm:px-0">
       <div>
         <h1 class="page-title">Agenda</h1>
         <p class="text-sm text-slate-500 mt-0.5">
@@ -145,12 +145,13 @@ const todayCount = computed(() => {
         </p>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         <!-- Filtro de médico (multi-médico) -->
         <select
           v-if="doctors.length > 1"
           v-model.number="filterDoctorId"
-          class="input !py-2 !w-auto min-w-[180px]"
+          aria-label="Médico"
+          class="input !py-2 w-full sm:!w-auto sm:min-w-[180px]"
         >
           <option :value="undefined">Todos os médicos</option>
           <option v-for="d in doctors" :key="d.id" :value="d.id">
@@ -159,11 +160,12 @@ const todayCount = computed(() => {
         </select>
 
         <!-- Navegação -->
-        <div class="flex items-center bg-white border border-slate-200 rounded-lg">
+        <div class="flex items-center h-11 sm:h-auto bg-white border border-slate-200 rounded-lg">
           <button
             @click="previousWeek"
-            class="p-2 hover:bg-slate-50 rounded-l-lg text-slate-600"
+            class="w-11 sm:w-auto h-full sm:h-auto flex items-center justify-center sm:p-2 hover:bg-slate-50 rounded-l-lg text-slate-600"
             title="Semana anterior"
+            aria-label="Semana anterior"
           >
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path
@@ -176,15 +178,16 @@ const todayCount = computed(() => {
           </button>
           <button
             @click="goToday"
-            class="px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50
+            class="h-full sm:h-auto px-4 sm:px-3 sm:py-1.5 text-sm sm:text-xs font-medium text-slate-700 hover:bg-slate-50
                    border-x border-slate-200"
           >
             Hoje
           </button>
           <button
             @click="nextWeek"
-            class="p-2 hover:bg-slate-50 rounded-r-lg text-slate-600"
+            class="w-11 sm:w-auto h-full sm:h-auto flex items-center justify-center sm:p-2 hover:bg-slate-50 rounded-r-lg text-slate-600"
             title="Próxima semana"
+            aria-label="Próxima semana"
           >
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path
@@ -197,7 +200,7 @@ const todayCount = computed(() => {
           </button>
         </div>
 
-        <button @click="openCreate()" class="btn-primary">
+        <button @click="openCreate()" class="btn-primary flex-1 sm:flex-none">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path
               stroke-linecap="round"
@@ -224,7 +227,7 @@ const todayCount = computed(() => {
     />
 
     <!-- Legenda -->
-    <div class="mt-4 flex flex-wrap items-center gap-4 text-xs text-slate-500">
+    <div class="mt-4 px-1 sm:px-0 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
       <span class="flex items-center gap-1.5">
         <span class="w-2.5 h-2.5 rounded-sm bg-slate-300" /> Agendada
       </span>

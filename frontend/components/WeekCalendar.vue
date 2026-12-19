@@ -63,6 +63,33 @@ function isSameDay(a: Date, b: Date) {
   )
 }
 
+// No celular (< 768 px) sete colunas não cabem: a grade mostra um dia por vez
+// e a faixa de dias no topo troca o dia. Começa no dia de hoje, se ele estiver
+// na semana exibida; senão, na segunda.
+const estreita = useMidia('(max-width: 767px)')
+function indiceInicial() {
+  const i = days.value.findIndex((d) => isToday(d))
+  return i >= 0 ? i : 0
+}
+const diaSel = ref(indiceInicial())
+watch(
+  () => props.weekStart.getTime(),
+  () => {
+    diaSel.value = indiceInicial()
+  }
+)
+const diasVisiveis = computed(() =>
+  estreita.value ? [days.value[diaSel.value]] : days.value
+)
+const colunas = computed(() =>
+  estreita.value ? 'grid-cols-[48px_1fr]' : 'grid-cols-[60px_repeat(7,1fr)]'
+)
+function consultasNoDia(d: Date) {
+  return props.appointments.filter(
+    (a) => a.status !== 'cancelled' && isSameDay(new Date(a.scheduledAt), d)
+  ).length
+}
+
 interface PositionedAppointment {
   appt: Appointment
   top: number
@@ -215,8 +242,41 @@ const nowLineTop = computed(() => {
 
 <template>
   <div class="card overflow-hidden">
+    <!-- Celular: faixa com os 7 dias; toque troca o dia exibido -->
+    <div
+      v-if="estreita"
+      class="grid grid-cols-7 gap-1 p-1.5 border-b border-slate-100"
+      role="tablist"
+      aria-label="Dia da semana"
+    >
+      <button
+        v-for="(d, i) in days"
+        :key="d.toISOString()"
+        type="button"
+        role="tab"
+        :aria-selected="diaSel === i"
+        class="flex flex-col items-center justify-center gap-0.5 rounded-xl min-h-[56px] transition-colors"
+        :class="
+          diaSel === i
+            ? 'bg-bula-500 text-white'
+            : isToday(d)
+              ? 'bg-bula-50 text-bula-700'
+              : 'text-slate-700 hover:bg-slate-50'
+        "
+        @click="diaSel = i"
+      >
+        <span class="text-[10.5px] font-semibold uppercase tracking-wide" :class="diaSel === i ? 'text-white/85' : 'text-slate-500'">{{ dayLabel(d) }}</span>
+        <span class="text-[17px] font-bold leading-none">{{ dayNumber(d) }}</span>
+        <span
+          class="w-1 h-1 rounded-full"
+          :class="consultasNoDia(d) ? (diaSel === i ? 'bg-white' : 'bg-bula-500') : 'bg-transparent'"
+          aria-hidden="true"
+        />
+      </button>
+    </div>
+
     <!-- Header com dias -->
-    <div class="grid grid-cols-[60px_repeat(7,1fr)] border-b border-slate-100">
+    <div v-else class="grid grid-cols-[60px_repeat(7,1fr)] border-b border-slate-100">
       <div></div>
       <div
         v-for="d in days"
@@ -240,7 +300,7 @@ const nowLineTop = computed(() => {
     </div>
 
     <!-- Grid -->
-    <div class="grid grid-cols-[60px_repeat(7,1fr)] relative">
+    <div class="grid relative" :class="colunas">
       <!-- Coluna de horas -->
       <div class="border-r border-slate-100">
         <div
@@ -257,7 +317,7 @@ const nowLineTop = computed(() => {
 
       <!-- Colunas dos dias -->
       <div
-        v-for="(d, dayIdx) in days"
+        v-for="(d, dayIdx) in diasVisiveis"
         :key="d.toISOString()"
         class="relative border-l border-slate-100"
         :class="isToday(d) ? 'bg-bula-50/30' : ''"

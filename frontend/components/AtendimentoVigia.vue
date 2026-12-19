@@ -91,7 +91,7 @@ function depois(a: AtendimentoAberto) {
     <!-- Consulta minimizada -->
     <div
       v-if="minimizadas.length"
-      class="fixed z-[60] bottom-5 right-5 flex flex-col items-end gap-2 max-w-[calc(100vw-2.5rem)] print:hidden"
+      class="fixed z-[60] left-3 right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:left-auto sm:right-5 sm:bottom-5 flex flex-col items-stretch sm:items-end gap-2 sm:max-w-[calc(100vw-2.5rem)] print:hidden"
       aria-label="Consultas em andamento"
     >
       <div
@@ -105,19 +105,19 @@ function depois(a: AtendimentoAberto) {
           :class="a.parado ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'"
           aria-hidden="true"
         />
-        <div class="min-w-0 leading-tight">
+        <div class="flex-1 sm:flex-none min-w-0 leading-tight">
           <p class="text-[11px] font-bold uppercase tracking-wide" :class="a.parado ? 'text-amber-300' : 'text-emerald-300'">
             <template v-if="a.parado">Consulta aberta desde {{ horaOuDia(a.iniciadoEm ?? a.atividadeEm) }}</template>
             <template v-else>
               Em atendimento<template v-if="a.iniciadoEm"> · <span class="tabular-nums">{{ tempoDecorrido(a.iniciadoEm, atendimento.agora.value) }}</span></template>
             </template>
           </p>
-          <p class="text-sm font-bold truncate max-w-[220px]">{{ a.patientName }}</p>
+          <p class="text-sm font-bold truncate sm:max-w-[220px]">{{ a.patientName }}</p>
         </div>
         <NuxtLink
           v-if="!a.parado"
           :to="`/consulta/${a.id}`"
-          class="ml-1 h-10 px-4 rounded-xl bg-white text-marinho-900 text-sm font-extrabold flex items-center gap-1.5 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          class="ml-1 shrink-0 whitespace-nowrap h-10 px-4 rounded-xl bg-white text-marinho-900 text-sm font-extrabold flex items-center gap-1.5 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           Voltar à consulta
         </NuxtLink>

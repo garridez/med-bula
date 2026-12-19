@@ -154,16 +154,18 @@ async function carregarModelos() {
   modelos.value = res.data
 }
 
-function trocarModelo(ref: string) {
-  if (!ref || ref === reg.modeloRef.value) return
-  reg.mudarModelo(ref)
+// Não chamar variável de `ref`: o auto-import do Nuxt vê o nome declarado no
+// arquivo, deixa de importar o ref() do Vue e a página quebra ("ref is not defined").
+function trocarModelo(refModelo: string) {
+  if (!refModelo || refModelo === reg.modeloRef.value) return
+  reg.mudarModelo(refModelo)
 }
 
 async function tornarPadrao() {
-  const ref = modeloAtual.value?.ref
-  if (!ref || !modelos.value) return
+  const refModelo = modeloAtual.value?.ref
+  if (!refModelo || !modelos.value) return
   try {
-    const res = await modelosApi.definirPadrao(ref)
+    const res = await modelosApi.definirPadrao(refModelo)
     modelos.value.padrao = res.padrao
     aviso.sucesso(`"${modeloAtual.value?.nome}" agora é o seu modelo padrão.`)
   } catch (e: any) {
@@ -1039,9 +1041,13 @@ definePageMeta({ layout: false })
     </NuxtLink>
   </div>
 
-  <div v-else class="flex flex-col h-screen">
-    <!-- Cabeçalho do paciente (dez/2026) -->
-    <header class="bg-white border-b border-slate-200 px-5 py-3.5 flex flex-wrap items-center gap-4 shrink-0">
+  <!-- Computador: a consulta ocupa a janela e cada coluna rola por dentro.
+       Celular e tablet: a página rola inteira (o cabeçalho sai de cena e o
+       teclado fica com mais tela) e a barra de abas gruda no topo. -->
+  <div v-else class="flex flex-col min-h-screen lg:h-screen">
+    <!-- Cabeçalho do paciente (dez/2026). No celular: voltar + nome numa linha,
+         estado e ações na linha de baixo, ocupando a largura. -->
+    <header class="bg-white border-b border-slate-200 px-3 py-2.5 sm:px-5 sm:py-3.5 flex flex-wrap items-center gap-x-3 gap-y-2.5 sm:gap-4 shrink-0">
       <BulaLogo variant="symbol" :height="30" class="hidden sm:block" />
       <NuxtLink
         to="/inicio"
@@ -1051,16 +1057,16 @@ definePageMeta({ layout: false })
       >
         <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
       </NuxtLink>
-      <div class="w-12 h-12 rounded-full bg-bula-100 text-bula-700 font-extrabold flex items-center justify-center shrink-0">
+      <div class="hidden sm:flex w-12 h-12 rounded-full bg-bula-100 text-bula-700 font-extrabold items-center justify-center shrink-0">
         {{ initials(appointment.patient?.fullName) }}
       </div>
 
-      <div class="flex-1 min-w-[220px] flex flex-col gap-1.5">
-        <div class="flex flex-wrap items-baseline gap-x-2.5">
-          <NuxtLink :to="`/pacientes/${appointment.patientId}`" class="text-[22px] font-extrabold tracking-tight text-slate-900 hover:text-bula-700 truncate">
+      <div class="flex-1 min-w-0 basis-[calc(100%-56px)] sm:basis-auto sm:min-w-[220px] flex flex-col gap-1 sm:gap-1.5">
+        <div class="flex flex-wrap items-baseline gap-x-2.5 min-w-0">
+          <NuxtLink :to="`/pacientes/${appointment.patientId}`" class="max-w-full text-lg leading-tight sm:text-[22px] font-extrabold tracking-tight text-slate-900 hover:text-bula-700 truncate">
             {{ appointment.patient?.fullName }}
           </NuxtLink>
-          <span class="text-sm text-slate-600">
+          <span class="text-[13px] sm:text-sm text-slate-600">
             <template v-if="ageFromBirthDate(appointment.patient?.birthDate || null)">{{ ageFromBirthDate(appointment.patient?.birthDate || null) }} anos · </template>
             <template v-if="appointment.patient?.gender">{{ generoLabel(appointment.patient?.gender) }} · </template>
             {{ appointment.insurance?.name || 'Particular' }}<template v-if="appointment.reason"> · {{ appointment.reason }}</template>
@@ -1072,7 +1078,7 @@ definePageMeta({ layout: false })
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2.5">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
         <span v-if="saving || reg.salvando.value" class="text-[13px] text-slate-600">Salvando…</span>
         <span v-else-if="travado" class="text-[13px] font-semibold text-slate-700">Prontuário finalizado</span>
         <span v-else-if="recordSaved && record" class="text-[13px] font-semibold text-emerald-700">Prontuário salvo</span>
@@ -1091,43 +1097,44 @@ definePageMeta({ layout: false })
         </button>
 
         <template v-if="emAtendimento">
-          <span class="flex items-center gap-2 text-sm font-bold text-emerald-700 bg-emerald-50 rounded-xl px-3.5 h-11 tabular-nums">
+          <span class="flex items-center gap-2 text-sm font-bold text-emerald-700 bg-emerald-50 rounded-xl px-3 sm:px-3.5 h-11 tabular-nums">
             <span class="w-2 h-2 rounded-full bg-emerald-700 animate-pulse" aria-hidden="true" />
-            Em atendimento · {{ elapsedTime }}
+            <span class="hidden sm:inline">Em atendimento ·</span> {{ elapsedTime }}
           </span>
           <button
             type="button"
-            class="btn-secondary"
+            class="btn-secondary max-sm:w-11 max-sm:!px-0"
             title="A consulta continua aberta. Você volta pela barra no canto da tela."
+            aria-label="Minimizar a consulta"
             @click="minimizar"
           >
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 19h14" /></svg>
-            Minimizar
+            <span class="hidden sm:inline">Minimizar</span>
           </button>
-          <button @click="finish" class="btn-primary" :disabled="saving">
+          <button @click="finish" class="btn-primary flex-1 sm:flex-none" :disabled="saving">
             <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
             Finalizar atendimento
           </button>
         </template>
         <template v-else-if="encerrada">
-          <span class="flex items-center text-sm font-bold text-slate-700 bg-slate-100 rounded-xl px-3.5 h-11">
+          <span class="flex items-center text-[13px] sm:text-sm font-bold text-slate-700 bg-slate-100 rounded-xl px-3 sm:px-3.5 min-h-[44px] py-1">
             {{ appointment.status === 'completed' ? 'Atendimento finalizado' : appointment.status === 'no_show' ? 'Paciente faltou' : 'Consulta cancelada' }}
             · {{ formatDateTimeBR(appointment.scheduledAt) }}
           </span>
-          <NuxtLink to="/inicio" class="btn-secondary">Voltar ao início</NuxtLink>
+          <NuxtLink to="/inicio" class="btn-secondary max-sm:flex-1">Voltar ao início</NuxtLink>
         </template>
         <template v-else>
-          <span class="flex items-center text-sm font-bold text-slate-700 bg-slate-100 rounded-xl px-3.5 h-11">
+          <span class="flex items-center text-[13px] sm:text-sm font-bold text-slate-700 bg-slate-100 rounded-xl px-3 sm:px-3.5 min-h-[44px] py-1">
             Agendada para {{ formatDateTimeBR(appointment.scheduledAt) }}
           </span>
-          <button @click="iniciarAtendimento" class="btn-primary">Iniciar atendimento</button>
+          <button @click="iniciarAtendimento" class="btn-primary flex-1 sm:flex-none">Iniciar atendimento</button>
         </template>
       </div>
     </header>
 
     <!-- Em tela larga a consulta ocupa a janela, sem rolagem de página. Em tela
          estreita (tablet, celular) os blocos empilham e a página rola. -->
-    <div class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_348px] lg:grid-rows-[minmax(0,1fr)] content-start bg-[#f6f7f9] overflow-y-auto lg:overflow-hidden">
+    <div class="flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_348px] lg:grid-rows-[minmax(0,1fr)] content-start bg-[#f6f7f9] lg:overflow-hidden">
       <main class="min-w-0 lg:min-h-0 flex flex-col">
         <!-- Personalizar o modelo: nada do paciente muda aqui -->
         <div v-if="editando" class="shrink-0 bg-marinho-900 text-white px-4 lg:px-5 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -1149,15 +1156,15 @@ definePageMeta({ layout: false })
         </div>
 
         <!-- Abas da consulta -->
-        <div v-else class="shrink-0 bg-white border-b border-slate-200 px-3 lg:px-4 flex flex-wrap items-center gap-x-1">
-          <div class="flex flex-wrap gap-1" role="tablist" aria-label="Partes da consulta">
+        <div v-else class="shrink-0 bg-white border-b border-slate-200 px-3 lg:px-4 flex flex-wrap items-center gap-x-1 max-lg:sticky max-lg:top-0 max-lg:z-20">
+          <div class="flex sm:flex-wrap gap-1 max-sm:w-full max-sm:-mx-3 max-sm:px-3 max-sm:overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Partes da consulta">
             <button
               v-for="tab in tabs"
               :key="tab.id"
               @click="activeTab = tab.id"
               role="tab"
               :aria-selected="activeTab === tab.id"
-              class="h-12 px-3.5 text-[14.5px] border-b-[3px] -mb-px transition"
+              class="shrink-0 whitespace-nowrap h-12 px-3 sm:px-3.5 text-[14.5px] border-b-[3px] sm:-mb-px transition"
               :class="
                 activeTab === tab.id
                   ? 'border-bula-500 text-bula-700 font-extrabold'
@@ -1212,8 +1219,8 @@ definePageMeta({ layout: false })
           </div>
         </div>
 
-        <div v-else class="p-4 lg:p-5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
-          <div class="card p-5 lg:p-6">
+        <div v-else class="p-3.5 sm:p-4 lg:p-5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
+          <div class="card p-4 sm:p-5 lg:p-6">
             <!-- Receita -->
             <div v-if="activeTab === 'prescription'" class="space-y-3 max-w-6xl">
               <p class="text-sm text-slate-600">
@@ -1229,7 +1236,7 @@ definePageMeta({ layout: false })
                 @remove="removePrescriptionItem(idx)"
               />
 
-              <div class="flex gap-2">
+              <div class="flex flex-col-reverse sm:flex-row gap-2">
                 <button @click="addPrescriptionItem" type="button" class="btn-secondary">
                   + Adicionar medicamento
                 </button>
@@ -1270,7 +1277,7 @@ definePageMeta({ layout: false })
                 <textarea v-model="item.notes" rows="2" maxlength="500" placeholder="Indicação clínica ou orientações (opcional)" class="input resize-none" />
               </div>
 
-              <div class="flex gap-2">
+              <div class="flex flex-col-reverse sm:flex-row gap-2">
                 <button @click="addExamItem" type="button" class="btn-secondary">
                   + Adicionar exame
                 </button>
@@ -1310,7 +1317,7 @@ definePageMeta({ layout: false })
                 </div>
               </div>
 
-              <button @click="emitCertificate" type="button" class="btn-primary" :disabled="saving">
+              <button @click="emitCertificate" type="button" class="btn-primary max-sm:w-full" :disabled="saving">
                 {{ saving ? 'Emitindo…' : assinatura.ativa.value ? 'Emitir e assinar' : 'Emitir atestado' }}
               </button>
             </div>

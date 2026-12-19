@@ -107,10 +107,10 @@ const subtitulo = (a: Appointment) =>
 </script>
 
 <template>
-  <div class="px-5 py-7 lg:px-8 flex flex-col gap-6 max-w-[1360px]">
+  <div class="px-4 py-5 sm:px-5 sm:py-7 lg:px-8 flex flex-col gap-4 sm:gap-6 max-w-[1360px]">
     <div>
-      <h1 class="page-title text-[28px]">{{ saudacao }}</h1>
-      <p class="text-[15px] text-slate-600 first-letter:uppercase">
+      <h1 class="page-title text-[22px] sm:text-[28px]">{{ saudacao }}</h1>
+      <p class="text-sm sm:text-[15px] text-slate-600 first-letter:uppercase">
         {{ dataHoje }} · {{ doDia.length }} {{ doDia.length === 1 ? 'consulta' : 'consultas' }} na agenda
       </p>
     </div>
@@ -125,17 +125,17 @@ const subtitulo = (a: Appointment) =>
       <NuxtLink to="/configuracoes#especialidade" class="btn-dark">Informar a especialidade</NuxtLink>
     </section>
 
-    <div class="grid gap-3.5 grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
-      <div v-for="k in kpis" :key="k.label" class="card p-[18px] flex flex-col gap-1.5">
-        <span class="text-[13px] font-semibold text-slate-600">{{ k.label }}</span>
-        <span class="text-[30px] leading-none font-extrabold tracking-tight" :class="k.cls">{{ carregando ? '…' : k.valor }}</span>
+    <div class="grid gap-2.5 sm:gap-3.5 grid-cols-2 sm:grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
+      <div v-for="k in kpis" :key="k.label" class="card p-3.5 sm:p-[18px] flex flex-col gap-1.5">
+        <span class="text-[12.5px] sm:text-[13px] font-semibold text-slate-600">{{ k.label }}</span>
+        <span class="text-[26px] sm:text-[30px] leading-none font-extrabold tracking-tight" :class="k.cls">{{ carregando ? '…' : k.valor }}</span>
       </div>
     </div>
 
-    <div class="flex flex-wrap gap-5 items-start">
+    <div class="flex flex-wrap gap-4 sm:gap-5 items-start">
       <!-- Agenda de hoje -->
-      <section class="card flex-[2_1_520px] min-w-0 p-5 flex flex-col gap-2">
-        <div class="flex items-center justify-between pb-2">
+      <section class="card flex-[2_1_520px] min-w-0 p-3 sm:p-5 flex flex-col gap-1 sm:gap-2">
+        <div class="flex items-center justify-between gap-3 px-1 sm:px-0 pb-2">
           <h2 class="section-title text-[17px]">Agenda de hoje</h2>
           <NuxtLink to="/agenda" class="text-sm font-bold text-bula-700 hover:text-bula-800">Ver agenda completa</NuxtLink>
         </div>
@@ -147,23 +147,26 @@ const subtitulo = (a: Appointment) =>
         </div>
 
         <template v-else>
+        <!-- No celular o status desce para baixo do nome e o botão fica na mesma linha -->
         <div
           v-for="a in doDia"
           :key="a.id"
-          class="flex flex-wrap items-center gap-4 rounded-xl p-3"
+          class="flex items-center gap-3 sm:gap-4 rounded-xl p-2.5 sm:p-3"
           :class="proximo?.id === a.id ? 'border-[1.5px] border-bula-500 bg-bula-50' : ''"
         >
-          <span class="w-[46px] text-sm font-bold" :class="a.status === 'completed' ? 'text-slate-500' : 'text-slate-900'">{{ formatTimeBR(a.scheduledAt) }}</span>
-          <div class="flex-[1_1_160px] min-w-0">
+          <span class="w-[42px] sm:w-[46px] shrink-0 text-sm font-bold" :class="a.status === 'completed' ? 'text-slate-500' : 'text-slate-900'">{{ formatTimeBR(a.scheduledAt) }}</span>
+          <div class="flex-1 min-w-0">
             <div class="text-[14.5px] truncate" :class="a.status === 'completed' ? 'font-semibold text-slate-500 line-through' : 'font-semibold text-slate-900'">
               {{ a.patient?.fullName || 'Paciente' }}
             </div>
             <div class="text-[12.5px] text-slate-500 truncate">{{ subtitulo(a) }}</div>
+            <span class="badge sm:hidden mt-1 !px-2 !py-0.5 text-[11px]" :class="STATUS[a.status].cls">{{ STATUS[a.status].label }}</span>
           </div>
-          <span class="badge" :class="STATUS[a.status].cls">{{ STATUS[a.status].label }}</span>
+          <span class="badge hidden sm:inline-flex shrink-0" :class="STATUS[a.status].cls">{{ STATUS[a.status].label }}</span>
           <NuxtLink
             v-if="auth.canStartConsultation && pendentes(a.status)"
             :to="`/consulta/${a.id}`"
+            class="shrink-0"
             :class="proximo?.id === a.id ? 'btn-primary !min-h-[40px] !px-3.5 text-[13.5px]' : 'btn-secondary !min-h-[40px] !px-3.5 text-[13.5px]'"
           >{{ a.status === 'in_progress' ? 'Continuar' : 'Atender' }}</NuxtLink>
         </div>
@@ -171,7 +174,7 @@ const subtitulo = (a: Appointment) =>
       </section>
 
       <!-- Lateral -->
-      <div class="flex-[1_1_300px] min-w-0 flex flex-col gap-5">
+      <div class="flex-[1_1_300px] min-w-0 flex flex-col gap-4 sm:gap-5">
         <section v-if="proximo" class="rounded-[18px] bg-marinho-900 text-white p-5 flex flex-col gap-3.5">
           <span class="flex items-center gap-2 text-[12.5px] font-bold uppercase tracking-[0.08em] text-[#ff8a80]">
             <IconeEcg class="w-5 h-5 shrink-0" />

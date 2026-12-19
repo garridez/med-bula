@@ -22,6 +22,7 @@ const emit = defineEmits<{
 
 const sig = useSignature()
 const assinatura = useAssinaturaAtiva()
+const aviso = useAviso()
 
 // "Manter a assinatura ativa hoje": já vem marcada. Se o médico desmarcar,
 // este navegador lembra e a opção passa a vir desmarcada.
@@ -51,6 +52,21 @@ const error = ref<string | null>(null)
 const loading = ref(false)
 let pollInterval: any = null
 let popupRef: Window | null = null
+
+/*
+ | A página do VIDaaS abre DENTRO do modal (iframe), não em pop-up: o Safari
+ | do iPhone bloqueia o window.open que vem depois de um await ("Pop-up
+ | bloqueado pelo navegador"). O VIDaaS aceita ser incorporado (sem
+ | X-Frame-Options nem frame-ancestors, conferido em 18/12/2026) e se adapta:
+ | no computador mostra o QR code; no celular mostra "Autenticar com VIDaaS",
+ | que abre o aplicativo direto, sem escanear nada. Aprovado no app, a página
+ | volta para o nosso /api/signature/callback e o polling abaixo segue.
+ | "Abrir em outra janela" continua como saída, aberto no próprio clique.
+ */
+const iframeVersao = ref(0)
+const noCelular = computed(
+  () => import.meta.client && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+)
 
 watch(
   () => props.open,
@@ -114,11 +130,8 @@ async function startSession() {
     })
     session.value = res.data
     status.value = 'pending'
-
-    // Abre a página de autenticação do Vidaas em um popup. O Vidaas mostra
-    // o próprio QR pra o médico escanear com o app dele. O redirect cai
-    // no /api/signature/callback do nosso backend.
-    openVidaasPopup(res.data.authorizeUrl)
+    iframeVersao.value++
+    // A página do VIDaaS entra no iframe do modal (ver o comentário lá em cima).
     startPolling()
   } catch (e: any) {
     error.value = mensagemErro(e, 'Erro ao iniciar sessão')
@@ -127,29 +140,35 @@ async function startSession() {
   }
 }
 
-function openVidaasPopup(url: string) {
-  if (!import.meta.client) return
-  const w = 600
-  const h = 720
-  const left = Math.max(0, (window.screen.width - w) / 2)
-  const top = Math.max(0, (window.screen.height - h) / 2)
-  popupRef = window.open(
-    url,
-    'vidaas-auth',
-    `width=${w},height=${h},left=${left},top=${top},toolbar=0,menubar=0,status=0,location=1`
-  )
-
-  // Popup bloqueado pelo navegador
+/**
+ * Saída manual: abre a página do VIDaaS em outra janela. Chamado direto no
+ * clique (sem await antes), então o navegador não bloqueia. Se bloquear
+ * mesmo assim, só avisa: o iframe continua valendo.
+ */
+function abrirEmOutraJanela() {
+  if (!import.meta.client || !session.value) return
+  const url = session.value.authorizeUrl
+  if (noCelular.value) {
+    popupRef = window.open(url, '_blank')
+  } else {
+    const w = 600
+    const h = 720
+    const left = Math.max(0, (window.screen.width - w) / 2)
+    const top = Math.max(0, (window.screen.height - h) / 2)
+    popupRef = window.open(
+      url,
+      'vidaas-auth',
+      `width=${w},height=${h},left=${left},top=${top},toolbar=0,menubar=0,status=0,location=1`
+    )
+  }
   if (!popupRef || popupRef.closed) {
-    error.value =
-      'Pop-up bloqueado pelo navegador. Permita pop-ups deste site e tente de novo.'
-    status.value = 'failed'
-    stopPolling()
+    aviso.erro('O navegador bloqueou a nova janela. Use o VIDaaS que está aqui no quadro.')
   }
 }
 
-function reopenPopup() {
-  if (session.value) openVidaasPopup(session.value.authorizeUrl)
+/** O QR code do VIDaaS vale 2 minutos: gera outro sem perder a sessão. */
+function gerarNovoCodigo() {
+  iframeVersao.value++
 }
 
 function startPolling() {
@@ -238,8 +257,8 @@ const inProgress = computed(() =>
           </select>
         </div>
         <p v-if="providersDisponiveis.length" class="text-sm text-slate-600">
-          Uma janela do <strong>{{ providersDisponiveis.find((p) => p.id === selectedProvider)?.name ?? 'certificado' }}</strong>
-          vai abrir. Você aprova a assinatura no aplicativo do seu celular.
+          O <strong>{{ providersDisponiveis.find((p) => p.id === selectedProvider)?.name ?? 'certificado' }}</strong>
+          abre aqui mesmo. Você aprova a assinatura no aplicativo do seu celular.
         </p>
         <p
           v-if="motivo === 'exige_aprovacao' && providersDisponiveis.length"
@@ -284,7 +303,43 @@ const inProgress = computed(() =>
         </div>
       </div>
 
-      <!-- Estado: aguardando popup do Vidaas -->
+      <!-- Estado: aguardando a aprovação no VIDaaS (página dele aqui dentro) -->
+      <div v-else-if="status === 'pending'" class="space-y-3">
+        <p class="text-sm text-slate-600">
+          <template v-if="noCelular">
+            Toque em <strong>Autenticar com VIDaaS</strong>, aprove no aplicativo e volte para esta tela.
+          </template>
+          <template v-else>
+            Abra o aplicativo <strong>VIDaaS</strong> no celular e escaneie o QR code.
+          </template>
+        </p>
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-500">
+          <span class="inline-flex items-center gap-2 whitespace-nowrap">
+            <span class="w-2 h-2 rounded-full bg-bula-500 animate-pulse" aria-hidden="true"></span>
+            Aguardando a aprovação
+          </span>
+          <span class="flex gap-3">
+            <button type="button" class="underline whitespace-nowrap hover:text-slate-900" @click="gerarNovoCodigo">
+              Gerar de novo
+            </button>
+            <button type="button" class="underline whitespace-nowrap hover:text-slate-900" @click="abrirEmOutraJanela">
+              Abrir em outra janela
+            </button>
+          </span>
+        </div>
+        <div class="rounded-xl border border-slate-200 overflow-hidden bg-white">
+          <iframe
+            :key="iframeVersao"
+            :src="session.authorizeUrl"
+            title="Autorização da assinatura no VIDaaS"
+            class="block w-full"
+            style="height: min(560px, 55vh)"
+            frameborder="0"
+          />
+        </div>
+      </div>
+
+      <!-- Estado: autorizado, assinando -->
       <div v-else-if="inProgress" class="space-y-5 text-center py-4">
         <div class="relative w-16 h-16 mx-auto">
           <div class="absolute inset-0 rounded-full border-4 border-slate-100"></div>
@@ -295,11 +350,7 @@ const inProgress = computed(() =>
 
         <div>
           <h3 class="font-semibold text-slate-900 text-base">{{ statusLabel }}</h3>
-          <p v-if="status === 'pending'" class="text-sm text-slate-600 mt-2 px-4">
-            Uma janela do <strong>{{ session.provider.name }}</strong> foi aberta.
-            Entre com o seu CPF e aprove a assinatura no aplicativo do celular.
-          </p>
-          <p v-else-if="status === 'authenticated'" class="text-sm text-slate-600 mt-2">
+          <p v-if="status === 'authenticated'" class="text-sm text-slate-600 mt-2">
             Certificado autorizado. Assinando…
           </p>
           <p v-else-if="status === 'signing'" class="text-sm text-slate-600 mt-2">
@@ -307,14 +358,6 @@ const inProgress = computed(() =>
           </p>
         </div>
 
-        <button
-          v-if="status === 'pending'"
-          type="button"
-          @click="reopenPopup"
-          class="text-xs text-slate-500 hover:text-slate-900 underline"
-        >
-          A janela não abriu? Clique para abrir de novo
-        </button>
       </div>
 
       <!-- Estado: sucesso/erro -->

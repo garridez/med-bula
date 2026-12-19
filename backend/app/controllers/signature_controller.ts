@@ -2,6 +2,7 @@ import { DateTime } from 'luxon'
 import QRCode from 'qrcode'
 import vine from '@vinejs/vine'
 import type { HttpContext } from '@adonisjs/core/http'
+import env from '#start/env'
 import SignatureSession from '#models/signature_session'
 import Document from '#models/document'
 import signatureRegistry from '#services/signature/registry'
@@ -363,10 +364,10 @@ export default class SignatureController {
       return this.callbackHtml(
         response,
         mantida
-          ? `Autenticação concluída! Volte ao computador. A assinatura fica ativa até ${mantida
+          ? `Autenticação concluída. A assinatura fica ativa até ${mantida
               .setZone(autorizacao.FUSO)
               .toFormat('HH:mm')}.`
-          : 'Autenticação concluída! Volte ao computador: a assinatura está em andamento.',
+          : 'Autenticação concluída. A assinatura está em andamento no med.bula.',
         true
       )
     } catch (e: any) {
@@ -429,6 +430,17 @@ export default class SignatureController {
 
   private callbackHtml(response: any, message: string, success: boolean) {
     response.header('Content-Type', 'text/html; charset=utf-8')
+    // A página do VIDaaS roda num iframe do modal de assinatura e, aprovada,
+    // volta para cá dentro dele. O Cloudflare põe X-Frame-Options: SAMEORIGIN
+    // em toda a zona, e med.bula.com.br não é a mesma origem que
+    // api-med.bula.com.br: sem isto o quadro mostraria "recusou a conexão".
+    // Com frame-ancestors, o navegador ignora o X-Frame-Options.
+    const origens = env
+      .get('FRONTEND_URL', 'http://localhost:3000')
+      .split(',')
+      .map((s) => s.trim().replace(/\/+$/, ''))
+      .filter((s) => /^https?:\/\/[^\s;,'"]+$/.test(s))
+    response.header('Content-Security-Policy', `frame-ancestors 'self' ${origens.join(' ')}`.trim())
     return response.send(`<!doctype html>
 <html lang="pt-BR">
 <head>

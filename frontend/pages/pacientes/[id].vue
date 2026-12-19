@@ -299,10 +299,14 @@ const tabs = computed(() => {
 </script>
 
 <template>
-  <div class="p-8">
+  <div class="px-4 pt-3 pb-8 sm:p-6 lg:p-8">
     <div class="max-w-7xl mx-auto">
-      <NuxtLink to="/pacientes" class="text-xs text-slate-500 hover:text-slate-700">
-        Voltar para Pacientes
+      <NuxtLink
+        to="/pacientes"
+        class="inline-flex items-center gap-1 -ml-1 min-h-[40px] pr-2 text-[13px] font-semibold text-slate-500 hover:text-slate-800"
+      >
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+        Pacientes
       </NuxtLink>
 
       <div v-if="loading" class="py-20 text-center text-slate-500">
@@ -316,62 +320,65 @@ const tabs = computed(() => {
       </div>
 
       <template v-else-if="patient">
-        <!-- Header -->
-        <div
-          class="mt-3 bg-white rounded-2xl border border-slate-200 p-6 flex items-start gap-5"
-        >
-          <div
-            class="w-16 h-16 rounded-full bg-bula-50 text-bula-700 flex items-center justify-center text-xl font-bold flex-shrink-0"
-          >
-            {{ initials(patient.fullName) }}
-          </div>
-          <div class="flex-1 min-w-0">
-            <h1 class="page-title">
-              {{ patient.fullName }}
-            </h1>
+        <!-- Cabeçalho: no celular as ações descem para baixo dos dados, em
+             grade de 2 colunas; a partir de 1024 px ficam à direita. -->
+        <div class="mt-1 card p-4 sm:p-6 flex flex-col lg:flex-row lg:items-start gap-4 lg:gap-5">
+          <div class="flex items-start gap-3.5 sm:gap-5 flex-1 min-w-0">
             <div
-              class="mt-1 text-sm text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1"
+              class="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-bula-50 text-bula-700 flex items-center justify-center text-base sm:text-xl font-bold flex-shrink-0"
             >
-              <span v-if="patient.birthDate && ageOf(patient.birthDate) !== null">
-                {{ ageOf(patient.birthDate) === 1 ? '1 ano' : `${ageOf(patient.birthDate)} anos` }}
-              </span>
-              <span v-if="patient.gender">· {{ SEXO[patient.gender] ?? patient.gender }}</span>
-              <span v-if="patient.cpf">· CPF {{ maskCPF(patient.cpf) }}</span>
+              {{ initials(patient.fullName) }}
             </div>
-            <div
-              class="mt-2 text-xs text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1"
-            >
-              <span v-if="patient.phone" class="inline-flex items-center gap-1.5">
-                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h2.3a1 1 0 01.95.68l1.2 3.6a1 1 0 01-.5 1.2L7.4 9.3a11 11 0 005.3 5.3l.82-1.55a1 1 0 011.2-.5l3.6 1.2a1 1 0 01.68.95V19a2 2 0 01-2 2h-1C9.4 21 3 14.6 3 7V5z" /></svg>
-                {{ maskPhone(patient.phone) }}
-              </span>
-              <span v-if="patient.email" class="inline-flex items-center gap-1.5">
-                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7l9 6 9-6M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z" /></svg>
-                {{ patient.email }}
-              </span>
-              <span v-if="patient.address || patient.city" class="inline-flex items-center gap-1.5">
-                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s7-6.1 7-11.5A7 7 0 005 9.5C5 14.9 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></svg>
-                {{ [patient.address, [patient.city, patient.state].filter(Boolean).join('/')].filter(Boolean).join(' · ') }}
-              </span>
+            <div class="flex-1 min-w-0">
+              <h1 class="page-title text-xl leading-tight sm:text-2xl break-words">
+                {{ patient.fullName }}
+              </h1>
+              <div
+                class="mt-1 text-sm text-slate-600 flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
+              >
+                <span v-if="patient.birthDate && ageOf(patient.birthDate) !== null">
+                  {{ ageOf(patient.birthDate) === 1 ? '1 ano' : `${ageOf(patient.birthDate)} anos` }}
+                </span>
+                <span v-if="patient.gender">
+                  <span v-if="patient.birthDate" class="text-slate-400" aria-hidden="true">· </span>{{ SEXO[patient.gender] ?? patient.gender }}
+                </span>
+                <!-- No celular o CPF vai para a linha de baixo, sem o ponto na frente -->
+                <span v-if="patient.cpf" class="whitespace-nowrap basis-full sm:basis-auto">
+                  <span v-if="patient.birthDate || patient.gender" class="hidden sm:inline text-slate-400" aria-hidden="true">· </span>CPF {{ maskCPF(patient.cpf) }}
+                </span>
+              </div>
+              <!-- Contato: no celular cada item numa linha; telefone e e-mail abrem o discador e o e-mail -->
+              <div
+                v-if="patient.phone || patient.email || patient.address || patient.city"
+                class="mt-2.5 flex flex-col sm:flex-row sm:flex-wrap gap-x-4 gap-y-1 text-[13px] text-slate-600"
+              >
+                <a v-if="patient.phone" :href="`tel:+55${patient.phone.replace(/\D/g, '')}`" class="inline-flex items-center gap-1.5 min-h-[28px] w-fit font-semibold text-slate-800 hover:text-bula-700">
+                  <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h2.3a1 1 0 01.95.68l1.2 3.6a1 1 0 01-.5 1.2L7.4 9.3a11 11 0 005.3 5.3l.82-1.55a1 1 0 011.2-.5l3.6 1.2a1 1 0 01.68.95V19a2 2 0 01-2 2h-1C9.4 21 3 14.6 3 7V5z" /></svg>
+                  {{ maskPhone(patient.phone) }}
+                </a>
+                <a v-if="patient.email" :href="`mailto:${patient.email}`" class="inline-flex items-center gap-1.5 min-h-[28px] min-w-0 max-w-full hover:text-bula-700">
+                  <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7l9 6 9-6M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z" /></svg>
+                  <span class="truncate">{{ patient.email }}</span>
+                </a>
+                <span v-if="patient.address || patient.city" class="inline-flex items-start gap-1.5 py-1">
+                  <svg class="w-3.5 h-3.5 mt-0.5 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21s7-6.1 7-11.5A7 7 0 005 9.5C5 14.9 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></svg>
+                  <span>{{ [patient.address, [patient.city, patient.state].filter(Boolean).join('/')].filter(Boolean).join(' · ') }}</span>
+                </span>
+              </div>
             </div>
           </div>
 
-          <!-- Ações: iniciar / marcar consulta -->
-          <div class="flex flex-col gap-2 flex-shrink-0">
+          <!-- Ações: iniciar / marcar consulta / editar -->
+          <div class="grid grid-cols-2 gap-2 lg:flex lg:flex-col lg:w-[210px] lg:shrink-0">
             <button
               v-if="canStartConsultation"
               type="button"
               @click="iniciarConsulta"
               :disabled="starting"
-              class="px-4 py-2 bg-bula-500 hover:bg-bula-600 text-white rounded-lg text-sm font-semibold disabled:opacity-50 flex items-center gap-2"
+              class="btn-primary col-span-2"
             >
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M14 5l7 7m0 0l-7 7m7-7H3"
-                />
+              <svg class="w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 5l7 7m0 0l-7 7m7-7H3" />
               </svg>
               {{ starting ? 'Iniciando…' : 'Iniciar atendimento' }}
             </button>
@@ -379,34 +386,31 @@ const tabs = computed(() => {
               v-if="canBookAppointment"
               type="button"
               @click="marcarConsulta"
-              class="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium flex items-center gap-2"
+              class="btn-secondary lg:justify-start"
             >
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                />
+              <svg class="w-[18px] h-[18px] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
               </svg>
-              Agendar consulta
+              <span>Agendar<span class="hidden sm:inline">&nbsp;consulta</span></span>
             </button>
             <button
               type="button"
               @click="editando = true"
-              class="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-sm font-medium flex items-center gap-2"
+              class="btn-secondary lg:justify-start"
+              :class="canBookAppointment ? '' : 'col-span-2'"
             >
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />
+              <svg class="w-[18px] h-[18px] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />
               </svg>
-              Editar cadastro
+              <span>Editar<span class="hidden sm:inline">&nbsp;cadastro</span></span>
             </button>
           </div>
+
         </div>
 
         <!-- KPIs -->
-        <div class="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div class="bg-white rounded-2xl border border-slate-200 p-4">
+        <div class="mt-3 sm:mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4">
             <div
               class="text-[10px] uppercase tracking-wide text-slate-500 font-semibold"
             >
@@ -418,7 +422,7 @@ const tabs = computed(() => {
             <div class="mt-0.5 text-[11px] text-slate-500">no histórico</div>
           </div>
 
-          <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4">
             <div
               class="text-[10px] uppercase tracking-wide text-slate-500 font-semibold"
             >
@@ -441,7 +445,7 @@ const tabs = computed(() => {
             </div>
           </div>
 
-          <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4">
             <div
               class="text-[10px] uppercase tracking-wide text-slate-500 font-semibold"
             >
@@ -464,7 +468,7 @@ const tabs = computed(() => {
             </div>
           </div>
 
-          <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4">
             <div
               class="text-[10px] uppercase tracking-wide text-slate-500 font-semibold"
             >
@@ -482,13 +486,20 @@ const tabs = computed(() => {
         </div>
 
         <!-- Tabs -->
-        <div class="mt-6 flex gap-1 border-b border-slate-200">
+        <!-- No celular as abas rolam de lado, sem quebrar o texto -->
+        <div
+          class="mt-5 sm:mt-6 -mx-4 px-4 sm:mx-0 sm:px-0 flex gap-1 border-b border-slate-200 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          role="tablist"
+          aria-label="Ficha do paciente"
+        >
           <button
             v-for="t in tabs"
             :key="t.key"
             type="button"
+            role="tab"
+            :aria-selected="activeTab === t.key"
             @click="activeTab = t.key"
-            class="px-3 py-2 text-sm transition border-b-2 -mb-px"
+            class="shrink-0 whitespace-nowrap px-3 min-h-[44px] text-sm transition border-b-2"
             :class="
               activeTab === t.key
                 ? 'border-bula-500 text-bula-700 font-semibold'
@@ -500,7 +511,7 @@ const tabs = computed(() => {
         </div>
 
         <!-- Resumo -->
-        <div v-if="activeTab === 'resumo'" class="mt-5 space-y-4">
+        <div v-if="activeTab === 'resumo'" class="mt-4 sm:mt-5 space-y-3 sm:space-y-4">
           <template v-if="canSeeClinical">
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               <PatientEditableNote
@@ -553,7 +564,7 @@ const tabs = computed(() => {
         </div>
 
         <!-- Timeline -->
-        <div v-else-if="activeTab === 'timeline'" class="mt-5">
+        <div v-else-if="activeTab === 'timeline'" class="mt-4 sm:mt-5">
           <PatientHistoryList
             v-if="canSeeClinical"
             :patient-id="patient.id"
@@ -565,11 +576,12 @@ const tabs = computed(() => {
         </div>
 
         <!-- Documentos -->
-        <div v-else-if="activeTab === 'documentos'" class="mt-5 space-y-4">
-          <div class="flex flex-wrap items-center gap-3">
+        <div v-else-if="activeTab === 'documentos'" class="mt-4 sm:mt-5 space-y-3 sm:space-y-4">
+          <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3">
             <select
               v-model="docTypeFilter"
-              class="px-3 py-1.5 border border-slate-200 bg-white rounded-md text-xs"
+              aria-label="Tipo de documento"
+              class="h-11 sm:h-9 px-3 border border-slate-200 bg-white rounded-lg text-base sm:text-xs min-w-0"
             >
               <option value="all">Todos os tipos</option>
               <option value="prescription">Receita</option>
@@ -578,7 +590,8 @@ const tabs = computed(() => {
             </select>
             <select
               v-model="docContextFilter"
-              class="px-3 py-1.5 border border-slate-200 bg-white rounded-md text-xs"
+              aria-label="Origem do documento"
+              class="h-11 sm:h-9 px-3 border border-slate-200 bg-white rounded-lg text-base sm:text-xs min-w-0"
             >
               <option value="all">Consultas + avulsos</option>
               <option value="appointment">Só de consultas</option>
@@ -592,9 +605,33 @@ const tabs = computed(() => {
           >
             Nenhum documento.
           </div>
+          <template v-else>
+          <!-- Celular: um cartão por documento -->
+          <ul class="sm:hidden card divide-y divide-slate-100 overflow-hidden">
+            <li v-for="d in filteredDocs" :key="d.id">
+              <button
+                type="button"
+                class="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-slate-50"
+                @click="openDoc(d)"
+              >
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="font-semibold text-[14.5px] text-slate-900">{{ docTypeLabels[d.type] ?? d.type }}</span>
+                    <span
+                      class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border"
+                      :class="docStatusClasses[d.status] ?? docStatusClasses.draft"
+                    >{{ docStatusLabels[d.status] ?? d.status }}</span>
+                  </div>
+                  <div class="mt-0.5 text-[12.5px] text-slate-500">
+                    {{ fmtDateTime(d.createdAt) }} · {{ d.appointmentId ? 'Consulta' : 'Avulso' }}
+                  </div>
+                </div>
+                <span class="shrink-0 text-[13px] font-bold text-bula-700">PDF</span>
+              </button>
+            </li>
+          </ul>
           <div
-            v-else
-            class="bg-white rounded-2xl border border-slate-200 overflow-hidden"
+            class="hidden sm:block bg-white rounded-2xl border border-slate-200 overflow-hidden"
           >
             <table class="w-full text-sm">
               <thead class="bg-slate-50 border-b border-slate-200">
@@ -650,12 +687,13 @@ const tabs = computed(() => {
               </tbody>
             </table>
           </div>
+          </template>
         </div>
 
         <!-- Emitir documento avulso -->
         <div
           v-else-if="activeTab === 'emitir' && canIssueDoc"
-          class="mt-5"
+          class="mt-4 sm:mt-5"
         >
           <PatientStandaloneDocEmitter
             :patient="patient"

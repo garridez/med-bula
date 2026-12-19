@@ -156,7 +156,7 @@ onMounted(carregar)
 </script>
 
 <template>
-  <div class="p-8">
+  <div class="px-4 py-5 sm:p-6 lg:p-8">
     <div class="max-w-5xl mx-auto">
       <div class="mb-6">
         <h1 class="page-title">Receituário controlado · SNCR</h1>
@@ -349,14 +349,14 @@ onMounted(carregar)
         </p>
 
         <!-- Pedidos -->
-        <div class="card mt-6 overflow-hidden">
+        <div class="card mt-6 overflow-x-auto">
           <div class="px-6 pt-5 pb-3">
             <h2 class="section-title">Últimos pedidos</h2>
           </div>
           <p v-if="!resumo.lotes.length" class="px-6 pb-6 text-sm text-slate-500">
             Nenhum pedido ainda.
           </p>
-          <table v-else class="w-full text-sm">
+          <table v-else class="w-full min-w-[640px] text-sm">
             <tbody>
               <tr v-for="l in resumo.lotes" :key="l.id" class="border-t border-slate-100 align-top">
                 <td class="px-6 py-3 whitespace-nowrap text-slate-500">{{ quando(l) }}</td>

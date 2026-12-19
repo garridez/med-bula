@@ -126,8 +126,8 @@ const pendingCount = computed(
 </script>
 
 <template>
-  <div class="p-6 max-w-7xl mx-auto animate-fade-in">
-    <div class="flex items-center justify-between mb-6">
+  <div class="px-4 py-5 sm:p-6 max-w-7xl mx-auto animate-fade-in">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6">
       <div>
         <h1 class="page-title">Documentos</h1>
         <p class="text-sm text-slate-500 mt-0.5">
@@ -144,8 +144,8 @@ const pendingCount = computed(
       </button>
     </div>
 
-    <!-- Filtros -->
-    <div class="flex gap-2 mb-4">
+    <!-- Filtros (no celular rolam de lado) -->
+    <div class="flex gap-2 mb-4 -mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <button
         v-for="f in [
           { id: 'all', label: 'Todos' },
@@ -155,7 +155,7 @@ const pendingCount = computed(
         ]"
         :key="f.id"
         @click="filterType = f.id"
-        class="px-3 py-1.5 text-sm font-medium rounded-full transition"
+        class="shrink-0 px-3.5 min-h-[40px] sm:min-h-0 sm:py-1.5 text-sm font-medium rounded-full transition"
         :class="
           filterType === f.id
             ? 'bg-bula-500 text-white'
@@ -171,7 +171,43 @@ const pendingCount = computed(
       <p class="font-medium mb-1">Nenhum documento ainda</p>
       <p class="text-sm">Receitas, pedidos de exame e atestados emitidos nas consultas aparecem aqui.</p>
     </div>
-    <div v-else class="card overflow-hidden">
+    <template v-else>
+    <!-- Celular: um cartão por documento, com as ações embaixo -->
+    <ul class="md:hidden flex flex-col gap-2.5">
+      <li v-for="doc in filtered" :key="doc.id" class="card p-4">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="font-semibold text-[15px] text-slate-900 truncate">{{ doc.patient?.fullName || '-' }}</div>
+            <div class="text-[12.5px] text-slate-500">{{ formatDateTimeBR(doc.createdAt) }}<template v-if="doc.doctor?.fullName"> · {{ doc.doctor.fullName }}</template></div>
+          </div>
+          <span class="badge shrink-0" :class="typeBadge(doc.type)">{{ typeLabel(doc.type) }}</span>
+        </div>
+        <div class="mt-2 flex flex-wrap items-center gap-1.5">
+          <span class="badge" :class="statusBadge(doc.status)">{{ statusLabel(doc.status) }}</span>
+          <EnvioWhatsappSelo v-if="doc.whatsapp" :envio="doc.whatsapp" />
+          <span v-if="doc.sncrTipo" class="text-[11px] text-slate-500">
+            {{ doc.sncrNumero ? `N.º ${doc.sncrNumero}` : 'Controlada sem número (transição)' }}
+          </span>
+        </div>
+        <div class="mt-3 grid gap-2" :class="doc.status === 'awaiting_signature' || doc.status === 'signed' || doc.status === 'delivered' ? 'grid-cols-2' : 'grid-cols-1'">
+          <button type="button" class="btn-secondary !min-h-[40px]" @click="openPdf(doc)">Ver PDF</button>
+          <button
+            v-if="doc.status === 'awaiting_signature'"
+            type="button"
+            class="btn-primary !min-h-[40px]"
+            @click="openSignFor(doc)"
+          >Assinar</button>
+          <button
+            v-if="doc.status === 'signed' || doc.status === 'delivered'"
+            type="button"
+            class="btn !min-h-[40px] bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+            :disabled="sendingWa === doc.id"
+            @click="sendWA(doc)"
+          >{{ sendingWa === doc.id ? 'Enviando…' : doc.whatsapp ? 'Reenviar' : 'Enviar no WhatsApp' }}</button>
+        </div>
+      </li>
+    </ul>
+    <div class="hidden md:block card overflow-hidden">
       <table class="w-full">
         <thead class="bg-slate-50 text-xs font-medium text-slate-500 uppercase tracking-wider">
           <tr>
@@ -235,6 +271,7 @@ const pendingCount = computed(
         </tbody>
       </table>
     </div>
+    </template>
 
     <EnviarDocumentoModal :open="!!envio" :dados="envio" @close="envio = null" @atualizado="envioAtualizado" />
     <SignatureModal

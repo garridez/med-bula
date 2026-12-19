@@ -34,7 +34,7 @@ const newDelta = computed(() => {
 </script>
 
 <template>
-  <div class="p-8">
+  <div class="px-4 py-5 sm:p-6 lg:p-8">
     <div class="max-w-7xl mx-auto">
       <h1 class="page-title mb-1">Métricas globais</h1>
       <p class="text-sm text-slate-500 mb-6">

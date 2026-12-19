@@ -148,7 +148,7 @@ const fmtDate = (iso: string | null) =>
 </script>
 
 <template>
-  <div class="p-8">
+  <div class="px-4 py-5 sm:p-6 lg:p-8">
     <div class="max-w-5xl mx-auto">
       <div class="mb-4">
         <NuxtLink
@@ -254,7 +254,7 @@ const fmtDate = (iso: string | null) =>
         </div>
 
         <!-- Users -->
-        <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div class="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
           <div class="px-5 py-3 border-b border-slate-100">
             <h2 class="text-sm font-semibold text-slate-900">
               Usuários ({{ clinic.users.length }})
@@ -263,7 +263,7 @@ const fmtDate = (iso: string | null) =>
               "Editar" muda cadastro, CRM e senha. "Personificar" entra como o usuário.
             </p>
           </div>
-          <table class="w-full text-sm">
+          <table class="w-full min-w-[640px] text-sm">
             <thead class="bg-slate-50 border-b border-slate-200">
               <tr class="text-left text-slate-500 text-[11px] uppercase tracking-wide">
                 <th class="px-4 py-2.5 font-semibold">Nome</th>

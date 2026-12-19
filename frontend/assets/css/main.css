@@ -52,9 +52,11 @@
     @apply btn bg-transparent text-slate-700 hover:bg-slate-100
            hover:text-slate-900;
   }
+  /* 16px no celular: abaixo disso o Safari do iPhone dá zoom na tela ao
+     tocar no campo. */
   .input {
     @apply w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5
-           text-[15px] text-slate-900 placeholder:text-slate-400
+           text-base sm:text-[15px] text-slate-900 placeholder:text-slate-400
            transition-colors duration-150
            focus:border-bula-500 focus:ring-2 focus:ring-bula-500/15;
   }

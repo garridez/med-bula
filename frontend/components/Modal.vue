@@ -57,19 +57,21 @@ onMounted(() => {
       leave-from-class="opacity-100"
       leave-to-class="opacity-0"
     >
+      <!-- No celular o modal sobe de baixo, na largura toda (folha); a partir
+           de 640 px volta a ser a janela centralizada. -->
       <div
         v-if="open"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4
+        class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4
                bg-slate-900/40 backdrop-blur-sm"
         @click.self="onBackdropClick"
       >
         <Transition
           enter-active-class="transition duration-250 ease-out"
-          enter-from-class="opacity-0 scale-95 translate-y-2"
+          enter-from-class="opacity-0 translate-y-8 sm:scale-95 sm:translate-y-2"
           enter-to-class="opacity-100 scale-100 translate-y-0"
           leave-active-class="transition duration-150 ease-in"
           leave-from-class="opacity-100 scale-100"
-          leave-to-class="opacity-0 scale-95"
+          leave-to-class="opacity-0 translate-y-8 sm:translate-y-0 sm:scale-95"
           appear
         >
           <div
@@ -77,13 +79,13 @@ onMounted(() => {
             role="dialog"
             aria-modal="true"
             :aria-label="title || undefined"
-            class="w-full bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col
-                   max-h-[90vh]"
+            class="w-full bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col
+                   max-h-[92dvh] sm:max-h-[90vh]"
             :class="sizeClass"
           >
             <header
               v-if="title || subtitle || $slots.header"
-              class="px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-4 shrink-0"
+              class="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex items-start justify-between gap-4 shrink-0"
             >
               <div class="flex-1 min-w-0">
                 <slot name="header">
@@ -99,8 +101,8 @@ onMounted(() => {
                 type="button"
                 aria-label="Fechar"
                 @click="emit('close')"
-                class="p-1.5 -m-1.5 rounded-md text-slate-400 hover:text-slate-700
-                       hover:bg-slate-100 transition shrink-0"
+                class="w-11 h-11 -m-2.5 sm:w-auto sm:h-auto sm:p-1.5 sm:-m-1.5 rounded-md text-slate-400 hover:text-slate-700
+                       hover:bg-slate-100 transition shrink-0 flex items-center justify-center"
               >
                 <svg
                   class="w-5 h-5"
@@ -118,14 +120,14 @@ onMounted(() => {
               </button>
             </header>
 
-            <div class="flex-1 overflow-y-auto">
+            <div class="flex-1 overflow-y-auto overscroll-contain">
               <slot />
             </div>
 
             <footer
               v-if="$slots.footer"
-              class="px-6 py-4 border-t border-slate-100 bg-slate-50 flex items-center
-                     justify-end gap-2 shrink-0"
+              class="px-4 sm:px-6 pt-3 sm:py-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-100 bg-slate-50
+                     flex flex-wrap items-center justify-end gap-2 shrink-0 [&>.btn-primary]:flex-1 [&>.btn-secondary]:flex-1 sm:[&>.btn-primary]:flex-none sm:[&>.btn-secondary]:flex-none"
             >
               <slot name="footer" />
             </footer>

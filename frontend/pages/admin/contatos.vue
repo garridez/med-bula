@@ -59,7 +59,7 @@ const corStatus: Record<LeadStatus, string> = {
 </script>
 
 <template>
-  <div class="p-6 lg:p-8">
+  <div class="px-4 py-5 sm:p-6 lg:p-8">
     <div class="max-w-7xl mx-auto">
       <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
         <div>
@@ -82,7 +82,7 @@ const corStatus: Record<LeadStatus, string> = {
       </div>
 
       <div v-else class="card overflow-x-auto">
-        <table class="w-full text-sm">
+        <table class="w-full min-w-[640px] text-sm">
           <thead>
             <tr class="text-left text-xs font-bold uppercase tracking-wide text-slate-500 border-b border-slate-200">
               <th class="px-5 py-3">Recebido</th>

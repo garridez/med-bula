@@ -76,7 +76,7 @@ const ok = computed(() => lote.value?.status === 'concluido' && recebidos.value 
 </script>
 
 <template>
-  <div class="p-8">
+  <div class="px-4 py-5 sm:p-6 lg:p-8">
     <div class="max-w-5xl mx-auto">
       <h1 class="page-title">Receituário controlado · SNCR</h1>
 

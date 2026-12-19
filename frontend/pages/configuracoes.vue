@@ -172,7 +172,7 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="p-6 max-w-4xl mx-auto animate-fade-in">
+  <div class="px-4 py-5 sm:p-6 max-w-4xl mx-auto animate-fade-in">
     <div class="mb-6">
       <h1 class="page-title">Configurações</h1>
       <p class="text-sm text-slate-500 mt-0.5">

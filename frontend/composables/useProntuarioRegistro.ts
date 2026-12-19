@@ -93,9 +93,11 @@ export function useProntuarioRegistro(appointmentId: () => number) {
     agendar()
   }
   /** Troca o modelo em uso. Só grava no registro se ele já existir ou tiver algo escrito. */
-  function mudarModelo(ref: string) {
-    if (modeloRef.value === ref) return
-    modeloRef.value = ref
+  // O parâmetro não se chama `ref`: com esse nome o auto-import do Nuxt deixa
+  // de importar o ref() do Vue neste arquivo.
+  function mudarModelo(novoModelo: string) {
+    if (modeloRef.value === novoModelo) return
+    modeloRef.value = novoModelo
     if (travado.value || !record.value) return
     sujo.modelo = true
     agendar()

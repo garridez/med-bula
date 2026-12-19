@@ -67,15 +67,19 @@ const grupos = computed(() =>
   ].filter((g) => g.itens.length > 0)
 )
 
-// ---- Menu recolhido (guardado por navegador) ----
+// ---- Menu ----
+// Computador (>= 1024 px): menu fixo ao lado, recolhível, estado guardado por
+// navegador. Celular e tablet: o menu vira gaveta que abre pelo botão do topo
+// e fecha ao navegar, ao tocar fora ou com Esc.
+const telaLarga = useMidia('(min-width: 1024px)', true)
 const recolhido = useState('mb_menu_recolhido', () => false)
+const menuAberto = ref(false)
+/** Menu só com ícones: só no computador, com o menu recolhido. */
+const compacto = computed(() => telaLarga.value && recolhido.value)
 onMounted(() => {
   try {
-    const salvo = localStorage.getItem('mb_menu_recolhido')
-    recolhido.value = salvo !== null ? salvo === '1' : window.innerWidth < 1024
-  } catch {
-    recolhido.value = window.innerWidth < 1024
-  }
+    recolhido.value = localStorage.getItem('mb_menu_recolhido') === '1'
+  } catch {}
 })
 function alternarMenu() {
   recolhido.value = !recolhido.value
@@ -85,11 +89,45 @@ function alternarMenu() {
 }
 
 // ---- Busca de paciente na barra superior ----
+// No celular a busca fica atrás de um ícone e abre numa linha própria.
 const busca = ref('')
+const buscaAberta = ref(false)
+const campoBusca = ref<HTMLInputElement | null>(null)
+async function abrirBusca() {
+  buscaAberta.value = true
+  await nextTick()
+  campoBusca.value?.focus()
+}
 function buscar() {
   const q = busca.value.trim()
+  buscaAberta.value = false
   router.push({ path: '/pacientes', query: q ? { q } : {} })
 }
+
+watch(
+  () => route.fullPath,
+  () => {
+    menuAberto.value = false
+    buscaAberta.value = false
+  }
+)
+watch(telaLarga, (larga) => {
+  if (larga) menuAberto.value = false
+})
+// Com a gaveta aberta a página de trás não rola.
+watch(menuAberto, (aberto) => {
+  if (import.meta.client) document.documentElement.style.overflow = aberto ? 'hidden' : ''
+})
+function aoTeclar(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  if (menuAberto.value) menuAberto.value = false
+  else if (buscaAberta.value) buscaAberta.value = false
+}
+onMounted(() => document.addEventListener('keydown', aoTeclar))
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', aoTeclar)
+  document.documentElement.style.overflow = ''
+})
 
 const initials = (nome?: string | null) =>
   (nome || '?')
@@ -120,7 +158,7 @@ const isActive = (path: string) =>
 
 const linkClass = (path: string) => [
   'flex items-center gap-3 rounded-[10px] text-[14.5px] min-h-[44px] transition-colors',
-  recolhido.value ? 'justify-center px-0' : 'px-3',
+  compacto.value ? 'justify-center px-0' : 'px-3',
   isActive(path)
     ? 'bg-bula-50 text-bula-700 font-bold'
     : 'text-slate-700 font-semibold hover:bg-slate-100 hover:text-slate-900',
@@ -129,34 +167,67 @@ const linkClass = (path: string) => [
 
 <template>
   <div class="min-h-screen flex bg-[#f6f7f9]">
+    <!-- Fundo escuro da gaveta (celular e tablet) -->
+    <Transition
+      enter-active-class="transition-opacity duration-200 ease-out"
+      enter-from-class="opacity-0"
+      leave-active-class="transition-opacity duration-150 ease-in"
+      leave-to-class="opacity-0"
+    >
+      <div
+        v-if="menuAberto"
+        class="fixed inset-0 z-40 bg-slate-900/40 lg:hidden"
+        aria-hidden="true"
+        @click="menuAberto = false"
+      />
+    </Transition>
+
     <aside
-      class="shrink-0 sticky top-0 h-screen bg-white border-r border-slate-200 flex flex-col gap-5 py-5 transition-[width] duration-200"
-      :class="recolhido ? 'w-[76px] px-2.5' : 'w-[248px] px-3.5'"
+      id="menu-principal"
+      class="fixed inset-y-0 left-0 z-50 h-[100dvh] w-[min(288px,86vw)] px-3.5 shadow-2xl
+             transition-[transform,visibility] duration-200 ease-out
+             lg:sticky lg:top-0 lg:bottom-auto lg:z-auto lg:h-screen lg:shadow-none
+             lg:visible lg:translate-x-0 lg:transition-[width]
+             shrink-0 bg-white border-r border-slate-200 flex flex-col gap-5 py-5"
+      :class="[
+        menuAberto ? 'translate-x-0 visible' : '-translate-x-full invisible',
+        compacto ? 'lg:w-[76px] lg:px-2.5' : 'lg:w-[248px] lg:px-3.5',
+      ]"
       aria-label="Menu principal"
     >
-      <NuxtLink to="/" class="flex" :class="recolhido ? 'justify-center' : 'px-2'" aria-label="Início do med.bula">
-        <BulaLogo v-if="!recolhido" :height="34" />
-        <BulaLogo v-else variant="symbol" :height="34" />
-      </NuxtLink>
+      <div class="flex items-center gap-2" :class="compacto ? 'justify-center' : 'justify-between pl-2'">
+        <NuxtLink to="/" class="flex" aria-label="Início do med.bula">
+          <BulaLogo v-if="!compacto" :height="34" />
+          <BulaLogo v-else variant="symbol" :height="34" />
+        </NuxtLink>
+        <button
+          type="button"
+          class="lg:hidden w-11 h-11 -mr-1.5 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center"
+          aria-label="Fechar menu"
+          @click="menuAberto = false"
+        >
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
 
       <div
         class="flex items-center gap-2.5 rounded-xl border border-slate-200 min-h-[44px]"
-        :class="recolhido ? 'justify-center p-1.5' : 'p-2.5'"
+        :class="compacto ? 'justify-center p-1.5' : 'p-2.5'"
         :title="clinicaNome"
       >
         <span class="w-8 h-8 rounded-lg bg-bula-100 text-bula-700 font-extrabold text-[13px] flex items-center justify-center shrink-0">
           {{ initials(clinicaNome) }}
         </span>
-        <span v-if="!recolhido" class="min-w-0">
+        <span v-if="!compacto" class="min-w-0">
           <span class="block text-[13.5px] font-bold text-slate-900 truncate">{{ clinicaNome }}</span>
           <span class="block text-xs text-slate-500 truncate">{{ planoLabel }}</span>
         </span>
       </div>
 
-      <nav class="flex-1 overflow-y-auto flex flex-col gap-4 -mx-1 px-1">
+      <nav class="flex-1 overflow-y-auto overscroll-contain flex flex-col gap-4 -mx-1 px-1">
         <div v-for="g in grupos" :key="g.titulo || 'principal'" class="flex flex-col gap-0.5">
           <span
-            v-if="g.titulo && !recolhido"
+            v-if="g.titulo && !compacto"
             class="px-3 pb-1.5 text-[11.5px] font-bold uppercase tracking-[0.08em] text-slate-500"
           >{{ g.titulo }}</span>
           <span v-else-if="g.titulo" class="mx-2.5 mb-2 h-px bg-slate-200" />
@@ -165,14 +236,14 @@ const linkClass = (path: string) => [
             :key="item.path"
             :to="item.path"
             :class="linkClass(item.path)"
-            :title="recolhido ? item.label : undefined"
-            :aria-label="recolhido ? item.label : undefined"
+            :title="compacto ? item.label : undefined"
+            :aria-label="compacto ? item.label : undefined"
             :aria-current="isActive(item.path) ? 'page' : undefined"
           >
             <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path :d="item.icon" />
             </svg>
-            <span v-if="!recolhido">{{ item.label }}</span>
+            <span v-if="!compacto">{{ item.label }}</span>
           </NuxtLink>
         </div>
       </nav>
@@ -181,30 +252,30 @@ const linkClass = (path: string) => [
         <NuxtLink
           to="/configuracoes"
           :class="linkClass('/configuracoes')"
-          :title="recolhido ? 'Configurações' : undefined"
-          :aria-label="recolhido ? 'Configurações' : undefined"
+          :title="compacto ? 'Configurações' : undefined"
+          :aria-label="compacto ? 'Configurações' : undefined"
         >
           <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path :d="I.config" />
           </svg>
-          <span v-if="!recolhido">Configurações</span>
+          <span v-if="!compacto">Configurações</span>
         </NuxtLink>
 
         <div
           class="flex items-center gap-2.5 border-t border-slate-200 pt-3"
-          :class="recolhido ? 'flex-col' : 'px-1.5'"
+          :class="compacto ? 'flex-col' : 'px-1.5'"
         >
           <span class="w-9 h-9 rounded-full bg-marinho-900 text-white font-bold text-[13px] flex items-center justify-center shrink-0" :title="auth.user?.fullName || ''">
             {{ initials(auth.user?.fullName) }}
           </span>
-          <span v-if="!recolhido" class="flex-1 min-w-0">
+          <span v-if="!compacto" class="flex-1 min-w-0">
             <span class="block text-[13.5px] font-bold text-slate-900 truncate">{{ auth.user?.fullName }}</span>
             <span class="block text-xs text-slate-500 truncate">{{ roleLabel }}</span>
           </span>
           <button
             type="button"
             @click="auth.logout()"
-            class="w-9 h-9 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center"
+            class="w-11 h-11 lg:w-9 lg:h-9 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-center"
             aria-label="Sair"
             title="Sair"
           >
@@ -217,11 +288,23 @@ const linkClass = (path: string) => [
     </aside>
 
     <div class="flex-1 min-w-0 flex flex-col">
-      <header class="sticky top-0 z-20 flex flex-wrap items-center gap-3 bg-white border-b border-slate-200 px-5 py-3 lg:pr-8">
+      <header class="sticky top-0 z-30 flex flex-wrap items-center gap-2 sm:gap-3 bg-white border-b border-slate-200 px-3 py-2.5 sm:px-5 sm:py-3 lg:pr-8">
+        <!-- Celular e tablet: abre a gaveta -->
+        <button
+          type="button"
+          class="lg:hidden w-11 h-11 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center justify-center shrink-0"
+          aria-label="Abrir menu"
+          aria-controls="menu-principal"
+          :aria-expanded="menuAberto"
+          @click="menuAberto = true"
+        >
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+        <!-- Computador: recolhe e expande o menu -->
         <button
           type="button"
           @click="alternarMenu"
-          class="w-11 h-11 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center justify-center"
+          class="hidden lg:flex w-11 h-11 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 items-center justify-center"
           :aria-label="recolhido ? 'Expandir menu' : 'Recolher menu'"
           :title="recolhido ? 'Expandir menu' : 'Recolher menu'"
         >
@@ -230,10 +313,17 @@ const linkClass = (path: string) => [
           </svg>
         </button>
 
+        <!-- Símbolo da marca no topo quando o menu está escondido (o nome
+             inteiro fica na gaveta) -->
+        <NuxtLink :to="auth.homeRoute" class="lg:hidden flex items-center shrink-0" aria-label="med.bula, início">
+          <BulaLogo variant="symbol" :height="30" />
+        </NuxtLink>
+
         <form
           v-if="!auth.isSuperAdmin"
           role="search"
-          class="flex-1 min-w-[200px] max-w-[520px] flex items-center gap-2.5 h-11 px-3.5 rounded-xl border border-slate-200 bg-[#f6f7f9] text-slate-500 focus-within:border-bula-500 focus-within:ring-2 focus-within:ring-bula-500/15"
+          class="items-center gap-2.5 h-11 px-3.5 rounded-xl border border-slate-200 bg-[#f6f7f9] text-slate-500 focus-within:border-bula-500 focus-within:ring-2 focus-within:ring-bula-500/15"
+          :class="buscaAberta ? 'flex order-last basis-full' : 'hidden sm:flex flex-1 min-w-[200px] max-w-[520px]'"
           @submit.prevent="buscar"
         >
           <svg class="w-[18px] h-[18px] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -242,22 +332,47 @@ const linkClass = (path: string) => [
           <label for="busca-paciente" class="sr-only">Buscar paciente</label>
           <input
             id="busca-paciente"
+            ref="campoBusca"
             v-model="busca"
             type="search"
+            enterkeyhint="search"
             placeholder="Buscar paciente por nome, CPF ou telefone"
-            class="flex-1 min-w-0 bg-transparent text-[14.5px] text-slate-900 placeholder:text-slate-500"
+            class="flex-1 min-w-0 bg-transparent text-base sm:text-[14.5px] text-slate-900 placeholder:text-slate-500"
           />
+          <button
+            v-if="buscaAberta"
+            type="button"
+            class="sm:hidden -mr-2 w-9 h-9 rounded-lg text-slate-500 hover:text-slate-900 flex items-center justify-center"
+            aria-label="Fechar busca"
+            @click="buscaAberta = false"
+          >
+            <svg class="w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
         </form>
 
-        <div class="ml-auto flex items-center gap-2.5">
+        <div class="ml-auto flex items-center gap-2 sm:gap-2.5">
           <AssinaturaAtiva v-if="auth.isDoctor" />
+          <button
+            v-if="!auth.isSuperAdmin"
+            type="button"
+            class="sm:hidden w-11 h-11 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center justify-center"
+            :class="buscaAberta ? 'bg-slate-100' : ''"
+            aria-label="Abrir busca de paciente"
+            :aria-expanded="buscaAberta"
+            @click="buscaAberta ? (buscaAberta = false) : abrirBusca()"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
+            </svg>
+          </button>
           <NuxtLink
             v-if="auth.canAccessAgenda && !route.path.startsWith('/agenda')"
             :to="{ path: '/agenda', query: { nova: '1' } }"
-            class="btn-primary"
+            class="btn-primary max-md:w-11 max-md:!px-0"
+            aria-label="Nova consulta"
           >
-            <svg class="w-[18px] h-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-            Nova consulta
+            <svg class="w-5 h-5 md:w-[18px] md:h-[18px] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            <span class="hidden md:inline">Nova consulta</span>
           </NuxtLink>
         </div>
       </header>
