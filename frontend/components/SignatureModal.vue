@@ -68,6 +68,25 @@ const noCelular = computed(
   () => import.meta.client && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
 )
 
+/*
+ | Safari do iPhone/iPad: o botão "Autenticar com VIDaaS" usa o link
+ | vidaas://, e o Safari não deixa um quadro de outro site abrir o app
+ | (no Chrome do iPhone funcionou; no Safari não, 18/12). Nele a página do
+ | VIDaaS abre numa ABA, que nasce no próprio toque em "Assinar agora"
+ | (antes de qualquer await, senão o Safari bloqueia) e recebe o endereço
+ | quando a sessão fica pronta. Aprovado no app, a aba volta para o nosso
+ | /callback, que se fecha sozinha; o polling daqui conclui a assinatura.
+ */
+const abaSeparada = computed(() => {
+  if (!import.meta.client) return false
+  const ua = navigator.userAgent
+  const outroNavegador = /CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua)
+  const iphone = /iPhone|iPod/.test(ua)
+  const ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints ?? 0) > 1)
+  return (iphone || ipad) && /Safari\//.test(ua) && !outroNavegador
+})
+const abaBloqueada = ref(false)
+
 watch(
   () => props.open,
   async (open) => {
@@ -122,6 +141,21 @@ async function startSession() {
   if (!selectedProvider.value) return
   loading.value = true
   error.value = null
+  abaBloqueada.value = false
+  // Safari do iPhone: a aba precisa nascer AGORA, no toque (ver abaSeparada).
+  let aba: Window | null = null
+  if (abaSeparada.value) {
+    aba = window.open('', '_blank')
+    if (aba) {
+      try {
+        aba.document.title = 'VIDaaS'
+        aba.document.body.innerHTML =
+          '<p style="font-family:-apple-system,sans-serif;padding:32px;color:#334155">Abrindo o VIDaaS…</p>'
+      } catch {
+        /* segue */
+      }
+    }
+  }
   try {
     const res = await sig.createSession({
       provider: selectedProvider.value,
@@ -131,9 +165,22 @@ async function startSession() {
     session.value = res.data
     status.value = 'pending'
     iframeVersao.value++
+    if (abaSeparada.value) {
+      if (aba && !aba.closed) {
+        aba.location.href = res.data.authorizeUrl
+        popupRef = aba
+      } else {
+        abaBloqueada.value = true
+      }
+    }
     // A página do VIDaaS entra no iframe do modal (ver o comentário lá em cima).
     startPolling()
   } catch (e: any) {
+    try {
+      aba?.close()
+    } catch {
+      /* ignore */
+    }
     error.value = mensagemErro(e, 'Erro ao iniciar sessão')
   } finally {
     loading.value = false
@@ -162,7 +209,13 @@ function abrirEmOutraJanela() {
     )
   }
   if (!popupRef || popupRef.closed) {
-    aviso.erro('O navegador bloqueou a nova janela. Use o VIDaaS que está aqui no quadro.')
+    aviso.erro(
+      abaSeparada.value
+        ? 'O Safari bloqueou a nova aba. Em Ajustes > Apps > Safari, desligue Bloquear Pop-ups.'
+        : 'O navegador bloqueou a nova janela. Use o VIDaaS que está aqui no quadro.'
+    )
+  } else {
+    abaBloqueada.value = false
   }
 }
 
@@ -258,7 +311,7 @@ const inProgress = computed(() =>
         </div>
         <p v-if="providersDisponiveis.length" class="text-sm text-slate-600">
           O <strong>{{ providersDisponiveis.find((p) => p.id === selectedProvider)?.name ?? 'certificado' }}</strong>
-          abre aqui mesmo. Você aprova a assinatura no aplicativo do seu celular.
+          {{ abaSeparada ? 'abre em outra aba' : 'abre aqui mesmo' }}. Você aprova a assinatura no aplicativo do seu celular.
         </p>
         <p
           v-if="motivo === 'exige_aprovacao' && providersDisponiveis.length"
@@ -305,6 +358,26 @@ const inProgress = computed(() =>
 
       <!-- Estado: aguardando a aprovação no VIDaaS (página dele aqui dentro) -->
       <div v-else-if="status === 'pending'" class="space-y-3">
+        <div v-if="abaSeparada" class="space-y-4 py-2">
+          <p class="text-sm text-slate-600">
+            <template v-if="abaBloqueada">
+              Toque em <strong>Abrir o VIDaaS</strong>. Na página que abrir, toque em
+              <strong>Autenticar com VIDaaS</strong>, aprove no aplicativo e volte para esta aba.
+            </template>
+            <template v-else>
+              O VIDaaS abriu em outra aba do Safari. Lá, toque em <strong>Autenticar com VIDaaS</strong>,
+              aprove no aplicativo e volte para esta aba. A assinatura termina sozinha.
+            </template>
+          </p>
+          <button type="button" class="btn-primary w-full justify-center !py-3" @click="abrirEmOutraJanela">
+            {{ abaBloqueada ? 'Abrir o VIDaaS' : 'Abrir o VIDaaS de novo' }}
+          </button>
+          <p class="flex items-center justify-center gap-2 text-xs text-slate-500">
+            <span class="w-2 h-2 rounded-full bg-bula-500 animate-pulse" aria-hidden="true"></span>
+            Aguardando a aprovação
+          </p>
+        </div>
+        <template v-else>
         <p class="text-sm text-slate-600">
           <template v-if="noCelular">
             Toque em <strong>Autenticar com VIDaaS</strong>, aprove no aplicativo e volte para esta tela.
@@ -337,6 +410,7 @@ const inProgress = computed(() =>
             frameborder="0"
           />
         </div>
+        </template>
       </div>
 
       <!-- Estado: autorizado, assinando -->

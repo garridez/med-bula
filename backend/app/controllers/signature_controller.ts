@@ -441,6 +441,7 @@ export default class SignatureController {
       .map((s) => s.trim().replace(/\/+$/, ''))
       .filter((s) => /^https?:\/\/[^\s;,'"]+$/.test(s))
     response.header('Content-Security-Policy', `frame-ancestors 'self' ${origens.join(' ')}`.trim())
+    const voltar = origens.find((o) => o.startsWith('https://')) ?? origens[0] ?? '/'
     return response.send(`<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -470,7 +471,19 @@ export default class SignatureController {
     </div>
     <h1>${success ? 'Tudo certo!' : 'Algo deu errado'}</h1>
     <p>${message}</p>
+    <a id="volta" href="${voltar}" style="display:none;margin-top:20px;padding:12px 20px;border-radius:12px;background:#dc2626;color:#fff;text-decoration:none;font-size:14px;font-weight:600">Voltar ao med.bula</a>
   </div>
+  <script>
+    // Dentro do quadro do modal: nada a fazer, o modal segue sozinho.
+    // Em aba própria (Safari do iPhone): fecha a aba e o médico volta ao
+    // med.bula, onde a assinatura termina. Se o navegador não deixar
+    // fechar, fica o botão.
+    (function () {
+      if (window.top !== window) return;
+      document.getElementById('volta').style.display = 'inline-block';
+      ${success ? "setTimeout(function () { try { window.close(); } catch (e) {} }, 1200);" : ''}
+    })();
+  </script>
 </body>
 </html>`)
   }

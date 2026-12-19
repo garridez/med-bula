@@ -55,38 +55,44 @@ const pdfPath = ref<string | null>(null)
 const verified = ref(false)
 
 /*
- | O PDF vem da API (api-med.bula.com.br), que é outra origem. O Cloudflare põe
- | `X-Frame-Options: SAMEORIGIN` em toda resposta da zona, então o navegador se
- | recusa a mostrar a URL da API dentro do iframe ("O Firefox não pode abrir
- | esta página"). A página baixa o arquivo e mostra por um endereço blob:
- | criado por ela mesma, que é da mesma origem e não tem esse cabeçalho.
+ | O PDF aparece como imagens (components/PdfPaginas.vue, pdf.js), não em
+ | <iframe>. O iframe falhava em três lugares: no navegador interno do
+ | WhatsApp (não mostra PDF dentro da página), no Safari do iPhone (só a 1ª
+ | página) e com o X-Frame-Options: SAMEORIGIN que o Cloudflare põe na API.
+ | O link do PDF (pdfPath) é https e leva a chave curta `k` (30 min), então
+ | pode ir para a barra de endereço sem expor o código do paciente.
  */
-const pdfBlobUrl = ref<string | null>(null)
 const pdfFalhou = ref(false)
-const pdfFrame = ref<HTMLIFrameElement | null>(null)
+const pdfPronto = ref(false)
+const visualizador = ref<{ recarregar: () => void } | null>(null)
 
-function liberarPdf() {
-  if (pdfBlobUrl.value) URL.revokeObjectURL(pdfBlobUrl.value)
-  pdfBlobUrl.value = null
-}
-
-async function carregarPdf(url: string) {
-  liberarPdf()
-  pdfFalhou.value = false
-  try {
-    const r = await fetch(url, { credentials: 'omit' })
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    const dados = await r.blob()
-    pdfBlobUrl.value = URL.createObjectURL(new Blob([dados], { type: 'application/pdf' }))
-  } catch {
-    pdfFalhou.value = true
-  }
-}
-
-watch(pdfPath, (url) => {
-  if (import.meta.client && url) carregarPdf(url)
+/**
+ * Navegador interno de app (WhatsApp, Instagram, Facebook): não imprime e não
+ * abre PDF em outra aba. No iPhone ele não traz "Safari/" no user agent; no
+ * Android traz "wv". Mesmo critério que a página do VIDaaS usa.
+ */
+const navegadorInterno = computed(() => {
+  if (!import.meta.client) return false
+  const ua = navigator.userAgent
+  const ios = /iPhone|iPad|iPod/i.test(ua)
+  return (
+    (ios && !/Safari\//.test(ua)) ||
+    (/Android/i.test(ua) && /\bwv\b/.test(ua)) ||
+    /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|Line\//i.test(ua)
+  )
 })
-onBeforeUnmount(liberarPdf)
+
+/** No navegador comum baixa o arquivo; no interno abre o PDF na própria tela. */
+const linkPdf = computed(() => {
+  const u = pdfPath.value
+  if (!u) return null
+  return navegadorInterno.value ? u : `${u}${u.includes('?') ? '&' : '?'}baixar=1`
+})
+
+watch(pdfPath, () => {
+  pdfFalhou.value = false
+  pdfPronto.value = false
+})
 
 async function loadMeta() {
   loading.value = true
@@ -147,35 +153,9 @@ async function onDispense() {
 }
 
 
-function printPdf() {
-  if (!import.meta.client) return
-  // 1) Imprime o que já está na tela (iframe da mesma origem).
-  const janela = pdfFrame.value?.contentWindow
-  if (pdfBlobUrl.value && janela) {
-    try {
-      janela.focus()
-      janela.print()
-      return
-    } catch {
-      // Alguns navegadores não deixam imprimir o visualizador de PDF de dentro
-      // da página: abre numa aba e tenta lá.
-    }
-  }
-  const alvo = pdfBlobUrl.value ?? pdfPath.value
-  if (!alvo) return
-  const w = window.open(alvo, '_blank')
-  if (!w) return
-  try {
-    w.addEventListener('load', () => {
-      try {
-        w.print()
-      } catch {
-        /* o paciente imprime pela própria aba */
-      }
-    })
-  } catch {
-    /* aba de outra origem: o paciente imprime por ela */
-  }
+/** Imprime as páginas já desenhadas na tela (o resto da página some na impressão). */
+function imprimir() {
+  if (import.meta.client) window.print()
 }
 
 onMounted(loadMeta)
@@ -194,7 +174,7 @@ const titleByType = computed(() => {
 
 <template>
   <div class="min-h-screen bg-slate-50 flex flex-col">
-    <header class="bg-white border-b border-slate-200 px-6 py-4">
+    <header class="bg-white border-b border-slate-200 px-6 py-4 print:hidden">
       <div class="max-w-3xl mx-auto flex items-center gap-3">
         <BulaLogo :height="30" />
         <span class="text-xs text-slate-500 border-l border-slate-200 pl-3">
@@ -203,8 +183,8 @@ const titleByType = computed(() => {
       </div>
     </header>
 
-    <main class="flex-1 px-4 py-6 sm:py-12">
-      <div class="max-w-md mx-auto">
+    <main class="flex-1 px-4 py-6 sm:py-12 print:p-0">
+      <div class="max-w-md mx-auto print:max-w-none">
         <!-- Loading -->
         <div v-if="loading" class="card p-12 text-center text-slate-500">
           Carregando…
@@ -224,7 +204,7 @@ const titleByType = computed(() => {
 
         <!-- Verificado: PDF -->
         <div v-else-if="verified && pdfPath" class="space-y-4">
-          <div class="card p-4 flex items-center gap-3">
+          <div class="card p-4 flex items-center gap-3 print:hidden">
             <div class="w-10 h-10 rounded-full bg-emerald-100 flex items-center justify-center shrink-0">
               <svg class="w-5 h-5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
@@ -242,42 +222,47 @@ const titleByType = computed(() => {
             </div>
           </div>
 
-          <div class="card overflow-hidden">
-            <iframe
-              v-if="pdfBlobUrl"
-              ref="pdfFrame"
-              :src="pdfBlobUrl"
-              title="Documento em PDF"
-              class="w-full bg-white"
-              style="height: 70vh"
-              frameborder="0"
+          <div class="card overflow-hidden print:border-0 print:shadow-none print:rounded-none">
+            <PdfPaginas
+              v-if="!pdfFalhou"
+              ref="visualizador"
+              :url="pdfPath"
+              @pronto="pdfPronto = true"
+              @falhou="pdfFalhou = true"
             />
             <div
               v-else
-              class="flex flex-col items-center justify-center gap-2 px-6 text-center text-sm text-slate-600"
-              style="height: 70vh"
+              class="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center text-sm text-slate-600"
               role="status"
             >
-              <template v-if="pdfFalhou">
-                <p class="font-semibold text-slate-800">Não foi possível mostrar o documento aqui.</p>
-                <p>Toque em <strong>Abrir o PDF</strong> para ver ou baixar.</p>
-                <button type="button" class="btn-secondary mt-2" @click="pdfPath && carregarPdf(pdfPath)">
-                  Tentar de novo
-                </button>
-              </template>
-              <p v-else>Carregando o documento…</p>
+              <p class="font-semibold text-slate-800">Não foi possível mostrar o documento aqui.</p>
+              <p>Toque em <strong>Abrir o PDF</strong> para ver o arquivo.</p>
+              <button type="button" class="btn-secondary mt-2" @click="pdfFalhou = false">
+                Tentar de novo
+              </button>
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-2">
-            <a :href="pdfBlobUrl ?? pdfPath" target="_blank" rel="noopener" class="btn-secondary !py-3 justify-center">
+          <div class="grid gap-2 print:hidden" :class="navegadorInterno ? 'grid-cols-1' : 'grid-cols-2'">
+            <a
+              :href="linkPdf ?? undefined"
+              class="btn-secondary !py-3 justify-center"
+              :target="navegadorInterno ? undefined : '_blank'"
+              rel="noopener"
+            >
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
               </svg>
-              Abrir o PDF
+              {{ navegadorInterno ? 'Abrir o PDF' : 'Baixar o PDF' }}
             </a>
-            <button @click="printPdf" type="button" class="btn-primary !py-3">
+            <button
+              v-if="!navegadorInterno"
+              type="button"
+              class="btn-primary !py-3"
+              :disabled="!pdfPronto"
+              @click="imprimir"
+            >
               <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
@@ -285,6 +270,14 @@ const titleByType = computed(() => {
               Imprimir
             </button>
           </div>
+          <p
+            v-if="navegadorInterno"
+            class="text-xs text-slate-500 text-center px-2 print:hidden"
+          >
+            Para imprimir ou salvar, abra no navegador do celular: toque em
+            <strong>⋯</strong> (ou no ícone de compartilhar) e escolha
+            <strong>Abrir no navegador</strong>.
+          </p>
         </div>
 
         <!-- Fluxo FARMÁCIA / LAB / EMPRESA (CNPJ) -->
@@ -415,7 +408,7 @@ const titleByType = computed(() => {
       </div>
     </main>
 
-    <footer class="px-6 py-4 text-center text-xs text-slate-400">
+    <footer class="px-6 py-4 text-center text-xs text-slate-400 print:hidden">
       med.bula.com.br
     </footer>
   </div>

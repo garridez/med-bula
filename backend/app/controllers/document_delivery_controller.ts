@@ -13,6 +13,8 @@ import {
 } from '#services/whatsapp/enviar_documento'
 import { isValidCnpj, digitsOnlyCnpj, formatCnpj } from '#utils/cnpj'
 import db from '@adonisjs/lucid/services/db'
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import env from '#start/env'
 
 /** Erros seguidos no código do paciente antes de bloquear o link. */
 const OTP_MAX_FALHAS = 5
@@ -48,6 +50,37 @@ async function conferirCodigo(document: Document, otp: string): Promise<Resultad
 }
 
 const assinado = (d: Document) => d.status === 'signed' || d.status === 'delivered'
+
+/*
+ | Chave curta de acesso ao PDF, entregue depois do código certo.
+ |
+ | O link do PDF vai para a barra de endereço quando o paciente abre ou baixa
+ | o arquivo (navegador interno do WhatsApp não mostra PDF dentro da página).
+ | Antes ele levava `?otp=` com os 4 dígitos do telefone: ficavam no
+ | histórico e nos logs, e cada abertura contava como tentativa. Agora leva
+ | `?k=<validade>.<HMAC(APP_KEY, token.validade)>`, que vale 30 minutos e
+ | só para este documento.
+ */
+const CHAVE_PDF_MINUTOS = 30
+
+function assinaturaChave(token: string, validade: number): string {
+  return createHmac('sha256', env.get('APP_KEY')).update(`pdf.${token}.${validade}`).digest('hex').slice(0, 32)
+}
+
+function chavePdf(token: string): string {
+  const validade = Math.floor(Date.now() / 1000) + CHAVE_PDF_MINUTOS * 60
+  return `${validade}.${assinaturaChave(token, validade)}`
+}
+
+function chavePdfValida(token: string, k: string): boolean {
+  const m = /^(\d{10})\.([0-9a-f]{32})$/.exec(k)
+  if (!m) return false
+  const validade = Number(m[1])
+  if (validade < Math.floor(Date.now() / 1000)) return false
+  const esperado = Buffer.from(assinaturaChave(token, validade), 'hex')
+  const recebido = Buffer.from(m[2], 'hex')
+  return esperado.length === recebido.length && timingSafeEqual(esperado, recebido)
+}
 
 /** "(31) •••••-••••": mostra só o DDD. Os 4 últimos dígitos são o código. */
 function dicaTelefone(phone: string): string {
@@ -208,7 +241,7 @@ export default class DocumentDeliveryController {
     return {
       data: {
         ok: true,
-        pdfUrl: `/api/public/r/${token}/pdf?otp=${otp}`,
+        pdfUrl: `/api/public/r/${token}/pdf?k=${chavePdf(token)}`,
         type: document.type,
         status: document.status,
       },
@@ -277,11 +310,13 @@ export default class DocumentDeliveryController {
   }
 
   /**
-   * GET /api/public/r/:token/pdf?otp=xxxx  OR  ?dispensingId=xxx
-   * Aceita qualquer um dos dois caminhos de autorização.
+   * GET /api/public/r/:token/pdf?k=xxxx  OR  ?dispensingId=xxx  OR  ?otp=xxxx
+   * `k` é a chave curta que o verify devolve (o caminho do paciente hoje);
+   * `otp` continua aceito para link antigo. `baixar=1` manda como anexo.
    */
   async pdf({ params, request, response }: HttpContext) {
     const otp = (request.input('otp') as string | undefined) ?? ''
+    const chave = String(request.input('k') ?? '')
     const dispensingId = (request.input('dispensingId') as string | undefined) ?? ''
     const token = params.token as string
 
@@ -294,9 +329,23 @@ export default class DocumentDeliveryController {
 
     let authorized = false
 
+    // Path 0: chave curta do paciente (depois do código certo), só assinado.
+    if (chave) {
+      if (!assinado(document)) {
+        return response.conflict({ error: NAO_ASSINADO, code: 'NAO_ASSINADO' })
+      }
+      if (!chavePdfValida(token, chave)) {
+        return response.unauthorized({
+          error: 'Este link do PDF venceu. Volte à página do documento e digite o código de novo.',
+          code: 'CHAVE_VENCIDA',
+        })
+      }
+      authorized = true
+    }
+
     // Path 1: paciente (OTP = últimos 4 do telefone), só documento assinado
     // e com o mesmo limite de tentativas do verify.
-    if (otp) {
+    if (!authorized && otp) {
       if (!assinado(document)) {
         return response.conflict({ error: NAO_ASSINADO, code: 'NAO_ASSINADO' })
       }
@@ -323,11 +372,17 @@ export default class DocumentDeliveryController {
     const base64 = document.pdfSignedBase64 ?? document.pdfUnsignedBase64
     if (!base64) return response.notFound({ error: 'PDF indisponível' })
 
+    const nomes: Record<string, string> = {
+      prescription: 'receita',
+      exam_request: 'pedido-de-exames',
+      medical_certificate: 'atestado',
+    }
+    const arquivo = `${nomes[document.type] ?? 'documento'}-${document.id.slice(0, 8)}.pdf`
+    const anexo = request.input('baixar') === '1'
     response.header('Content-Type', 'application/pdf')
-    response.header(
-      'Content-Disposition',
-      `inline; filename="${document.type}-${document.id.slice(0, 8)}.pdf"`
-    )
+    response.header('Content-Disposition', `${anexo ? 'attachment' : 'inline'}; filename="${arquivo}"`)
+    // Documento com dado de paciente: nada de cache compartilhado.
+    response.header('Cache-Control', 'private, no-store')
     return response.send(Buffer.from(base64, 'base64'))
   }
 
