@@ -165,8 +165,10 @@ const canBookAppointment = computed(
 )
 const canStartConsultation = computed(() => auth.isDoctor)
 
-async function iniciarConsulta() {
+/** Com `tele`, a consulta abre já com a sala de vídeo (link para o paciente). */
+async function iniciarConsulta(tele = false) {
   if (!patient.value || !auth.user) return
+  const destino = (id: number) => `/consulta/${id}${tele ? '?video=1' : ''}`
   // Já há consulta deste paciente hoje (agendada ou em atendimento)? Abre
   // essa, em vez de criar outra e deixar a agendada sobrando na fila.
   const hoje = new Date()
@@ -177,7 +179,7 @@ async function iniciarConsulta() {
     return d.getFullYear() === hoje.getFullYear() && d.getMonth() === hoje.getMonth() && d.getDate() === hoje.getDate()
   })
   if (deHoje) {
-    await navigateTo(`/consulta/${deHoje.id}`)
+    await navigateTo(destino(deHoje.id))
     return
   }
   starting.value = true
@@ -190,9 +192,9 @@ async function iniciarConsulta() {
       scheduledAt: new Date().toISOString(),
       durationMinutes: 30,
       status: 'in_progress',
-      reason: 'Atendimento sem agendamento',
+      reason: tele ? 'Teleconsulta sem agendamento' : 'Atendimento sem agendamento',
     })
-    await navigateTo(`/consulta/${res.data.id}`)
+    await navigateTo(destino(res.data.id))
   } catch (e: any) {
     error.value =
       e?.data?.error ||
@@ -373,7 +375,7 @@ const tabs = computed(() => {
             <button
               v-if="canStartConsultation"
               type="button"
-              @click="iniciarConsulta"
+              @click="iniciarConsulta(false)"
               :disabled="starting"
               class="btn-primary col-span-2"
             >
@@ -381,6 +383,19 @@ const tabs = computed(() => {
                 <path d="M14 5l7 7m0 0l-7 7m7-7H3" />
               </svg>
               {{ starting ? 'Iniciando…' : 'Iniciar atendimento' }}
+            </button>
+            <button
+              v-if="canStartConsultation"
+              type="button"
+              @click="iniciarConsulta(true)"
+              :disabled="starting"
+              class="btn-secondary col-span-2 lg:justify-start"
+              data-iniciar-teleconsulta
+            >
+              <svg class="w-[18px] h-[18px] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="7" width="13" height="10" rx="2" /><path d="M16 11l5-3v8l-5-3z" />
+              </svg>
+              <span>Iniciar teleconsulta</span>
             </button>
             <button
               v-if="canBookAppointment"

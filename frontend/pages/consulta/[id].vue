@@ -357,6 +357,12 @@ const salaApi = useSalaMedico(() => appointment.value?.id ?? 0)
 /** Consulta a distância ou com sala aberta: a tela já abre o painel do vídeo. */
 async function verificarSala() {
   if (!appointment.value || !auth.isDoctor) return
+  // Veio de "Iniciar teleconsulta" (ficha do paciente): o painel abre e a sala nasce.
+  if (route.query.video === '1' && !['completed', 'cancelled', 'no_show', 'expired'].includes(appointment.value.status)) {
+    videoAberto.value = true
+    void navigateTo({ query: { ...route.query, video: undefined } }, { replace: true })
+    return
+  }
   try {
     const r = (await salaApi.mostrar()).data
     if (r && !r.encerrada) videoAberto.value = true
