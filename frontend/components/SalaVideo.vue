@@ -4,6 +4,7 @@ import { useConexaoSala } from '~/composables/useConexaoSala'
 import { useSalaMedico, type SalaMedico } from '~/composables/useSala'
 import type { FonteDeAudio } from '~/composables/useEscuta'
 import { misturarAudio } from '~/utils/misturarAudio'
+import { corEnvio, envioFalhou, rotuloEnvio } from '~/utils/envioWhatsapp'
 
 /**
  * Sala de vídeo da teleconsulta, do lado do médico, flutuando sobre a tela
@@ -140,6 +141,25 @@ async function copiar() {
     aviso.erro('Não deu para copiar. Selecione o link e copie à mão.')
   }
 }
+// Envio pelo número do bula (template). "Aceito" não é entrega: o status
+// anda sozinho pelo repasse do webhook e chega no giro de 4 s.
+const enviando = ref(false)
+const envio = computed(() => sala.value?.whatsapp?.ultimo ?? null)
+const podeEnviarPeloBula = computed(() => !!sala.value?.whatsapp?.disponivel && !!sala.value?.link && !!sala.value?.paciente?.fone)
+async function enviarPeloBula() {
+  if (enviando.value || !sala.value) return
+  enviando.value = true
+  try {
+    const e = (await salaApi.enviarWhatsapp()).data
+    if (sala.value.whatsapp) sala.value.whatsapp.ultimo = e
+    if (envioFalhou(e)) aviso.erro(e.motivo ?? 'A Meta recusou o envio. Copie o link e mande por outro canal.')
+    else aviso.sucesso('Link enviado pelo WhatsApp do bula.')
+  } catch (e: any) {
+    aviso.erro(mensagemErro(e, 'Não foi possível enviar o link.'))
+  } finally {
+    enviando.value = false
+  }
+}
 const linkWhatsapp = computed(() => {
   const fone = String(sala.value?.paciente?.fone ?? '').replace(/\D/g, '')
   if (!sala.value?.link || fone.length < 10) return null
@@ -255,9 +275,7 @@ const tempo = computed(() => {
             {{ sala.pacienteOnline ? 'Paciente na sala' : sala.pacienteEntrouEm ? 'Paciente fora da sala' : 'Paciente ainda não entrou' }}
           </span>
           <span v-if="sala.pacienteConsentiu" class="badge bg-slate-100 text-slate-700">Aceitou a teleconsulta</span>
-          <span v-if="sala.pacienteConsentiu" class="badge" :class="sala.escutaConsentida ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'">
-            {{ sala.escutaConsentida ? 'Escuta por IA autorizada' : 'Escuta por IA não autorizada' }}
-          </span>
+          <span v-if="sala.pacienteConsentiu && !sala.escutaConsentida" class="badge bg-amber-50 text-amber-800">Termo antigo: sem transcrição por IA</span>
         </div>
 
         <!-- Link -->
@@ -266,7 +284,19 @@ const tempo = computed(() => {
             <input :value="sala.link ?? ''" readonly class="input !h-9 text-[12px] font-mono flex-1 min-w-0" aria-label="Link do paciente" @focus="($event.target as HTMLInputElement).select()" />
             <button type="button" class="btn-secondary h-9 !px-3 text-[13px]" @click="copiar">{{ copiado ? 'Copiado' : 'Copiar' }}</button>
           </div>
-          <a v-if="linkWhatsapp" :href="linkWhatsapp" target="_blank" rel="noopener" class="block text-[13px] font-bold text-emerald-700 hover:text-emerald-800">Mandar o link no WhatsApp do paciente</a>
+          <template v-if="podeEnviarPeloBula">
+            <button type="button" data-enviar-whatsapp-bula class="w-full h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-[13px] font-bold" :disabled="enviando" @click="enviarPeloBula">
+              {{ enviando ? 'Enviando…' : envio ? 'Enviar de novo pelo WhatsApp do bula' : 'Enviar pelo WhatsApp do bula' }}
+            </button>
+            <div v-if="envio" data-envio-sala class="flex flex-wrap items-center gap-1.5 text-[12px]">
+              <span class="badge" :class="corEnvio(envio.status)">{{ rotuloEnvio(envio.status) }}</span>
+              <span class="text-slate-500">para {{ envio.telefone }}</span>
+            </div>
+            <p v-if="envio && envioFalhou(envio) && envio.motivo" class="text-[12px] text-red-700">{{ envio.motivo }}</p>
+            <p v-else-if="envio?.status === 'incerto' && envio.motivo" class="text-[12px] text-amber-800">{{ envio.motivo }}</p>
+            <p v-if="envio?.linkTrocado" class="text-[12px] text-amber-800">O link mudou depois desse envio. Envie de novo.</p>
+          </template>
+          <a v-if="linkWhatsapp" :href="linkWhatsapp" target="_blank" rel="noopener" class="block text-[13px] font-bold text-emerald-700 hover:text-emerald-800">{{ podeEnviarPeloBula ? 'Ou mande pelo seu WhatsApp' : 'Mandar o link no WhatsApp do paciente' }}</a>
           <p v-else class="text-[12px] text-slate-500">Sem celular no cadastro: copie o link e mande ao paciente.</p>
         </div>
         <div class="flex items-center justify-between gap-3 text-[12px] font-semibold">

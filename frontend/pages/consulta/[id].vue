@@ -7,7 +7,7 @@ import { useProntuarioRegistro } from '~/composables/useProntuarioRegistro'
 import { useProntuarioModelos, type ListaDeModelos, type ModeloProntuario } from '~/composables/useProntuarioModelos'
 import { usePatientHistory } from '~/composables/usePatientHistory'
 import { useIa, type SugestaoIa } from '~/composables/useIa'
-import { useEscuta } from '~/composables/useEscuta'
+import { useEscuta, escutaDisponivel } from '~/composables/useEscuta'
 import {
   clonar,
   todosOsBlocos,
@@ -370,6 +370,35 @@ async function verificarSala() {
     /* sem sala: o médico abre no botão */
   }
 }
+// ---- Ouvir com IA (botão do topo) ----
+const iaAtiva = ref(false)
+const podeOuvir = ref(false)
+onMounted(async () => {
+  podeOuvir.value = escutaDisponivel()
+  try {
+    iaAtiva.value = (await iaApi.status()).data.ativa
+  } catch {
+    iaAtiva.value = false
+  }
+})
+async function ouvirComIa() {
+  if (escuta.ativa || escuta.estado === 'pedindo') return
+  abaLateral.value = 'ia'
+  await escuta.iniciar(true)
+}
+// Na teleconsulta a escuta liga sozinha quando a chamada conecta (o paciente
+// aceitou o termo, que já fala da transcrição). Uma vez por tela: se o médico
+// desligar, ela não volta sozinha na reconexão.
+let escutaAutomaticaFeita = false
+async function aoMudarFonte(f: Parameters<typeof escuta.definirFonte>[0]) {
+  await escuta.definirFonte(f)
+  if (!f || escutaAutomaticaFeita) return
+  if (!iaAtiva.value || !podeOuvir.value || encerrada.value || travado.value) return
+  if (escuta.ativa || escuta.estado !== 'parada') return
+  escutaAutomaticaFeita = true
+  await ouvirComIa()
+}
+
 const versaoIa = ref(0)
 const organizandoEscuta = ref(false)
 const relogioEscuta = computed(() => {
@@ -395,9 +424,10 @@ async function organizarEscuta(): Promise<number> {
     await saveRecord()
     const res = await iaApi.transcricao(appointment.value.id, t, 'microfone')
     escuta.limpar()
+    const escritas = await aplicarAutomatico(res.data.sugestoes)
     versaoIa.value++
     if (!res.data.novas) aviso.info('A IA não encontrou conteúdo clínico no que foi ouvido.')
-    return res.data.novas
+    return res.data.novas + escritas
   } catch (e: any) {
     aviso.erro(mensagemErro(e, 'A IA não conseguiu organizar o que foi ouvido. O texto continua na aba IA: tente de novo.'))
     return -1
@@ -426,8 +456,9 @@ async function organizarParcial() {
   try {
     await saveRecord()
     if (!escuta.ativa) return
-    await iaApi.transcricao(id, firme, 'microfone', true)
+    const res = await iaApi.transcricao(id, firme, 'microfone', true)
     tamanhoNaUltimaParcial = firme.length
+    if (escuta.ativa) await aplicarAutomatico(res.data.sugestoes)
     soapAtualizadoEm.value = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
     versaoIa.value++
   } catch {
@@ -436,6 +467,59 @@ async function organizarParcial() {
     parcialEmCurso = false
   }
 }
+// ---- SOAP automático ----
+// Ligado (padrão), o que a escuta entende vai direto para os blocos, sem o
+// clique de aceitar: o médico só revisa e finaliza. Desligado, as sugestões
+// ficam na aba IA para aceitar bloco a bloco. CID e "conferir com o paciente"
+// nunca entram sozinhos. A escolha fica neste navegador.
+const CHAVE_SOAP_AUTO = 'mb_soap_auto'
+const soapAutomatico = ref(true)
+onMounted(() => {
+  try {
+    soapAutomatico.value = localStorage.getItem(CHAVE_SOAP_AUTO) !== '0'
+  } catch {
+    /* sem localStorage, fica ligado */
+  }
+})
+function alternarSoapAutomatico(ligar: boolean) {
+  soapAutomatico.value = ligar
+  try {
+    localStorage.setItem(CHAVE_SOAP_AUTO, ligar ? '1' : '0')
+  } catch {
+    /* só vale nesta tela */
+  }
+}
+/** O médico está digitando num bloco: a escrita automática espera a próxima rodada. */
+function digitandoNoProntuario(): boolean {
+  const el = document.activeElement as HTMLElement | null
+  return !!el && /^(TEXTAREA|INPUT)$/.test(el.tagName) && !!el.closest('[data-bloco]')
+}
+let aplicando = false
+/** Escreve nos blocos o que a escuta sugeriu. Devolve quantas entraram. */
+async function aplicarAutomatico(sugestoes: SugestaoIa[]): Promise<number> {
+  if (!soapAutomatico.value || aplicando || travado.value || encerrada.value) return 0
+  if (digitandoNoProntuario()) return 0
+  aplicando = true
+  let n = 0
+  try {
+    for (const s of sugestoes) {
+      if (s.status !== 'pendente' || s.origem !== 'transcricao') continue
+      if (s.tipo !== 'texto' && s.tipo !== 'orientacao' && s.tipo !== 'vitais') continue
+      if (!aplicarSugestao(s)) continue
+      try {
+        await iaApi.decidir(s.id, 'aceita', true)
+        n++
+      } catch {
+        // Trocada no meio: o texto já está no bloco; a próxima rodada vê o registro e não repete.
+      }
+    }
+    if (n) await saveRecord()
+  } finally {
+    aplicando = false
+  }
+  return n
+}
+
 let vigiaDaParcial: ReturnType<typeof setInterval> | null = null
 watch(
   () => escuta.ativa,
@@ -443,6 +527,8 @@ watch(
     if (vigiaDaParcial) clearInterval(vigiaDaParcial)
     vigiaDaParcial = null
     if (ligada) {
+      // Ligou a escuta: a coluna da direita mostra a IA.
+      abaLateral.value = 'ia'
       ultimaParcial = Date.now()
       tamanhoNaUltimaParcial = 0
       soapAtualizadoEm.value = null
@@ -639,7 +725,7 @@ function emptyPrescriptionItem(): PrescriptionItem {
 }
 
 // ---- Exam form state ----
-const examItems = ref<ExamItem[]>([{ name: '', notes: '' }])
+const examItems = ref<ExamItem[]>([])
 
 // ---- Certificate form state ----
 const certificate = reactive({
@@ -752,7 +838,7 @@ function restaurarRascunho() {
     prescriptionItems.value = r.itens
     versaoItens.value++
   }
-  if (r.exames?.length) examItems.value = r.exames
+  if (r.exames?.length) examItems.value = r.exames.filter((i) => i.name?.trim() || i.tuss)
   Object.assign(certificate, r.atestado ?? {})
   activeTab.value = r.aba ?? 'prontuario'
 }
@@ -855,7 +941,7 @@ async function emitExam() {
       payload: { items: valid },
     })
     documents.value.unshift(res.data)
-    examItems.value = [{ name: '', notes: '' }]
+    examItems.value = []
     openSignature([res.data.id])
   } catch (e: any) {
     error.value = mensagemErro(e, 'Não foi possível emitir o pedido de exames.')
@@ -930,7 +1016,12 @@ async function finish() {
     const novas = await organizarEscuta()
     if (novas !== 0) {
       abaLateral.value = 'ia'
-      if (novas > 0) aviso.info('A escuta foi encerrada. Revise as sugestões na aba IA e finalize em seguida.')
+      if (novas > 0)
+        aviso.info(
+          soapAutomatico.value
+            ? 'A escuta foi encerrada e o SOAP foi completado. Revise o registro e finalize em seguida.'
+            : 'A escuta foi encerrada. Revise as sugestões na aba IA e finalize em seguida.'
+        )
       return
     }
   }
@@ -1036,13 +1127,6 @@ function removePrescriptionItem(idx: number) {
   versaoItens.value++
   if (prescriptionItems.value.length === 0) prescriptionItems.value.push(emptyPrescriptionItem())
 }
-function addExamItem() {
-  examItems.value.push({ name: '', notes: '' })
-}
-function removeExamItem(idx: number) {
-  examItems.value.splice(idx, 1)
-  if (examItems.value.length === 0) examItems.value.push({ name: '', notes: '' })
-}
 
 const tabs = [
   { id: 'prontuario', label: 'Prontuário' },
@@ -1119,6 +1203,18 @@ definePageMeta({ layout: false })
         >
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="13" height="10" rx="2" /><path d="M16 11l5-3v8l-5-3z" /></svg>
           <span class="hidden sm:inline">Vídeo</span>
+        </button>
+        <button
+          v-if="auth.isDoctor && !escuta.ativa && iaAtiva && podeOuvir && !encerrada && !travado"
+          type="button"
+          class="btn-secondary max-sm:w-11 max-sm:!px-0"
+          :disabled="escuta.estado === 'pedindo' || organizandoEscuta"
+          title="A IA ouve a consulta e preenche o SOAP. Avise o paciente."
+          data-ouvir-ia
+          @click="ouvirComIa"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+          <span class="hidden sm:inline">{{ escuta.estado === 'pedindo' ? 'Abrindo…' : 'Ouvir com IA' }}</span>
         </button>
         <button
           v-if="escuta.ativa"
@@ -1286,38 +1382,12 @@ definePageMeta({ layout: false })
             <!-- Exame -->
             <div v-else-if="activeTab === 'exam_request'" class="space-y-4 max-w-6xl">
               <p class="text-sm text-slate-600">
-                Liste os exames. Ao emitir, o pedido vai para a assinatura digital.
+                Busque pelo nome, pela sigla ou pelo código TUSS, ou use um modelo seu. Ao emitir, o pedido vai para a assinatura digital.
               </p>
 
-              <div
-                v-for="(item, idx) in examItems"
-                :key="idx"
-                class="card p-4 space-y-3"
-              >
-                <div class="flex items-center justify-between">
-                  <span class="text-xs font-semibold text-slate-500 uppercase">
-                    Exame {{ idx + 1 }}
-                  </span>
-                  <button
-                    v-if="examItems.length > 1"
-                    @click="removeExamItem(idx)"
-                    type="button"
-                    aria-label="Remover exame"
-                    class="text-slate-400 hover:text-red-600"
-                  >
-                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                </div>
-                <input v-model="item.name" type="text" maxlength="200" placeholder="Nome do exame (Hemograma completo, TSH…)" class="input" />
-                <textarea v-model="item.notes" rows="2" maxlength="500" placeholder="Indicação clínica ou orientações (opcional)" class="input resize-none" />
-              </div>
+              <ExamesPedido v-model="examItems" />
 
               <div class="flex flex-col-reverse sm:flex-row gap-2">
-                <button @click="addExamItem" type="button" class="btn-secondary">
-                  + Adicionar exame
-                </button>
                 <button @click="emitExam" type="button" class="btn-primary" :disabled="saving">
                   {{ saving ? 'Emitindo…' : assinatura.ativa.value ? 'Emitir e assinar' : 'Emitir pedido' }}
                 </button>
@@ -1520,6 +1590,8 @@ definePageMeta({ layout: false })
               :organizando-escuta="organizandoEscuta"
               :soap-atualizado-em="soapAtualizadoEm"
               :versao-ia="versaoIa"
+              :soap-automatico="soapAutomatico"
+              @soap-automatico="alternarSoapAutomatico"
               @avisos="avisosIa = $event"
               @alerta="abaLateral = 'ia'"
               @abrir-receita="activeTab = 'prescription'"
@@ -1532,7 +1604,7 @@ definePageMeta({ layout: false })
     <SalaVideo
       v-if="videoAberto && appointment && !encerrada"
       :consulta-id="appointment.id"
-      @fonte="escuta.definirFonte($event)"
+      @fonte="aoMudarFonte($event)"
       @fechar="videoAberto = false"
     />
 

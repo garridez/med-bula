@@ -62,7 +62,8 @@ const prescriptionItemSchema = vine.object({
 
 const examItemSchema = vine.object({
   name: vine.string().trim().minLength(1).maxLength(200),
-  tuss: vine.string().trim().maxLength(20).optional().nullable(),
+  // Código da TUSS 22 (8 dígitos). Sem código, o exame vai só pelo nome.
+  tuss: vine.string().trim().regex(/^\d{8}$/).optional().nullable(),
   notes: vine.string().trim().maxLength(500).optional().nullable(),
 })
 

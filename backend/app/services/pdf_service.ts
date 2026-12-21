@@ -135,7 +135,7 @@ export default class PdfService {
         doc.font('Helvetica-Bold').fontSize(10).fillColor(PRETO)
         doc.text(`${idx + 1}.`, ESQ, y, { width: 18, lineBreak: false })
         doc.font('Helvetica').text(paraPdf(item.name), ESQ + 18, y, { width: LARGURA - 18 })
-        const detalhes = [item.tuss ? `TUSS ${paraPdf(item.tuss)}` : '', paraPdf(item.notes)]
+        const detalhes = [item.tuss ? `TUSS ${tussLegivel(item.tuss)}` : '', paraPdf(item.notes)]
           .filter(Boolean)
           .join(' · ')
         if (detalhes) {
@@ -553,4 +553,10 @@ export default class PdfService {
       doc.end()
     })
   }
+}
+
+/** "40304361" vira "4.03.04.36-1", como a TUSS aparece nas guias. */
+function tussLegivel(c: string): string {
+  const d = String(c).replace(/\D/g, '')
+  return d.length === 8 ? `${d[0]}.${d.slice(1, 3)}.${d.slice(3, 5)}.${d.slice(5, 7)}-${d[7]}` : paraPdf(c)
 }

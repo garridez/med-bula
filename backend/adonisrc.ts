@@ -57,5 +57,10 @@ export default defineConfig({
       pattern: 'resources/sncr/**',
       reloadServer: false,
     },
+    // TUSS 22 da ANS (tuss:importar carrega no boot).
+    {
+      pattern: 'database/dados/**',
+      reloadServer: false,
+    },
   ],
 })

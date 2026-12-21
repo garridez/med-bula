@@ -96,8 +96,23 @@ export async function aplicarStatus(s: StatusRepassado): Promise<ResultadoStatus
     }
     return 'ignorado'
   }
+  // Link da sala de vídeo (0045): 'sala:<id>'. Mesma regra dos documentos.
+  const sala = /^sala:(\d{1,12})$/.exec(envio)
+  if (sala) return aplicarNaTabela('tele_sala_envios', Number(sala[1]), s, regra)
   if (!UUID.test(envio)) return 'ignorado'
+  return aplicarNaTabela('document_envios', envio, s, regra)
+}
 
+/**
+ * Aplica o status numa tabela de envios com o desenho de 0035 (document_envios
+ * e tele_sala_envios). O nome da tabela vem só desta lista fixa.
+ */
+async function aplicarNaTabela(
+  tabela: 'document_envios' | 'tele_sala_envios',
+  envio: string | number,
+  s: StatusRepassado,
+  regra: { status: string; coluna: string; de: string[] }
+): Promise<ResultadoStatus> {
   const wamid = s.wamid ? String(s.wamid).slice(0, 200) : null
   const ts = Number(s.timestamp)
   const quando = Number.isFinite(ts) && ts > 1_500_000_000 ? ts : Math.floor(Date.now() / 1000)
@@ -108,7 +123,7 @@ export async function aplicarStatus(s: StatusRepassado): Promise<ResultadoStatus
       ? String(erro?.title || 'Falha na entrega informada pela Meta').slice(0, 290)
       : null
 
-  const existe = await db.rawQuery('SELECT wamid FROM document_envios WHERE id = ?', [envio])
+  const existe = await db.rawQuery(`SELECT wamid FROM ${tabela} WHERE id = ?`, [envio])
   if (!existe.rows.length) return 'desconhecido'
   const wamidGravado = existe.rows[0].wamid as string | null
   if (wamid && wamidGravado && wamid !== wamidGravado) return 'ignorado'
@@ -121,7 +136,7 @@ export async function aplicarStatus(s: StatusRepassado): Promise<ResultadoStatus
     valores.push(erroCodigo, erroTitulo)
   }
   const u = await db.rawQuery(
-    `UPDATE document_envios SET ${sets.join(', ')}
+    `UPDATE ${tabela} SET ${sets.join(', ')}
       WHERE id = ? AND status = ANY(?::text[])`,
     [...valores, envio, regra.de]
   )
@@ -130,7 +145,7 @@ export async function aplicarStatus(s: StatusRepassado): Promise<ResultadoStatus
   // Já está à frente (ou encerrado): só completa a hora deste passo, se faltar.
   if (regra.status !== 'falhou') {
     const c = await db.rawQuery(
-      `UPDATE document_envios
+      `UPDATE ${tabela}
           SET ${coluna} = COALESCE(${coluna}, to_timestamp(?)), wamid = COALESCE(wamid, ?)
         WHERE id = ? AND ${coluna} IS NULL AND status NOT IN ('erro_envio', 'falhou')`,
       [quando, wamid, envio]

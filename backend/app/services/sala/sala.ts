@@ -5,6 +5,7 @@ import logger from '@adonisjs/core/services/logger'
 import env from '#start/env'
 import { iso, RedeErro } from '#services/rede/comum'
 import { hashIp } from '#services/paciente/sessao'
+import { whatsappDaSala } from '#services/sala/envio_whatsapp'
 
 /**
  * Sala de vídeo da teleconsulta (ligada à consulta). Ver migration 0044.
@@ -17,17 +18,16 @@ import { hashIp } from '#services/paciente/sessao'
  * Travas:
  *  - só o médico da consulta abre, encerra e troca o link;
  *  - o paciente só entra depois de aceitar o termo de telemedicina (com
- *    versão); a escuta por IA tem aceite à parte e a escuta do médico é
- *    recusada sem ele (ia_controller);
+ *    versão). Desde 2026-12-21 o termo é um só e já informa a transcrição
+ *    por IA: aceitar o termo registra também o aceite da escuta; sem esse
+ *    aceite, a escuta do médico é recusada (ia_controller);
  *  - sala encerrada não volta: para outra chamada, abre-se outra sala.
  */
 
-export const TERMO_SALA_VERSAO = '2026-12-19'
+export const TERMO_SALA_VERSAO = '2026-12-21'
 export const TERMO_SALA = {
   telemedicina:
-    'Entendo que esta é uma consulta a distância, por vídeo, feita por médico com CRM ativo (Resolução CFM 2.314/2022), e que o médico pode concluir que preciso de avaliação presencial. A chamada não é gravada. O que for registrado fica no meu prontuário.',
-  escuta:
-    'Autorizo que o áudio desta consulta seja transcrito por inteligência artificial para ajudar o médico a preencher o prontuário. O áudio não é guardado; o médico revisa o texto antes de registrar.',
+    'Entendo que esta é uma consulta a distância, por vídeo, feita por médico com CRM ativo (Resolução CFM 2.314/2022), e que o médico pode concluir que preciso de avaliação presencial. A chamada não é gravada. O áudio é transcrito por inteligência artificial para ajudar o médico a preencher o prontuário; o áudio não é guardado e o médico revisa o texto. O que for registrado fica no meu prontuário.',
 }
 
 const PROPOSITO = 'tele-sala'
@@ -77,6 +77,11 @@ function novoToken() {
 
 const online = (v: any) => !!v && Date.now() - new Date(v).getTime() < ONLINE_MS
 
+/** Estado da sala com o último envio do link pelo WhatsApp do bula. */
+async function estadoComEnvio(s: any, a?: any) {
+  return { ...estadoParaMedico(s, a), whatsapp: await whatsappDaSala(s) }
+}
+
 /** O que o médico vê da sala. */
 export function estadoParaMedico(s: any, a?: any) {
   return {
@@ -122,7 +127,7 @@ export async function abrirSala(userId: number, appointmentId: number) {
       }
       logger.info({ sala: s.id, consulta: a.id }, '[sala] aberta')
     }
-    return estadoParaMedico(s, a)
+    return estadoComEnvio(s, a)
   })
 }
 
@@ -139,9 +144,9 @@ export async function salaDoMedico(userId: number, appointmentId: number) {
   const s = await salaAberta(appointmentId)
   if (!s) {
     const ultima = (await db.rawQuery(`SELECT * FROM tele_salas WHERE appointment_id = ? ORDER BY id DESC LIMIT 1`, [appointmentId])).rows[0]
-    return ultima ? estadoParaMedico(ultima, a) : null
+    return ultima ? estadoComEnvio(ultima, a) : null
   }
-  return estadoParaMedico(s, a)
+  return estadoComEnvio(s, a)
 }
 
 export async function novoLink(userId: number, appointmentId: number) {
@@ -151,7 +156,7 @@ export async function novoLink(userId: number, appointmentId: number) {
     if (!s) throw new RedeErro(404, 'Não há sala aberta.')
     const t = novoToken()
     const r = await trx.rawQuery(`UPDATE tele_salas SET token_hash = ?, token_cifrado = ? WHERE id = ? RETURNING *`, [t.token_hash, t.token_cifrado, s.id])
-    return estadoParaMedico(r.rows[0], a)
+    return estadoComEnvio(r.rows[0], a)
   })
 }
 
@@ -224,7 +229,7 @@ export async function paraPaciente(token: string) {
   }
 }
 
-export async function pacienteEntra(token: string, dados: { consentimento: boolean; escuta: boolean; versao: string }, ip: string | null) {
+export async function pacienteEntra(token: string, dados: { consentimento: boolean; escuta?: boolean; versao: string }, ip: string | null) {
   const s = await salaDoToken(token)
   if (!s) throw new RedeErro(404, 'Link de sala inválido.', 'LINK_INVALIDO')
   if (s.encerrada_em || new Date(s.expira_em).getTime() <= Date.now()) throw new RedeErro(410, 'Esta sala já foi encerrada.', 'SALA_ENCERRADA')
@@ -236,12 +241,14 @@ export async function pacienteEntra(token: string, dados: { consentimento: boole
     `UPDATE tele_salas
         SET paciente_consentiu_em = coalesce(paciente_consentiu_em, now()),
             consentimento_versao = coalesce(consentimento_versao, ?),
-            escuta_consentida_em = CASE WHEN ? THEN coalesce(escuta_consentida_em, now()) ELSE escuta_consentida_em END,
+            -- Só o termo que já fala da transcrição vale como aceite da escuta.
+            escuta_consentida_em = CASE WHEN coalesce(consentimento_versao, ?) >= '2026-12-21'
+                                        THEN coalesce(escuta_consentida_em, now()) ELSE escuta_consentida_em END,
             paciente_entrou_em = coalesce(paciente_entrou_em, now()),
             paciente_visto_em = now(),
             paciente_ip_hash = coalesce(paciente_ip_hash, ?)
       WHERE id = ?`,
-    [TERMO_SALA_VERSAO, !!dados.escuta, hashIp(ip), s.id]
+    [TERMO_SALA_VERSAO, TERMO_SALA_VERSAO, hashIp(ip), s.id]
   )
   return Number(s.id)
 }

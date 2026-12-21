@@ -44,15 +44,7 @@ function removePrescriptionItem(idx: number) {
 }
 
 // Exam
-const examItems = ref<ExamItem[]>([{ name: '', tuss: null, notes: null }])
-function addExamItem() {
-  examItems.value.push({ name: '', tuss: null, notes: null })
-}
-function removeExamItem(idx: number) {
-  examItems.value.splice(idx, 1)
-  if (examItems.value.length === 0)
-    examItems.value.push({ name: '', tuss: null, notes: null })
-}
+const examItems = ref<ExamItem[]>([])
 
 // Certificate
 const certificate = reactive({
@@ -113,7 +105,7 @@ async function emitExam() {
       payload: { items: valid },
     })
     emit('created', res.data)
-    examItems.value = [{ name: '', tuss: null, notes: null }]
+    examItems.value = []
   } catch (e: any) {
     error.value = mensagemErro(e, 'Erro ao emitir pedido')
   } finally {
@@ -209,49 +201,8 @@ async function emitCertificate() {
 
     <!-- Exames -->
     <div v-else-if="activeTab === 'exam'" class="space-y-3">
-      <div
-        v-for="(item, idx) in examItems"
-        :key="idx"
-        class="card p-3 space-y-2"
-      >
-        <div class="flex items-start gap-2">
-          <span class="text-[10px] font-semibold text-slate-500 mt-1.5">#{{ idx + 1 }}</span>
-          <input
-            v-model="item.name"
-            type="text"
-            maxlength="200"
-            placeholder="Nome do exame"
-            class="input flex-1"
-          />
-          <button
-            v-if="examItems.length > 1"
-            @click="removeExamItem(idx)"
-            class="text-slate-400 hover:text-red-600 mt-1.5"
-          >
-            ✕
-          </button>
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          <input
-            v-model="item.tuss"
-            v-mask="'tuss'"
-            type="text"
-            placeholder="TUSS (opcional, 8 números)"
-            class="input text-xs"
-          />
-          <input
-            v-model="item.notes"
-            type="text"
-            maxlength="500"
-            placeholder="Observações"
-            class="input text-xs"
-          />
-        </div>
-      </div>
+      <ExamesPedido v-model="examItems" />
       <div class="flex gap-2">
-        <button @click="addExamItem" type="button" class="btn-secondary">
-          + Adicionar exame
-        </button>
         <button
           @click="emitExam"
           type="button"

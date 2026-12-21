@@ -1,3 +1,4 @@
+import type { EnvioWhatsApp } from '~/composables/useDocuments'
 import type { CanalSala, IceDaSala, LeituraSinais } from '~/composables/useConexaoSala'
 
 /** Sala de vídeo da teleconsulta: o que o médico vê. */
@@ -13,7 +14,12 @@ export interface SalaMedico {
   conectadaEm: string | null
   segundosConectada: number
   paciente?: { nome: string; fone: string | null }
+  /** Envio do link pelo WhatsApp do bula. disponivel=false: modelo ainda não ativado. */
+  whatsapp?: { disponivel: boolean; ultimo: EnvioSala | null }
 }
+
+/** Último envio do link; linkTrocado: o médico gerou outro link depois. */
+export type EnvioSala = EnvioWhatsApp & { linkTrocado: boolean }
 
 /** O que o paciente vê antes de entrar. */
 export interface SalaPaciente {
@@ -23,7 +29,7 @@ export interface SalaPaciente {
   agendadaPara: string | null
   consentiu: boolean
   escutaConsentida: boolean
-  termo: { versao: string; telemedicina: string; escuta: string }
+  termo: { versao: string; telemedicina: string }
 }
 
 /** Médico: abre a sala da consulta e conversa com o servidor. */
@@ -41,6 +47,7 @@ export function useSalaMedico(consultaId: () => number) {
     mostrar: () => api.get<{ data: SalaMedico | null }>(base()),
     abrir: () => api.post<{ data: SalaMedico }>(base(), {}),
     novoLink: () => api.post<{ data: SalaMedico }>(`${base()}/novo-link`, {}),
+    enviarWhatsapp: () => api.post<{ data: EnvioSala }>(`${base()}/whatsapp`, {}),
     encerrar: () => api.post(`${base()}/encerrar`, {}),
     conexao: (segundos: number) => api.post(`${base()}/conexao`, { segundos }),
   }
@@ -50,7 +57,7 @@ export function useSalaMedico(consultaId: () => number) {
 export function useSalaPaciente(token: () => string) {
   const { apiBase } = useRuntimeConfig().public
   const base = () => `${apiBase}/api/public/salas/${token()}`
-  let consentimento = { consentimento: false, escuta: false, versao: '' }
+  let consentimento = { consentimento: false, versao: '' }
   const canal: CanalSala = {
     entrar: async () => (await $fetch<{ data: IceDaSala & { sala: number } }>(`${base()}/entrar`, { method: 'POST', body: consentimento })).data,
     ice: async () => (await $fetch<{ data: IceDaSala }>(`${base()}/ice`, { method: 'POST', body: {} })).data,
@@ -60,10 +67,9 @@ export function useSalaPaciente(token: () => string) {
   return {
     canal,
     mostrar: () => $fetch<{ data: SalaPaciente }>(base()),
-    definirConsentimento(c: { consentimento: boolean; escuta: boolean; versao: string }) {
+    /** O termo é um só e já informa a transcrição por IA (versão 2026-12-21). */
+    definirConsentimento(c: { consentimento: boolean; versao: string }) {
       consentimento = c
     },
-    /** Autorizar a escuta depois de já estar na sala. */
-    autorizarEscuta: (versao: string) => $fetch(`${base()}/entrar`, { method: 'POST', body: { consentimento: true, escuta: true, versao } }),
   }
 }

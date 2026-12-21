@@ -186,8 +186,8 @@ export default class IaController {
       return ctx.response.conflict({
         code: 'ESCUTA_SEM_CONSENTIMENTO_PACIENTE',
         error: sala.paciente_entrou_em
-          ? 'O paciente não autorizou a escuta na sala de vídeo. Peça para ele tocar em "Autorizar a transcrição por IA" na tela dele.'
-          : 'Na teleconsulta, a escuta liga depois que o paciente entrar na sala e autorizar.',
+          ? 'O paciente aceitou um termo antigo, sem a transcrição por IA. Encerre esta sala e abra outra para ele aceitar o termo atual.'
+          : 'Na teleconsulta, a escuta liga quando o paciente entrar na sala e aceitar o termo.',
       })
     }
     const cfg = iaConfig()
@@ -665,7 +665,7 @@ export default class IaController {
    */
   async decidir({ params, request, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
-    const { decisao } = await request.validateUsing(decisaoIaValidator)
+    const { decisao, automatica } = await request.validateUsing(decisaoIaValidator)
     const s = await db.from('ia_sugestoes').where('id', Number(params.id) || 0).where('doctor_id', user.id).first()
     if (!s) return response.notFound({ error: 'Sugestão não encontrada' })
     // Durante a escuta as sugestões são refeitas a cada minuto: a que o médico
@@ -683,7 +683,12 @@ export default class IaController {
       .from('ia_sugestoes')
       .where('id', s.id)
       .whereIn('status', ['pendente', 'substituida'])
-      .update({ status: decisao, decidida_em: new Date(), medical_record_id: registro?.id ?? s.medical_record_id })
+      .update({
+        status: decisao,
+        decidida_em: new Date(),
+        medical_record_id: registro?.id ?? s.medical_record_id,
+        aceita_automaticamente: decisao === 'aceita' && automatica === true,
+      })
     if (!mudou) return response.conflict({ error: 'Esta sugestão já foi decidida.' })
     return { data: visaoSugestao({ ...s, status: decisao }) }
   }

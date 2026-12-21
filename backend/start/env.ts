@@ -59,6 +59,8 @@ export default await Env.create(new URL('../', import.meta.url), {
   WHATSAPP_TEMPLATE_CODIGO: Env.schema.string.optional(),
   /** Oferta de pedido ao médico. Vazio = a oferta vai só para o painel /rede. */
   WHATSAPP_TEMPLATE_OFERTA: Env.schema.string.optional(),
+  /** Link da sala de vídeo ao paciente (medbula_link_teleconsulta). Vazio = sem envio pelo bula. */
+  WHATSAPP_TEMPLATE_SALA: Env.schema.string.optional(),
   /** Worker da Cloudflare que entrega credenciais de TURN (vídeo). Vazio = só STUN. */
   TURN_WORKER_URL: Env.schema.string.optional(),
   // Teto de envios por clínica em 24 h (o número também manda o OTP do bula).

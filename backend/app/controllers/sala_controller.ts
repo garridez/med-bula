@@ -16,6 +16,7 @@ import {
   salaIdDoMedico,
   salaIdDoPaciente,
 } from '#services/sala/sala'
+import { enviarLinkDaSala } from '#services/sala/envio_whatsapp'
 import { conexaoValidator, entrarSalaValidator, sinalValidator, tiqueteValidator } from '#validators/sala'
 
 /**
@@ -57,6 +58,11 @@ export default class SalaController {
   /** POST /api/consultas/:id/sala/novo-link */
   async novoLink(ctx: HttpContext) {
     return this.rodar(ctx, async () => ({ data: await novoLink(this.usuario(ctx), this.consulta(ctx)) }))
+  }
+
+  /** POST /api/consultas/:id/sala/whatsapp: manda o link pelo WhatsApp do bula. */
+  async enviarWhatsapp(ctx: HttpContext) {
+    return this.rodar(ctx, async () => ({ data: await enviarLinkDaSala(this.usuario(ctx), this.consulta(ctx)) }))
   }
 
   /** POST /api/consultas/:id/sala/encerrar */

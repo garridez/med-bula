@@ -24,7 +24,10 @@ export const perguntaIaValidator = vine.compile(
   vine.object({ pergunta: vine.string().trim().minLength(3).maxLength(600) })
 )
 
-export const decisaoIaValidator = vine.compile(vine.object({ decisao: vine.enum(['aceita', 'ignorada']) }))
+/** `automatica`: a tela escreveu no bloco sozinha (SOAP automático da escuta). Só com `aceita`. */
+export const decisaoIaValidator = vine.compile(
+  vine.object({ decisao: vine.enum(['aceita', 'ignorada']), automatica: vine.boolean().optional() })
+)
 
 /**
  * Ligar a escuta: o médico declara que o paciente foi informado e autorizou.

@@ -21,7 +21,6 @@ const carregando = ref(true)
 const erroCarga = ref('')
 const fase = ref<'antes' | 'chamada' | 'saiu'>('antes')
 const aceitaTele = ref(false)
-const aceitaEscuta = ref(false)
 const erro = ref('')
 const abrindoCamera = ref(false)
 const videoLocal = ref<HTMLVideoElement | null>(null)
@@ -32,7 +31,6 @@ let trava: any = null
 async function carregar() {
   try {
     sala.value = (await api.mostrar()).data
-    aceitaEscuta.value = sala.value.escutaConsentida
   } catch (e: any) {
     erroCarga.value = e?.status === 404 ? 'Este link não existe ou foi trocado pelo médico. Peça o link novo.' : mensagemErro(e, 'Não foi possível abrir a sala.')
   } finally {
@@ -90,14 +88,13 @@ const podeEntrar = computed(() => !!conexao.local.value && (sala.value?.consenti
 async function entrar() {
   if (!sala.value || !podeEntrar.value) return
   erro.value = ''
-  api.definirConsentimento({ consentimento: true, escuta: aceitaEscuta.value, versao: sala.value.termo.versao })
+  api.definirConsentimento({ consentimento: true, versao: sala.value.termo.versao })
   const ok = await conexao.entrar()
   if (!ok) {
     erro.value = conexao.erro.value || 'Não foi possível entrar na sala.'
     return
   }
   sala.value.consentiu = true
-  if (aceitaEscuta.value) sala.value.escutaConsentida = true
   fase.value = 'chamada'
   try {
     trava = await (navigator as any).wakeLock?.request('screen')
@@ -116,17 +113,6 @@ async function voltar() {
   await ligarCamera()
   if (conexao.local.value) await entrar()
 }
-async function autorizarEscuta() {
-  if (!sala.value) return
-  try {
-    await api.autorizarEscuta(sala.value.termo.versao)
-    sala.value.escutaConsentida = true
-  } catch (e: any) {
-    erro.value = mensagemErro(e, 'Não foi possível registrar a autorização.')
-  }
-}
-
-const escutaOk = computed(() => !!sala.value?.escutaConsentida || conexao.escutaConsentida.value)
 const legenda = computed(() => {
   switch (conexao.estado.value) {
     case 'abrindo':
@@ -173,7 +159,6 @@ const medicoLinha = computed(() => {
       />
       <div class="absolute top-3 left-3 right-[34%] space-y-1">
         <p class="text-[13px] font-bold drop-shadow">{{ sala?.medico.nome }}</p>
-        <button v-if="!escutaOk && conexao.estado.value !== 'encerrada'" type="button" class="text-[12px] font-semibold text-white/80 underline" @click="autorizarEscuta">Autorizar a transcrição por IA</button>
       </div>
     </div>
     <div class="shrink-0 flex items-center justify-center gap-3 px-4 py-4 bg-slate-950/90">
@@ -246,13 +231,6 @@ const medicoLinha = computed(() => {
                 <span class="space-y-0.5">
                   <span class="block text-[14.5px] font-bold text-slate-900">Consulta a distância</span>
                   <span class="block text-[13px] leading-relaxed text-slate-600">{{ sala.termo.telemedicina }}</span>
-                </span>
-              </label>
-              <label class="flex items-start gap-3 px-4 py-3.5 cursor-pointer">
-                <input v-model="aceitaEscuta" type="checkbox" :disabled="sala.escutaConsentida" class="mt-0.5 w-5 h-5 shrink-0 accent-[#c62828]" />
-                <span class="space-y-0.5">
-                  <span class="block text-[14.5px] font-bold text-slate-900">Transcrição por IA (opcional)</span>
-                  <span class="block text-[13px] leading-relaxed text-slate-600">{{ sala.termo.escuta }}</span>
                 </span>
               </label>
             </section>

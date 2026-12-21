@@ -85,6 +85,23 @@ export default class DocumentsController {
     if (!user.clinicId && user.role !== 'super_admin') {
       return response.badRequest({ error: 'Usuário sem clínica' })
     }
+    // A união do payload no validator não chega a escolher o ramo do tipo
+    // (a condição recebe o payload, não o documento). Até corrigir lá, o
+    // pedido de exames confere aqui: nome e TUSS de 8 dígitos.
+    if (data.type === 'exam_request') {
+      const itens = (data.payload as any)?.items
+      if (!Array.isArray(itens) || !itens.length || itens.length > 100) {
+        return response.unprocessableEntity({ error: 'Adicione pelo menos um exame.' })
+      }
+      for (const i of itens) {
+        if (typeof i?.name !== 'string' || !i.name.trim() || i.name.length > 200) {
+          return response.unprocessableEntity({ error: 'Todo exame precisa de nome.' })
+        }
+        if (i.tuss !== undefined && i.tuss !== null && i.tuss !== '' && !/^\d{8}$/.test(String(i.tuss))) {
+          return response.unprocessableEntity({ error: `Código TUSS inválido: ${String(i.tuss).slice(0, 20)}` })
+        }
+      }
+    }
 
     // Carrega contexto do PDF
     const patient = await Patient.query()

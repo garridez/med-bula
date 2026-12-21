@@ -11,7 +11,9 @@ import { mensagemErro } from '~/utils/erros'
  *   mesmo com a IA desligada.
  * - Resumo, sugestões, escuta pelo microfone, texto ditado e perguntas usam o
  *   modelo de linguagem.
- *   A IA só propõe: só entra no prontuário o que o médico aceitar.
+ *   Com o SOAP automático ligado, o que a escuta entende vai direto para os
+ *   blocos (a tela da consulta escreve); desligado, o médico aceita bloco a
+ *   bloco. Nada é finalizado sem o médico.
  */
 const props = defineProps<{
   consultaId: number
@@ -36,12 +38,15 @@ const props = defineProps<{
   soapAtualizadoEm?: string | null
   /** Muda quando a tela gravou sugestões novas por fora deste painel. */
   versaoIa: number
+  /** A escuta escreve direto nos blocos (escolha do médico, guardada no navegador). */
+  soapAutomatico: boolean
 }>()
 const emit = defineEmits<{
   avisos: [total: number]
   /** Apareceu um alerta de segurança novo: a tela traz a aba para a frente. */
   alerta: []
   abrirReceita: []
+  soapAutomatico: [ligar: boolean]
 }>()
 
 const ia = useIa()
@@ -126,7 +131,7 @@ const propostas = computed(() => sugestoes.value.filter((s) => s.tipo !== 'duvid
 const sobrouTexto = computed(() => props.escuta.estado === 'parada' && props.escuta.texto.trim().length >= 20)
 
 async function ouvir() {
-  await props.escuta.iniciar(props.escuta.consentido)
+  await props.escuta.iniciar(true)
 }
 async function descartarEscuta() {
   await props.escuta.descartar()
@@ -308,9 +313,23 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
               {{ escuta.modo === 'vivo' ? 'O texto aparece aqui enquanto vocês conversam.' : 'O texto aparece aqui a cada pausa da conversa.' }}
             </p>
             <p v-if="escuta.soapAoVivo" class="text-[12px] leading-snug text-slate-600" data-soap-ao-vivo>
-              {{ soapAtualizadoEm ? `SOAP atualizado às ${soapAtualizadoEm}. As sugestões abaixo vão se completando.` : 'O SOAP vai se formando nas sugestões abaixo durante a consulta.' }}
+              <template v-if="soapAutomatico">{{ soapAtualizadoEm ? `SOAP preenchido às ${soapAtualizadoEm}. Continua se completando enquanto vocês conversam.` : 'O SOAP vai sendo preenchido nos blocos durante a consulta.' }}</template>
+              <template v-else>{{ soapAtualizadoEm ? `SOAP atualizado às ${soapAtualizadoEm}. As sugestões abaixo vão se completando.` : 'O SOAP vai se formando nas sugestões abaixo durante a consulta.' }}</template>
             </p>
             <p v-if="escuta.aviso" class="text-[12px] leading-snug text-amber-800" data-escuta-aviso>{{ escuta.aviso }}</p>
+            <label class="flex items-center gap-2.5 cursor-pointer select-none" data-soap-automatico>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="soapAutomatico"
+                class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
+                :class="soapAutomatico ? 'bg-marinho-900' : 'bg-slate-300'"
+                @click="emit('soapAutomatico', !soapAutomatico)"
+              >
+                <span class="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform" :class="soapAutomatico ? 'translate-x-[18px]' : 'translate-x-0.5'" />
+              </button>
+              <span class="text-[12.5px] leading-snug text-slate-800">Preencher o SOAP sozinho</span>
+            </label>
             <p v-if="escuta.ouvindoChamada" class="text-[12px] leading-snug text-slate-600" data-escuta-chamada>Ouvindo a chamada de vídeo: a sua voz e a do paciente.</p>
             <label v-if="escuta.microfones.length > 1 && !escuta.ouvindoChamada" class="block">
               <span class="sr-only">Microfone</span>
@@ -342,26 +361,36 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
           <!-- Desligada -->
           <template v-else>
             <p class="text-[13px] leading-snug text-slate-700">
-              {{ escuta.ouvindoChamada ? 'A IA ouve a chamada de vídeo (você e o paciente)' : 'O microfone da sala ouve a conversa' }} e separa em S, O, A e P. Você aceita bloco a bloco.
+              {{ escuta.ouvindoChamada ? 'A IA ouve a chamada de vídeo (você e o paciente)' : 'O microfone da sala ouve a conversa' }}
+              {{ soapAutomatico ? 'e preenche S, O, A e P enquanto vocês conversam. Você revisa antes de finalizar.' : 'e separa em S, O, A e P. Você aceita bloco a bloco.' }}
             </p>
-            <label class="flex items-start gap-2 text-[12.5px] leading-snug text-slate-800 cursor-pointer">
-              <input v-model="escuta.consentido" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-400 text-marinho-900 focus:ring-marinho-900" />
-              <span v-if="escuta.ouvindoChamada">Informei o paciente de que a consulta será transcrita por IA, e ele autorizou na tela dele.</span>
-              <span v-else>Informei o paciente de que a consulta será ouvida pelo microfone para preencher o prontuário, e ele autorizou.</span>
+            <label class="flex items-center gap-2.5 cursor-pointer select-none" data-soap-automatico>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="soapAutomatico"
+                class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
+                :class="soapAutomatico ? 'bg-marinho-900' : 'bg-slate-300'"
+                @click="emit('soapAutomatico', !soapAutomatico)"
+              >
+                <span class="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform" :class="soapAutomatico ? 'translate-x-[18px]' : 'translate-x-0.5'" />
+              </button>
+              <span class="text-[12.5px] leading-snug text-slate-800">Preencher o SOAP sozinho</span>
             </label>
             <button
               type="button"
               class="botao w-full bg-marinho-900 text-white hover:bg-marinho-800"
-              :disabled="!escuta.consentido || escuta.estado === 'pedindo' || escutaRestante === 0"
+              :disabled="escuta.estado === 'pedindo' || escutaRestante === 0"
+              data-ouvir-painel
               @click="ouvir"
             >
               <svg class="w-4 h-4 mr-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
-              {{ escuta.estado === 'pedindo' ? 'Abrindo o microfone…' : 'Ouvir a consulta' }}
+              {{ escuta.estado === 'pedindo' ? 'Abrindo o microfone…' : 'Ouvir com IA' }}
             </button>
             <p v-if="escutaRestante === 0" class="text-[12px] leading-snug text-amber-800">O limite de escuta de hoje foi atingido.</p>
             <p v-else-if="escutaRestante !== null && escutaRestante < 30" class="text-[12px] leading-snug text-slate-600">Restam {{ escutaRestante }} min de escuta hoje.</p>
             <p class="text-[11.5px] leading-snug text-slate-600">
-              O áudio vai para a OpenAI só para virar texto. O med.bula não guarda o áudio nem a conversa: fica o que você aceitar. A confirmação acima fica registrada com data e hora.
+              {{ escuta.ouvindoChamada ? 'Na teleconsulta, o paciente aceita a transcrição no termo da sala.' : 'Avise o paciente de que a consulta é transcrita por IA.' }} O áudio vai para a OpenAI só para virar texto. O med.bula não guarda o áudio nem a conversa: fica o que entra no registro.
             </p>
           </template>
           <p v-if="escuta.erro" class="text-[12.5px] leading-snug font-semibold text-red-700" role="alert">{{ escuta.erro }}</p>

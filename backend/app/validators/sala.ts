@@ -11,7 +11,8 @@ export const sinalValidator = vine.compile(
 export const entrarSalaValidator = vine.compile(
   vine.object({
     consentimento: vine.boolean(),
-    escuta: vine.boolean(),
+    // Desde o termo 2026-12-21 a transcrição está no termo; o campo é aceito e ignorado.
+    escuta: vine.boolean().optional(),
     versao: vine.string().trim().maxLength(20),
   })
 )

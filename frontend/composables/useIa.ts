@@ -61,7 +61,9 @@ export function useIa() {
       api.post<{ data: { sugestoes: SugestaoIa[]; novas: number } }>(`${base(consultaId)}/transcricao`, parcial ? { texto, origem, parcial: true } : { texto, origem }),
     perguntar: (consultaId: number, pergunta: string) =>
       api.post<{ data: PerguntaIa }>(`${base(consultaId)}/perguntar`, { pergunta }),
-    decidir: (sugestaoId: number, decisao: 'aceita' | 'ignorada') =>
-      api.post<{ data: SugestaoIa }>(`/api/ia/sugestoes/${sugestaoId}/decidir`, { decisao }),
+    /** `automatica`: a tela escreveu no bloco sozinha (SOAP automático). Fica separado na trilha. */
+    decidir: (sugestaoId: number, decisao: 'aceita' | 'ignorada', automatica = false) =>
+      api.post<{ data: SugestaoIa }>(`/api/ia/sugestoes/${sugestaoId}/decidir`, automatica ? { decisao, automatica: true } : { decisao }),
+    status: () => api.get<{ data: { ativa: boolean; restanteHoje: number } }>('/api/ia/status'),
   }
 }

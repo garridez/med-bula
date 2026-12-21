@@ -136,6 +136,8 @@ services:
       # o mesmo do bula) e oferta ao médico. Oferta vazia = só o painel /rede, até a Meta aprovar.
       - WHATSAPP_TEMPLATE_CODIGO=${WHATSAPP_TEMPLATE_CODIGO:-codigo_verificacao}
       - WHATSAPP_TEMPLATE_OFERTA=${WHATSAPP_TEMPLATE_OFERTA:-}
+      # Link da sala de vídeo ao paciente pelo número do bula. Vazio = botão escondido. Depois de aprovado: medbula_link_teleconsulta
+      - WHATSAPP_TEMPLATE_SALA=${WHATSAPP_TEMPLATE_SALA:-}
       # Sala de vídeo: Worker da Cloudflare que entrega o TURN (o token da chave mora só lá).
       # Vazio = a chamada usa só STUN.
       - TURN_WORKER_URL=${TURN_WORKER_URL:-https://medbula-turn.garridez.workers.dev}
