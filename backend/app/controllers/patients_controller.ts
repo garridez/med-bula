@@ -270,7 +270,7 @@ export default class PatientsController {
     // Em ordem decrescente de id: o Map fica com o primeiro registro da consulta.
     const recordsByAppt = new Map(records.map((r) => [r.appointmentId, r]))
 
-    const documents = await Document.query()
+    const documents = await Document.semPdf()
       .whereIn('appointment_id', apptIds)
       .orderBy('created_at', 'asc')
     const docsByAppt = new Map<number, Document[]>()

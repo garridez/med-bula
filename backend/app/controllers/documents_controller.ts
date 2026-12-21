@@ -37,7 +37,7 @@ export default class DocumentsController {
    * GET /api/documents?patientId=&appointmentId=&type=
    */
   async index({ request, auth }: HttpContext) {
-    const query = Document.query()
+    const query = Document.semPdf()
       .orderBy('created_at', 'desc')
       .preload('patient')
       .preload('doctor')

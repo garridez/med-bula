@@ -280,20 +280,35 @@ export async function enviarSinal(salaId: number, de: Quem, tipo: string, corpo:
 /** Recados do outro lado depois de `depois`, e se o outro está na sala. Marca quem leu como presente. */
 export async function lerSinais(salaId: number, quem: Quem, depois: number) {
   const coluna = quem === 'medico' ? 'medico_visto_em' : 'paciente_visto_em'
-  const s = (await db.rawQuery(`UPDATE tele_salas SET ${coluna} = now() WHERE id = ? RETURNING *`, [salaId])).rows[0]
+  // A presença é gravada no máximo a cada 3 s (a leitura vem a cada 1 s na
+  // conexão e a cada 2,5 s na chamada; "online" é visto há menos de 8 s).
+  // Menos escrita na linha da sala e menos disparo do gatilho de guarda.
+  const s = (
+    await db.rawQuery(
+      `WITH marca AS (
+         UPDATE tele_salas SET ${coluna} = now()
+          WHERE id = ? AND (${coluna} IS NULL OR ${coluna} < now() - interval '3 seconds')
+          RETURNING *
+       )
+       SELECT coalesce((SELECT row_to_json(marca) FROM marca), (SELECT row_to_json(t) FROM tele_salas t WHERE t.id = ?)) AS sala,
+              (SELECT max(id) FROM tele_sala_sinais WHERE sala_id = ?) AS ultimo`,
+      [salaId, salaId, salaId]
+    )
+  ).rows[0]
+  const sala = s.sala
   const outro = quem === 'medico' ? 'paciente' : 'medico'
   const r = await db.rawQuery(
     `SELECT id, tipo, corpo FROM tele_sala_sinais WHERE sala_id = ? AND de = ? AND id > ? ORDER BY id LIMIT 200`,
     [salaId, outro, Math.max(0, Math.floor(depois) || 0)]
   )
   // Para quem acaba de chegar: o último recado do próprio lado não importa; o do outro sim.
-  const ultimo = (await db.rawQuery(`SELECT max(id) AS m FROM tele_sala_sinais WHERE sala_id = ?`, [salaId])).rows[0].m
+  const ultimo = s.ultimo
   return {
     sinais: r.rows.map((x: any) => ({ id: Number(x.id), tipo: x.tipo as TipoSinal, corpo: x.corpo })),
     ultimoId: Number(ultimo ?? 0),
-    outroOnline: online(quem === 'medico' ? s.paciente_visto_em : s.medico_visto_em),
-    encerrada: !!s.encerrada_em,
-    escutaConsentida: !!s.escuta_consentida_em,
+    outroOnline: online(quem === 'medico' ? sala.paciente_visto_em : sala.medico_visto_em),
+    encerrada: !!sala.encerrada_em,
+    escutaConsentida: !!sala.escuta_consentida_em,
   }
 }
 
@@ -309,6 +324,14 @@ const STUN = [{ urls: ['stun:stun.cloudflare.com:3478'] }]
 export async function iceDaSala(salaId: number, quem: Quem) {
   const worker = String(env.get('TURN_WORKER_URL') ?? '').trim().replace(/\/+$/, '')
   if (!worker) return { iceServers: STUN, turn: null }
+  // Cada pedido grava um tíquete: sem freio, o link da sala encheria a tabela.
+  const recentes = (
+    await db.rawQuery(`SELECT count(*)::int AS n FROM tele_turn_tiquetes WHERE sala_id = ? AND quem = ? AND expira_em > now() - interval '8 minutes'`, [
+      salaId,
+      quem,
+    ])
+  ).rows[0].n
+  if (recentes >= 30) return { iceServers: STUN, turn: null }
   const tiquete = randomBytes(24).toString('base64url')
   await db.rawQuery(`INSERT INTO tele_turn_tiquetes (sala_id, quem, tiquete_hash, expira_em) VALUES (?, ?, ?, now() + interval '2 minutes')`, [
     salaId,

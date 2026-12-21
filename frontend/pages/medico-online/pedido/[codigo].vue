@@ -20,7 +20,7 @@ const ocupado = ref(false)
 const agora = ref(Date.now())
 const qr = ref('')
 const copiado = ref(false)
-let laco: ReturnType<typeof setInterval> | null = null
+let laco: ReturnType<typeof setTimeout> | null = null
 let relogio: ReturnType<typeof setInterval> | null = null
 
 const VIVOS = ['aberto', 'aceito', 'pago', 'em_atendimento']
@@ -39,7 +39,7 @@ async function carregar() {
     }
     if (antes && antes !== r.data.status && r.data.status === 'pago' && navigator.vibrate) navigator.vibrate(200)
     if (!VIVOS.includes(r.data.status) && laco) {
-      clearInterval(laco)
+      clearTimeout(laco)
       laco = null
     }
   } catch (e: any) {
@@ -79,14 +79,38 @@ async function cancelar() {
   }
 }
 
+/**
+ * Consulta o pedido enquanto ele está vivo: 3 s esperando médico ou Pix,
+ * 10 s depois de pago, 15 s com a aba escondida. Encerrado, para.
+ */
+let montada = true
+function girar() {
+  if (laco) clearTimeout(laco)
+  laco = null
+  if (!montada || !pedido.value || !VIVOS.includes(pedido.value.status)) return
+  const espera = document.visibilityState !== 'visible' ? 15_000 : ['pago', 'em_atendimento'].includes(pedido.value.status) ? 10_000 : 3000
+  laco = setTimeout(async () => {
+    await carregar()
+    girar()
+  }, espera)
+}
+function aoVoltar() {
+  if (document.visibilityState !== 'visible' || !pedido.value || !VIVOS.includes(pedido.value.status)) return
+  if (laco) clearTimeout(laco)
+  void carregar().then(girar)
+}
+onMounted(() => document.addEventListener('visibilitychange', aoVoltar))
+
 onMounted(async () => {
   if (!paciente.logado.value) return navigateTo('/medico-online')
   await carregar()
-  laco = setInterval(carregar, 3000)
+  girar()
   relogio = setInterval(() => (agora.value = Date.now()), 1000)
 })
 onBeforeUnmount(() => {
-  if (laco) clearInterval(laco)
+  montada = false
+  document.removeEventListener('visibilitychange', aoVoltar)
+  if (laco) clearTimeout(laco)
   if (relogio) clearInterval(relogio)
 })
 

@@ -133,9 +133,9 @@ export async function montarContexto(consulta: Appointment, medico: User, pacien
   const registros = ids.length ? await MedicalRecord.query().whereIn('appointment_id', ids).orderBy('id', 'desc') : []
   const porConsulta = new Map(registros.map((r) => [r.appointmentId, r]))
   const docs = ids.length
-    ? await Document.query().whereIn('appointment_id', ids).whereNot('status', 'cancelled').orderBy('created_at', 'asc')
+    ? await Document.semPdf().whereIn('appointment_id', ids).whereNot('status', 'cancelled').orderBy('created_at', 'asc')
     : []
-  const docsAtuais = await Document.query().where('appointment_id', consulta.id).whereNot('status', 'cancelled')
+  const docsAtuais = await Document.semPdf().where('appointment_id', consulta.id).whereNot('status', 'cancelled')
 
   const L: string[] = []
   const fontes: string[] = ['ficha do paciente']
@@ -232,7 +232,7 @@ export async function dicasParaEscuta(medico: User, paciente: Patient): Promise<
   colher(paciente.allergies)
   for (const d of paciente.diagnoses ?? []) colher(d.description)
 
-  const receitas = await Document.query()
+  const receitas = await Document.semPdf()
     .where('patient_id', paciente.id)
     .where('type', 'prescription')
     .whereNot('status', 'cancelled')

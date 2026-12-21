@@ -171,7 +171,8 @@ export function useRede() {
     sairDisponivel: () => api.delete<{ data: EstadoRede }>('/api/rede/disponibilidade'),
     pausar: () => api.post<{ data: EstadoRede }>('/api/rede/pausa', {}),
     retomar: () => api.delete<{ data: EstadoRede }>('/api/rede/pausa'),
-    ofertas: () => api.get<{ data: OfertaMedico[] }>('/api/rede/ofertas'),
+    /** `ativo: false`: o médico não está atendendo pela rede (a tela consulta bem menos). */
+    ofertas: () => api.get<{ data: OfertaMedico[]; ativo?: boolean }>('/api/rede/ofertas'),
     aceitarOferta: (id: number) => api.post<{ data: PedidoAceito }>(`/api/rede/ofertas/${id}/aceitar`, {}),
     recusarOferta: (id: number) => api.post(`/api/rede/ofertas/${id}/recusar`, {}),
     meusPedidos: () => api.get<{ data: PedidoDoMedico[] }>('/api/rede/pedidos'),

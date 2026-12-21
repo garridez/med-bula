@@ -33,6 +33,8 @@ import {
  * celular com código no WhatsApp; o resto exige a sessão 'pc_…'.
  * Tudo responde com Cache-Control private, no-store (middleware).
  */
+let vitrineCache: { ate: number; corpo: unknown } | null = null
+
 export default class PacienteController {
   private conta(ctx: HttpContext) {
     if (!ctx.paciente) throw new RedeErro(401, 'Entre de novo com o seu celular.', 'SESSAO')
@@ -52,8 +54,14 @@ export default class PacienteController {
    * pegar agora, para a primeira tela (antes do celular). Nada pessoal.
    */
   async vitrine() {
+    // Pública e chamada por toda tela de entrada (e, na etapa 7, pelo CTA do
+    // bula): guarda 15 s em memória. Preço novo e médico que fica disponível
+    // aparecem em até 15 s; o envio do pedido confere de novo na hora.
+    if (vitrineCache && vitrineCache.ate > Date.now()) return vitrineCache.corpo
     const [precos, disp, rede] = await Promise.all([precosVigentes(), disponibilidade(), lerConfiguracao('tele.rede')])
-    return { data: { precos, disponibilidade: disp, minutosOferta: rede.minutosOferta, minutosPagamento: rede.minutosPagamento } }
+    const corpo = { data: { precos, disponibilidade: disp, minutosOferta: rede.minutosOferta, minutosPagamento: rede.minutosPagamento } }
+    vitrineCache = { ate: Date.now() + 15_000, corpo }
+    return corpo
   }
 
   /** POST /api/paciente/codigo (público) */

@@ -86,6 +86,16 @@ export type DocumentPayload =
   | CertificatePayload
 
 export default class Document extends BaseModel {
+  /**
+   * Os dois PDFs em base64 moram na própria linha (centenas de KB cada).
+   * Lista que não serve o PDF usa esta consulta, que não os traz do banco.
+   */
+  static semPdf() {
+    const fora = new Set(['pdf_unsigned_base64', 'pdf_signed_base64'])
+    const colunas = [...this.$columnsDefinitions.values()].map((c) => c.columnName).filter((c) => !fora.has(c))
+    return this.query().select(colunas.map((c) => `documents.${c}`))
+  }
+
   static selfAssignPrimaryKey = true
   static table = 'documents'
 

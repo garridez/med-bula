@@ -67,6 +67,7 @@ export function useOfertas() {
     }
     try {
       const r = await rede.ofertas()
+      naRede = r.ativo !== false
       const novas = r.data.filter((o) => !conhecidas.has(o.ofertaId))
       for (const o of r.data) conhecidas.add(o.ofertaId)
       lista.value = r.data
@@ -97,9 +98,11 @@ export function useOfertas() {
     }
   }
 
+  let naRede = true
   function agendar() {
     if (!ligado) return
-    const espera = document.visibilityState === 'visible' ? 5000 : 15000
+    // Fora da rede: uma vez por minuto (basta para notar quando o admin aprovar ou o médico ficar disponível).
+    const espera = !naRede ? 60_000 : document.visibilityState === 'visible' ? 5000 : 15000
     laco = setTimeout(async () => {
       await carregar()
       agendar()

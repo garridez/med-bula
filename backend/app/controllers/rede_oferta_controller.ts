@@ -65,9 +65,14 @@ export default class RedeOfertaController {
     try {
       const user = ctx.auth.getUserOrFail()
       const m = (await db.rawQuery(`SELECT id, status FROM tele_medicos WHERE user_id = ?`, [user.id])).rows[0]
-      if (!m || m.status !== 'ativo') return { data: [] }
-      await db.rawQuery(`UPDATE tele_medicos SET presenca_em = now() WHERE id = ?`, [m.id])
-      return { data: await ofertasAbertas(Number(m.id)) }
+      // Fora da rede (ou pausado): a tela passa a consultar a cada minuto.
+      if (!m || m.status !== 'ativo') return { data: [], ativo: false }
+      // Presença só ordena quem recebe a oferta: basta gravar a cada 30 s.
+      await db.rawQuery(
+        `UPDATE tele_medicos SET presenca_em = now() WHERE id = ? AND (presenca_em IS NULL OR presenca_em < now() - interval '30 seconds')`,
+        [m.id]
+      )
+      return { data: await ofertasAbertas(Number(m.id)), ativo: true }
     } catch (e) {
       return responderErro(ctx, e)
     }

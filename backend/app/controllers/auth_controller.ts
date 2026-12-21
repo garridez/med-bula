@@ -2,6 +2,13 @@ import { DateTime } from 'luxon'
 import vine from '@vinejs/vine'
 import type { HttpContext } from '@adonisjs/core/http'
 import User from '#models/user'
+import { ipDe } from '#services/rede/comum'
+import { falhas, limpar, registrarFalha } from '#services/tentativas'
+
+/** Força bruta: 8 senhas erradas por e-mail ou 40 por IP em 15 minutos. */
+const JANELA_MS = 15 * 60_000
+const POR_EMAIL = 8
+const POR_IP = 40
 
 const loginValidator = vine.compile(
   vine.object({
@@ -16,13 +23,24 @@ export default class AuthController {
    */
   async login({ request, response }: HttpContext) {
     const { email, password } = await request.validateUsing(loginValidator)
+    const chaveEmail = email.toLowerCase()
+    const ip = ipDe(request)
+    if (falhas('login-email', chaveEmail) >= POR_EMAIL || falhas('login-ip', ip) >= POR_IP) {
+      return response.tooManyRequests({
+        code: 'MUITAS_TENTATIVAS',
+        error: 'Muitas tentativas de entrar. Espere 15 minutos ou peça uma senha nova ao suporte do med.bula.',
+      })
+    }
 
     let user: User
     try {
       user = await User.verifyCredentials(email, password)
     } catch {
+      registrarFalha('login-email', chaveEmail, JANELA_MS)
+      registrarFalha('login-ip', ip, JANELA_MS)
       return response.unauthorized({ error: 'E-mail ou senha incorretos.' })
     }
+    limpar('login-email', chaveEmail)
 
     if (!user.isActive) {
       return response.forbidden({ error: 'Usuário inativo' })

@@ -373,13 +373,13 @@ async function verificarSala() {
 // ---- Ouvir com IA (botão do topo) ----
 const iaAtiva = ref(false)
 const podeOuvir = ref(false)
-onMounted(async () => {
+let iaPronta: Promise<void> = Promise.resolve()
+onMounted(() => {
   podeOuvir.value = escutaDisponivel()
-  try {
-    iaAtiva.value = (await iaApi.status()).data.ativa
-  } catch {
-    iaAtiva.value = false
-  }
+  iaPronta = iaApi
+    .status()
+    .then((r) => void (iaAtiva.value = r.data.ativa))
+    .catch(() => void (iaAtiva.value = false))
 })
 async function ouvirComIa() {
   if (escuta.ativa || escuta.estado === 'pedindo') return
@@ -393,6 +393,8 @@ let escutaAutomaticaFeita = false
 async function aoMudarFonte(f: Parameters<typeof escuta.definirFonte>[0]) {
   await escuta.definirFonte(f)
   if (!f || escutaAutomaticaFeita) return
+  // A chamada pode conectar antes de a tela saber se a IA está ligada.
+  await iaPronta
   if (!iaAtiva.value || !podeOuvir.value || encerrada.value || travado.value) return
   if (escuta.ativa || escuta.estado !== 'parada') return
   escutaAutomaticaFeita = true

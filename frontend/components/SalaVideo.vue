@@ -44,6 +44,8 @@ async function abrir() {
   }
 }
 async function atualizar() {
+  // Aba escondida: o estado do painel pode esperar (a chamada segue pelo WebRTC).
+  if (document.visibilityState !== 'visible') return
   try {
     const r = (await salaApi.mostrar()).data
     if (r) sala.value = r

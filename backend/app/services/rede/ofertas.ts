@@ -95,14 +95,21 @@ export async function avisarOfertas(pedido: any, envios: Array<{ ofertaId: numbe
   const pessoa = (await db.rawQuery(`SELECT nascimento FROM plat_pessoas WHERE id = ?`, [pedido.pessoa_id])).rows[0]
   const idade = idadeDe(pessoa?.nascimento)
   const minutos = Math.max(1, Math.round((new Date(pedido.oferta_expira_em).getTime() - Date.now()) / 60_000))
-  for (const e of envios) {
-    const cel = (
-      await db.rawQuery(`SELECT u.phone FROM tele_medicos m JOIN users u ON u.id = m.user_id WHERE m.id = ?`, [e.medicoId])
-    ).rows[0]?.phone
-    const to = String(cel ?? '').replace(/\D+/g, '')
+  // Os celulares numa consulta só, e os envios em paralelo (6 por vez): o
+  // primeiro que aceita leva, então o 30º médico não pode receber segundos
+  // depois do 1º só por estar no fim da fila.
+  const fones = new Map<number, string>(
+    (
+      await db.rawQuery(`SELECT m.id, u.phone FROM tele_medicos m JOIN users u ON u.id = m.user_id WHERE m.id = ANY(?)`, [
+        envios.map((e) => e.medicoId),
+      ])
+    ).rows.map((x: any) => [Number(x.id), String(x.phone ?? '')])
+  )
+  const enviarUma = async (e: { ofertaId: number; medicoId: number; token: string }) => {
+    const to = String(fones.get(e.medicoId) ?? '').replace(/\D+/g, '')
     if (!/^\d{10,11}$/.test(to)) {
       await db.rawQuery(`UPDATE tele_ofertas SET envio_status = 'erro_envio' WHERE id = ?`, [e.ofertaId])
-      continue
+      return
     }
     const r = await enviarTemplate({
       to: `55${to}`,
@@ -124,6 +131,14 @@ export async function avisarOfertas(pedido: any, envios: Array<{ ofertaId: numbe
     ])
     if (!r.ok) logger.warn({ oferta: e.ofertaId, meta: r.codigo, titulo: r.titulo }, '[rede] WhatsApp da oferta não saiu')
   }
+  const fila = [...envios]
+  await Promise.all(
+    Array.from({ length: Math.min(6, fila.length) }, async () => {
+      for (let e = fila.shift(); e; e = fila.shift()) {
+        await enviarUma(e).catch((err) => logger.warn({ oferta: e!.ofertaId, erro: err?.message }, '[rede] WhatsApp da oferta falhou'))
+      }
+    })
+  )
 }
 
 /** O que o médico vê de uma oferta (nunca a queixa). */
@@ -153,7 +168,7 @@ export async function ofertasAbertas(medicoId: number) {
     [medicoId]
   )
   if (r.rows.length) {
-    await db.rawQuery(`UPDATE tele_ofertas SET painel_entregue_em = coalesce(painel_entregue_em, now()) WHERE id = ANY(?)`, [
+    await db.rawQuery(`UPDATE tele_ofertas SET painel_entregue_em = now() WHERE id = ANY(?) AND painel_entregue_em IS NULL`, [
       r.rows.map((x: any) => x.oferta_id),
     ])
   }

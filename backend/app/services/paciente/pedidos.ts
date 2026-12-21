@@ -422,12 +422,20 @@ export async function qrDoPedido(contaId: number, codigo: string) {
   return img
 }
 
+/** Última tentativa de criar a cobrança pela tela do paciente, por pedido. */
+const tentativaDeCobranca = new Map<number, number>()
+
 export async function pedidoDoPaciente(contaId: number, codigo: string) {
   let p = await pedidoDaConta(db, contaId, codigo)
-  // Aceito sem nenhuma cobrança (a criação no aceite falhou): tenta já.
+  // Aceito sem nenhuma cobrança (a criação no aceite falhou): tenta já. A tela
+  // consulta a cada 3 s; com a Efí fora, uma tentativa a cada 30 s por pedido
+  // basta (o varredor também tenta).
   if (p.status === 'aceito') {
     const tem = (await db.rawQuery(`SELECT 1 FROM tele_cobrancas WHERE pedido_id = ? LIMIT 1`, [p.id])).rows[0]
-    if (!tem && new Date(p.pagamento_expira_em).getTime() - Date.now() > 60_000) {
+    const ultima = tentativaDeCobranca.get(Number(p.id)) ?? 0
+    if (!tem && Date.now() - ultima > 30_000 && new Date(p.pagamento_expira_em).getTime() - Date.now() > 60_000) {
+      tentativaDeCobranca.set(Number(p.id), Date.now())
+      for (const [k, v] of tentativaDeCobranca) if (Date.now() - v > 10 * 60_000) tentativaDeCobranca.delete(k)
       await criarCobranca(Number(p.id)).catch((e) => logger.warn({ pedido: p.id, erro: e?.message }, '[paciente] cobrança não criada'))
       p = await pedidoDaConta(db, contaId, codigo)
     }

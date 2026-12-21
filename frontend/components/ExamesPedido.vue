@@ -14,7 +14,9 @@ const exames = useExames()
 const aviso = useAviso()
 const confirmar = useConfirmar()
 
-const itens = computed(() => props.modelValue.filter((i) => i.name.trim() || i.tuss))
+// A lista é a do pai, inteira: um exame sem nome não some enquanto o médico
+// reescreve; quem emite descarta os sem nome.
+const itens = computed(() => props.modelValue)
 function trocar(novos: ExamItem[]) {
   emit('update:modelValue', novos)
 }

@@ -406,7 +406,7 @@ export default class IaController {
     const { rascunho } = await request.validateUsing(painelIaValidator)
     const cfg = iaConfig()
 
-    const docs = await Document.query().where('appointment_id', consulta.id).whereNot('status', 'cancelled')
+    const docs = await Document.semPdf().where('appointment_id', consulta.id).whereNot('status', 'cancelled')
     const itens: ItemDeReceita[] = [
       ...(rascunho ?? []).filter((t) => t.trim()).map((texto) => ({ texto, origem: 'rascunho' as const })),
       ...itensDeReceita(docs),
@@ -417,7 +417,7 @@ export default class IaController {
     // então só lembra o médico de conferir.
     if (!ENCERRADA.includes(consulta.status)) {
       const desde = consulta.scheduledAt.minus({ days: 180 }).toSQL()!
-      const pedido = await Document.query()
+      const pedido = await Document.semPdf()
         .where('patient_id', consulta.patientId)
         .where('clinic_id', consulta.clinicId)
         .where('type', 'exam_request')
