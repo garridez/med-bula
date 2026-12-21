@@ -81,6 +81,8 @@ export interface PedidoPaciente {
   devolucao: { status: string; devolvidaEm: string | null } | null
   /** Link da sala de vídeo, quando o médico já abriu. */
   sala: string | null
+  /** Orientação do médico ao encerrar a consulta. */
+  desfecho?: 'resolvido' | 'presencial' | null
   alarme: { titulo: string; texto: string; autolesao: string | null; itens: string[] } | null
   criadoEm: string | null
   enviadoEm: string | null

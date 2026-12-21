@@ -114,6 +114,10 @@ export const configRedeValidator = vine.compile(
     toleranciaFaltaMin: vine.number().withoutDecimals().optional(),
     remarcacoesMax: vine.number().withoutDecimals().optional(),
     averiguacaoDiasAlerta: vine.number().withoutDecimals().optional(),
+    minutosOfertaArea: vine.number().withoutDecimals().optional(),
+    medicoEntraEmMin: vine.number().withoutDecimals().optional(),
+    videoAberto: vine.boolean().optional(),
+    escritaAberta: vine.boolean().optional(),
   })
 )
 
@@ -168,5 +172,31 @@ export const testeCobrancaValidator = vine.compile(
 export const testeCreditoValidator = vine.compile(
   vine.object({
     medicoId: vine.number().withoutDecimals().positive(),
+  })
+)
+
+/** Áreas em que o médico quer receber pedido (códigos da lista do CFM) e se atende clínica geral. */
+export const areasValidator = vine.compile(
+  vine.object({
+    areas: vine.array(vine.string().trim().maxLength(60)).maxLength(10),
+    atendeGeral: vine.boolean(),
+  })
+)
+
+export const concluirPedidoValidator = vine.compile(vine.object({ desfecho: vine.enum(['resolvido', 'presencial']) }))
+
+export const decidirAusenciaValidator = vine.compile(
+  vine.object({
+    decisao: vine.enum(['liberar', 'devolver', 'remarcar']),
+    motivo: vine.string().trim().minLength(5).maxLength(300),
+    quando: vine.date({ formats: { utc: true } }).optional(),
+  })
+)
+
+/** Lista de médicos para o convite em massa (CSV exportado do bula). */
+export const importarConvitesValidator = vine.compile(
+  vine.object({
+    csv: vine.string().minLength(10).maxLength(600_000),
+    validadeDias: vine.number().withoutDecimals().min(7).max(60).optional(),
   })
 )

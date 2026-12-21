@@ -372,8 +372,12 @@ export function useEscuta(consultaId: () => number) {
     }
   }
 
-  /** Liga a escuta. `consentimento` é a confirmação do médico de que o paciente autorizou. */
-  async function iniciar(consentimento: boolean): Promise<boolean> {
+  /**
+   * Liga a escuta. `consentimento` é a confirmação do médico de que o paciente autorizou.
+   * `automatica`: ligou pela preferência do médico ao iniciar o atendimento, sem clique
+   * (fica separado na trilha).
+   */
+  async function iniciar(consentimento: boolean, opcoes: { automatica?: boolean } = {}): Promise<boolean> {
     if (estado.value !== 'parada') return false
     erro.value = null
     aviso.value = null
@@ -403,7 +407,10 @@ export function useEscuta(consultaId: () => number) {
     // A tela saiu enquanto o navegador pedia a permissão: não grava nada.
     if (morta) return desistir(null)
     try {
-      const res = await api.post<{ data: SessaoEscuta }>(`/api/ia/consultas/${consultaId()}/escuta`, { consentimento: true })
+      const res = await api.post<{ data: SessaoEscuta }>(
+        `/api/ia/consultas/${consultaId()}/escuta`,
+        opcoes.automatica ? { consentimento: true, automatica: true } : { consentimento: true }
+      )
       sessao = res.data
     } catch (e: any) {
       return desistir(mensagemErro(e, 'Não foi possível ligar a escuta.'))

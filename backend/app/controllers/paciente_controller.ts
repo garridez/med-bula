@@ -59,7 +59,15 @@ export default class PacienteController {
     // aparecem em até 15 s; o envio do pedido confere de novo na hora.
     if (vitrineCache && vitrineCache.ate > Date.now()) return vitrineCache.corpo
     const [precos, disp, rede] = await Promise.all([precosVigentes(), disponibilidade(), lerConfiguracao('tele.rede')])
-    const corpo = { data: { precos, disponibilidade: disp, minutosOferta: rede.minutosOferta, minutosPagamento: rede.minutosPagamento } }
+    const corpo = {
+      data: {
+        precos,
+        disponibilidade: disp,
+        modalidades: { video: rede.videoAberto, escrita: rede.escritaAberta },
+        minutosOferta: rede.minutosOferta,
+        minutosPagamento: rede.minutosPagamento,
+      },
+    }
     vitrineCache = { ate: Date.now() + 15_000, corpo }
     return corpo
   }

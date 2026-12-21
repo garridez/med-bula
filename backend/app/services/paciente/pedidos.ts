@@ -3,7 +3,9 @@ import db from '@adonisjs/lucid/services/db'
 import logger from '@adonisjs/core/services/logger'
 import { lerConfiguracao } from '#services/configuracoes'
 import { comoAtor, iso, precosVigentes, RedeErro } from '#services/rede/comum'
-import { avisarOfertas, criarOfertas, disponibilidade, medicosElegiveis } from '#services/rede/ofertas'
+import { avisarOfertas, criarOfertas, disponibilidade, elegiveisComArea } from '#services/rede/ofertas'
+import { triar } from '#services/rede/triagem'
+import { especialidadePorCodigo } from '#utils/especialidades_cfm'
 import { criarCobranca, qrDaCobranca, removerCobranca } from '#services/dinheiro/cobrancas'
 import { storage, storageKeys } from '#services/storage_service'
 import { cpfValido, somenteDigitos } from '#utils/documentos'
@@ -95,6 +97,7 @@ export async function eu(contaId: number) {
     pedidoVivo: vivo ? { codigo: vivo.codigo, status: vivo.status } : null,
     precos,
     disponibilidade: disp,
+    modalidades: { video: rede.videoAberto, escrita: rede.escritaAberta },
     regras: { minutosOferta: rede.minutosOferta, minutosPagamento: rede.minutosPagamento, maxFotos: 8, maxFotoMb: 10 },
     alarmes: { versao: ALARMES_VERSAO, itens: ALARMES, orientacao: ORIENTACAO_ALARME },
     consentimentos: { versao: CONSENTIMENTOS_VERSAO, itens: CONSENTIMENTOS },
@@ -193,6 +196,10 @@ export async function comecarPedido(
   dados: { pessoaId: number; modalidade: 'video' | 'escrita'; alarmes: string[]; origem?: Origem }
 ) {
   const alarmes = [...new Set((dados.alarmes ?? []).filter((a) => CODIGOS_ALARME.has(a)))]
+  const redeCfg = await lerConfiguracao('tele.rede')
+  if (!(dados.modalidade === 'video' ? redeCfg.videoAberto : redeCfg.escritaAberta)) {
+    throw new RedeErro(409, 'Esta modalidade não está disponível no momento.', 'MODALIDADE_FECHADA')
+  }
   return db.transaction(async (trx) => {
     await comoAtor(trx, 'paciente', contaId, null)
     const pessoa = (await trx.rawQuery(`SELECT id FROM plat_pessoas WHERE id = ? AND conta_id = ? AND ativo`, [dados.pessoaId, contaId])).rows[0]
@@ -338,19 +345,35 @@ export async function enviarPedido(contaId: number, codigo: string, dados: { con
     throw new RedeErro(422, 'Para enviar, é preciso concordar com os três pontos.', 'CONSENTIMENTOS')
   }
   const rede = await lerConfiguracao('tele.rede')
+  // Triagem por IA antes da transação (pode levar alguns segundos e nunca
+  // segura o pedido: falha ou demora vira clínica geral).
+  const previa = await pedidoDaConta(db, contaId, codigo)
+  if (previa.status !== 'rascunho') throw new RedeErro(409, 'O pedido já foi enviado.', 'JA_ENVIADO')
+  if (!previa.queixa || previa.queixa.trim().length < 10) throw new RedeErro(422, 'Conte em poucas palavras o que está sentindo.', 'QUEIXA')
+  const pessoaDaTriagem = (await db.rawQuery(`SELECT nome, nascimento, sexo FROM plat_pessoas WHERE id = ?`, [previa.pessoa_id])).rows[0]
+  const triagem = await triar(previa.queixa, pessoaDaTriagem ?? {})
   const resultado = await db.transaction(async (trx) => {
     await comoAtor(trx, 'paciente', contaId, null)
     const p = await pedidoDaConta(trx, contaId, codigo, true)
     if (p.status !== 'rascunho') throw new RedeErro(409, 'O pedido já foi enviado.', 'JA_ENVIADO')
     if (!p.queixa || p.queixa.trim().length < 10) throw new RedeErro(422, 'Conte em poucas palavras o que está sentindo.', 'QUEIXA')
+    if (!(p.modalidade === 'video' ? rede.videoAberto : rede.escritaAberta)) {
+      throw new RedeErro(409, 'Esta modalidade não está disponível no momento.', 'MODALIDADE_FECHADA')
+    }
+    // A queixa mudou entre a triagem e o envio: a área lida não vale.
+    const area = p.queixa === previa.queixa ? triagem : { especialidade: null, origem: 'padrao' as const, modelo: null }
     const titular = (await trx.rawQuery(`SELECT cpf FROM plat_pessoas WHERE conta_id = ? AND titular`, [contaId])).rows[0]
     if (!titular?.cpf) throw new RedeErro(422, 'Informe o seu CPF antes de enviar (vai no Pix).', 'CPF')
     const preco = (await precosVigentes(trx))[p.modalidade as 'video' | 'escrita']
     if (!preco) throw new RedeErro(503, 'Esta modalidade ainda não está disponível.', 'SEM_PRECO')
-    const medicos = await medicosElegiveis(p.modalidade, trx)
-    if (!medicos.length) {
+    const elegiveis = await elegiveisComArea(p.modalidade, area.especialidade, trx)
+    if (!elegiveis.length) {
       throw new RedeErro(409, 'Nenhum médico disponível agora para esta modalidade. Nada foi cobrado.', 'SEM_MEDICO_AGORA')
     }
+    // Primeiro quem atende a área; sem ninguém da área disponível, já vai a todos.
+    const daArea = elegiveis.filter((m) => m.naArea).map((m) => m.id)
+    const paraTodos = daArea.length === 0
+    const medicos = paraTodos ? elegiveis.map((m) => m.id) : daArea
     const ipH = hashIp(ip)
     for (const tipo of exigidos) {
       await trx.rawQuery(`INSERT INTO tele_consentimentos (pedido_id, tipo, versao, ip_hash) VALUES (?, ?, ?, ?)`, [p.id, tipo, CONSENTIMENTOS_VERSAO, ipH])
@@ -360,9 +383,22 @@ export async function enviarPedido(contaId: number, codigo: string, dados: { con
       aberto = (
         await trx.rawQuery(
           `UPDATE tele_pedidos SET status = 'aberto', preco_id = ?, honorario_centavos = ?, taxa_centavos = ?, total_centavos = ?,
-                  oferta_expira_em = now() + make_interval(mins => ?)
+                  oferta_expira_em = now() + make_interval(mins => ?),
+                  especialidade = ?, triagem_origem = ?, triagem_modelo = ?, triagem_em = now(),
+                  oferta_geral_em = CASE WHEN ? THEN now() END
             WHERE id = ? RETURNING *`,
-          [preco.id, preco.honorarioCentavos, preco.taxaCentavos, preco.totalCentavos, rede.minutosOferta, p.id]
+          [
+            preco.id,
+            preco.honorarioCentavos,
+            preco.taxaCentavos,
+            preco.totalCentavos,
+            rede.minutosOferta,
+            area.especialidade,
+            area.origem,
+            area.modelo ? area.modelo.slice(0, 80) : null,
+            paraTodos,
+            p.id,
+          ] as any[]
         )
       ).rows[0]
     } catch (e: any) {
@@ -371,7 +407,7 @@ export async function enviarPedido(contaId: number, codigo: string, dados: { con
       }
       throw e
     }
-    const envios = await criarOfertas(trx, aberto, medicos)
+    const envios = await criarOfertas(trx, aberto, medicos, paraTodos ? 2 : 1)
     return { aberto, envios }
   })
   logger.info({ pedido: resultado.aberto.id, ofertas: resultado.envios.length }, '[paciente] pedido enviado')
@@ -422,6 +458,14 @@ export async function qrDoPedido(contaId: number, codigo: string) {
   return img
 }
 
+/** Nome da especialidade principal do médico, só quando ele tem RQE dela. */
+function especialidadeComRqe(lista: unknown): string | null {
+  const l = Array.isArray(lista) ? (lista as Array<{ codigo: string; rqe: string | null; principal: boolean }>) : []
+  const comRqe = l.filter((e) => e && String(e.rqe ?? '').trim())
+  const e = comRqe.find((x) => x.principal) ?? comRqe[0]
+  return e ? (especialidadePorCodigo(e.codigo)?.nome ?? null) : null
+}
+
 /** Última tentativa de criar a cobrança pela tela do paciente, por pedido. */
 const tentativaDeCobranca = new Map<number, number>()
 
@@ -447,7 +491,7 @@ export async function pedidoDoPaciente(contaId: number, codigo: string) {
   const medico = p.medico_id
     ? (
         await db.rawQuery(
-          `SELECT u.full_name, u.crm, u.crm_uf, u.specialty FROM tele_medicos m JOIN users u ON u.id = m.user_id WHERE m.id = ?`,
+          `SELECT u.full_name, u.crm, u.crm_uf, u.especialidades FROM tele_medicos m JOIN users u ON u.id = m.user_id WHERE m.id = ?`,
           [p.medico_id]
         )
       ).rows[0]
@@ -488,7 +532,8 @@ export async function pedidoDoPaciente(contaId: number, codigo: string) {
     ofertas,
     ofertaExpiraEm: iso(p.oferta_expira_em),
     pagamentoExpiraEm: iso(p.pagamento_expira_em),
-    medico: medico ? { nome: medico.full_name, crm: medico.crm, crmUf: medico.crm_uf, especialidade: medico.specialty ?? null } : null,
+    // "Especialista" só aparece ao paciente com RQE registrado (CFM 2.336/2023).
+    medico: medico ? { nome: medico.full_name, crm: medico.crm, crmUf: medico.crm_uf, especialidade: especialidadeComRqe(medico.especialidades) } : null,
     pix:
       cob && p.status === 'aceito'
         ? { status: cob.status, copiaCola: cob.status === 'ativa' ? cob.copia_cola : null, expiraEm: iso(cob.expira_em) }
@@ -505,6 +550,8 @@ export async function pedidoDoPaciente(contaId: number, codigo: string) {
           }
         : null,
     sala,
+    /** Orientação do médico ao encerrar: 'resolvido' ou 'presencial'. */
+    desfecho: p.status === 'concluido' && ['resolvido', 'presencial'].includes(p.desfecho) ? (p.desfecho as string) : null,
     devolucao: devolucao ? { status: devolucao.status, devolvidaEm: devolucao.status === 'devolvido' ? iso(devolucao.concluida_em) : null } : null,
     alarme: alarmes.length
       ? {
@@ -552,7 +599,10 @@ export async function pedidosDaConta(contaId: number) {
  * sem atendimento saem depois de 30 dias (decisão de 19/12).
  */
 export async function varrerPedidos() {
-  const { encerrarSemMedico } = await import('#services/rede/ofertas')
+  const { encerrarSemMedico, abrirOfertasParaTodos } = await import('#services/rede/ofertas')
+  await abrirOfertasParaTodos().catch((e) => logger.warn({ erro: e?.message }, '[paciente] segunda onda falhou'))
+  const { varrerMedicosAusentes } = await import('#services/rede/atendimento')
+  await varrerMedicosAusentes().catch((e) => logger.warn({ erro: e?.message }, '[paciente] falta de médico não varrida'))
   const vencidos = (await db.rawQuery(`SELECT id FROM tele_pedidos WHERE status = 'aberto' AND oferta_expira_em <= now() LIMIT 50`)).rows
   for (const v of vencidos) {
     await encerrarSemMedico(Number(v.id)).catch((e) => logger.warn({ pedido: v.id, erro: e?.message }, '[paciente] sem médico falhou'))

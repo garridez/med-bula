@@ -1,3 +1,4 @@
+import { pedidoVivoDaConsulta } from '#services/rede/atendimento'
 import { DateTime } from 'luxon'
 import type { HttpContext } from '@adonisjs/core/http'
 import Appointment from '#models/appointment'
@@ -215,6 +216,20 @@ export default class AppointmentsController {
     const appointment = await query.first()
     if (!appointment) {
       return response.notFound({ error: 'Consulta não encontrada' })
+    }
+
+    // Consulta de pedido do bula em andamento: encerrar, cancelar ou marcar
+    // falta passa pelo fluxo do pedido (desfecho, honorário, devolução).
+    if (
+      data.status &&
+      ['completed', 'cancelled', 'no_show'].includes(data.status) &&
+      data.status !== appointment.status &&
+      (await pedidoVivoDaConsulta(appointment.id))
+    ) {
+      return response.conflict({
+        code: 'PEDIDO_BULA',
+        error: 'Esta consulta veio de um pedido do bula. Finalize pela tela da consulta, informando o desfecho.',
+      })
     }
 
     const erroVinculo = await vinculoInvalido(appointment.clinicId, {

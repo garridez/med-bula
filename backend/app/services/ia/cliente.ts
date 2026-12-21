@@ -67,7 +67,8 @@ export function iaConfig(): IaConfig {
     escutaTrechoS: Math.min(60, Math.max(3, env.get('IA_ESCUTA_TRECHO_S') || 40)),
     modeloVivo: (env.get('IA_VIVO_MODEL') ?? '').trim() || 'gpt-live-transcribe',
     vivoDelay: ['minimal', 'low', 'medium', 'high', 'xhigh'].includes((env.get('IA_VIVO_DELAY') ?? '').trim()) ? (env.get('IA_VIVO_DELAY') as string).trim() : 'medium',
-    parcialS: Math.min(600, Math.max(5, env.get('IA_ESCUTA_PARCIAL_S') || 60)),
+    // De quanto em quanto tempo o SOAP é refeito durante a escuta (só com fala nova).
+    parcialS: Math.min(600, Math.max(5, env.get('IA_ESCUTA_PARCIAL_S') || 12)),
   }
 }
 

@@ -12,6 +12,8 @@ export interface ConfigEscuta {
   modo: 'vivo' | 'trechos'
   /** Organizar o SOAP durante a consulta, sem esperar o médico encerrar. */
   soapAoVivo: boolean
+  /** A escuta sugere ganchos de conversa (assunto pessoal que o paciente contou). O médico ainda pode desligar os dele. */
+  ganchos: boolean
 }
 
 /**
@@ -39,6 +41,13 @@ export interface ConfigRede {
   remarcacoesMax: number
   /** Dias com dinheiro retido em averiguação antes do alerta ao admin. */
   averiguacaoDiasAlerta: number
+  /** Minutos em que a oferta fica só com os médicos da área, antes de abrir para todos. */
+  minutosOfertaArea: number
+  /** Minutos que o médico tem para entrar na sala depois do Pix; passou, o paciente é reembolsado. */
+  medicoEntraEmMin: number
+  /** Modalidades que o paciente pode pedir (o CTA lança só com vídeo). */
+  videoAberto: boolean
+  escritaAberta: boolean
 }
 
 const PADRAO_REDE: ConfigRede = {
@@ -52,10 +61,17 @@ const PADRAO_REDE: ConfigRede = {
   toleranciaFaltaMin: 10,
   remarcacoesMax: 1,
   averiguacaoDiasAlerta: 3,
+  minutosOfertaArea: 3,
+  medicoEntraEmMin: 10,
+  videoAberto: true,
+  escritaAberta: false,
 }
 
 /** Limites de cada número da rede (o admin não grava fora deles). */
-export const LIMITES_REDE: Record<Exclude<keyof ConfigRede, 'pixValidacaoAtiva' | 'modoRepassePadrao'>, [number, number]> = {
+export const LIMITES_REDE: Record<
+  Exclude<keyof ConfigRede, 'pixValidacaoAtiva' | 'modoRepassePadrao' | 'videoAberto' | 'escritaAberta'>,
+  [number, number]
+> = {
   disponibilidadeMaxHoras: [1, 12],
   escritasAbertasMax: [1, 20],
   minutosOferta: [2, 60],
@@ -64,6 +80,8 @@ export const LIMITES_REDE: Record<Exclude<keyof ConfigRede, 'pixValidacaoAtiva' 
   toleranciaFaltaMin: [3, 30],
   remarcacoesMax: [0, 3],
   averiguacaoDiasAlerta: [1, 30],
+  minutosOfertaArea: [1, 30],
+  medicoEntraEmMin: [3, 60],
 }
 
 /**
@@ -104,7 +122,7 @@ export const LIMITES_DINHEIRO: Record<Exclude<keyof ConfigDinheiro, 'envioAutoma
 }
 
 const PADROES = {
-  'ia.escuta': { modo: 'vivo', soapAoVivo: true } as ConfigEscuta,
+  'ia.escuta': { modo: 'vivo', soapAoVivo: true, ganchos: true } as ConfigEscuta,
   'tele.rede': PADRAO_REDE,
   'tele.dinheiro': PADRAO_DINHEIRO,
 }
@@ -119,6 +137,7 @@ function normalizar<K extends Chave>(chave: K, bruto: any): (typeof PADROES)[K] 
     return {
       modo: bruto?.modo === 'trechos' ? 'trechos' : bruto?.modo === 'vivo' ? 'vivo' : padrao.modo,
       soapAoVivo: typeof bruto?.soapAoVivo === 'boolean' ? bruto.soapAoVivo : padrao.soapAoVivo,
+      ganchos: typeof bruto?.ganchos === 'boolean' ? bruto.ganchos : padrao.ganchos,
     } as (typeof PADROES)[K]
   }
   if (chave === 'tele.rede') {
@@ -126,6 +145,8 @@ function normalizar<K extends Chave>(chave: K, bruto: any): (typeof PADROES)[K] 
     const r: ConfigRede = {
       ...p,
       pixValidacaoAtiva: typeof bruto?.pixValidacaoAtiva === 'boolean' ? bruto.pixValidacaoAtiva : p.pixValidacaoAtiva,
+      videoAberto: typeof bruto?.videoAberto === 'boolean' ? bruto.videoAberto : p.videoAberto,
+      escritaAberta: typeof bruto?.escritaAberta === 'boolean' ? bruto.escritaAberta : p.escritaAberta,
       modoRepassePadrao: ['imediato', 'semanal', 'mensal'].includes(bruto?.modoRepassePadrao)
         ? bruto.modoRepassePadrao
         : p.modoRepassePadrao,

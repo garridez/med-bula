@@ -74,6 +74,37 @@ const enviados30 = computed(() => Object.entries(contagem.value).filter(([s]) =>
 
 const aberto = ref<PedidoAdminDetalhe | null>(null)
 const abrindo = ref(false)
+
+// ---- averiguação: o paciente não entrou na sala e o honorário está retido ----
+const decisao = reactive({ qual: 'remarcar' as 'remarcar' | 'liberar' | 'devolver', motivo: '', quando: '' })
+const decidindo = ref(false)
+const TEXTO_DECISAO: Record<string, string> = {
+  remarcar: 'Nova consulta com o mesmo médico, sem novo pagamento. Avise os dois: o link novo fica na tela do pedido do paciente e a consulta entra na agenda do médico. Não sai aviso automático.',
+  liberar: 'O paciente faltou sem justificativa: o honorário vai para o médico.',
+  devolver: 'O valor volta para o paciente por Pix e o crédito do médico é cancelado.',
+}
+async function decidirAusencia() {
+  if (!aberto.value) return
+  if (decisao.motivo.trim().length < 5) return aviso.erro('Escreva o motivo da decisão.')
+  if (decisao.qual === 'remarcar' && !decisao.quando) return aviso.erro('Informe a nova data e hora.')
+  decidindo.value = true
+  try {
+    await api.decidirAusencia(aberto.value.codigo, {
+      decisao: decisao.qual,
+      motivo: decisao.motivo.trim(),
+      quando: decisao.qual === 'remarcar' ? new Date(decisao.quando).toISOString() : undefined,
+    })
+    aviso.sucesso('Decisão registrada.')
+    decisao.motivo = ''
+    decisao.quando = ''
+    aberto.value = (await api.pedido(aberto.value.codigo)).data
+    await carregar()
+  } catch (e: any) {
+    aviso.erro(mensagemErro(e))
+  } finally {
+    decidindo.value = false
+  }
+}
 async function abrir(p: PedidoAdmin) {
   abrindo.value = true
   try {
@@ -183,6 +214,28 @@ async function abrir(p: PedidoAdmin) {
             </span>
           </div>
         </div>
+        <form v-if="aberto.status === 'paciente_ausente'" class="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3" data-averiguacao @submit.prevent="decidirAusencia">
+          <div>
+            <h3 class="text-[14px] font-bold text-slate-900">Averiguação: o paciente não entrou na sala</h3>
+            <p class="text-[13px] text-slate-600">O honorário está retido. Fale com o paciente e registre a decisão. Ela fica na trilha com o seu nome.</p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <label v-for="q in (['remarcar', 'liberar', 'devolver'] as const)" :key="q" class="flex items-center gap-2 rounded-lg border bg-white px-3 min-h-[44px] cursor-pointer text-[13.5px] font-semibold" :class="decisao.qual === q ? 'border-bula-500 text-bula-800' : 'border-slate-200 text-slate-700'">
+              <input v-model="decisao.qual" type="radio" :value="q" class="accent-bula-600" />
+              {{ q === 'remarcar' ? 'Remarcar' : q === 'liberar' ? 'Liberar honorário' : 'Devolver ao paciente' }}
+            </label>
+          </div>
+          <p class="text-[13px] text-slate-700">{{ TEXTO_DECISAO[decisao.qual] }}</p>
+          <div v-if="decisao.qual === 'remarcar'">
+            <label class="label" for="av-quando">Nova data e hora</label>
+            <input id="av-quando" v-model="decisao.quando" type="datetime-local" class="input max-w-xs" data-averiguacao-quando />
+          </div>
+          <div>
+            <label class="label" for="av-motivo">Motivo</label>
+            <input id="av-motivo" v-model="decisao.motivo" type="text" maxlength="300" class="input" placeholder="Ex.: paciente disse que o link não chegou" data-averiguacao-motivo />
+          </div>
+          <button type="submit" class="btn-primary" :disabled="decidindo" data-averiguacao-decidir>{{ decidindo ? 'Registrando…' : 'Registrar decisão' }}</button>
+        </form>
         <div v-if="aberto.cobrancas.length" class="space-y-2">
           <h3 class="text-[14px] font-bold text-slate-800">Cobranças</h3>
           <div v-for="c in aberto.cobrancas" :key="c.id" class="flex justify-between gap-3 text-[13.5px]">

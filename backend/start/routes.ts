@@ -3,6 +3,7 @@ import { middleware } from './kernel.js'
 
 const AuthController = () => import('#controllers/auth_controller')
 const PatientsController = () => import('#controllers/patients_controller')
+const GanchosController = () => import('#controllers/ganchos_controller')
 const AppointmentsController = () => import('#controllers/appointments_controller')
 const ClinicsController = () => import('#controllers/clinics_controller')
 const MedicalRecordsController = () =>
@@ -34,6 +35,7 @@ const AdminDinheiroController = () => import('#controllers/admin_dinheiro_contro
 const EfiWebhookController = () => import('#controllers/efi_webhook_controller')
 const PacienteController = () => import('#controllers/paciente_controller')
 const RedeOfertaController = () => import('#controllers/rede_oferta_controller')
+const RedeAtendimentoController = () => import('#controllers/rede_atendimento_controller')
 const AdminPedidosController = () => import('#controllers/admin_pedidos_controller')
 const SalaController = () => import('#controllers/sala_controller')
 
@@ -56,6 +58,7 @@ router.post('/api/webhooks/efi/:segredo/pix', [EfiWebhookController, 'receber'])
 // Convite da rede (médico avulso): confere os dados e cria a conta.
 router.get('/api/public/rede/convites/:token', [RedeConviteController, 'mostrar'])
 router.post('/api/public/rede/convites/:token/cadastro', [RedeConviteController, 'cadastrar'])
+router.post('/api/public/rede/convites/:token/recusar', [RedeConviteController, 'recusar'])
 // Oferta de pedido ao médico pelo link do WhatsApp (o token é o médico e o pedido; sem queixa).
 router.get('/api/public/rede/ofertas/:token', [RedeOfertaController, 'mostrar'])
 router.post('/api/public/rede/ofertas/:token/aceitar', [RedeOfertaController, 'aceitarPeloLink'])
@@ -191,6 +194,10 @@ router
               .where('id', router.matchers.number())
             router.get('/admin/rede/convites', [AdminRedeController, 'convites'])
             router.post('/admin/rede/convites', [AdminRedeController, 'convidar'])
+            router.post('/admin/rede/convites/importar', [AdminRedeController, 'importarConvites'])
+            router.get('/admin/rede/convites/lotes', [AdminRedeController, 'lotesDeConvite'])
+            router.post('/admin/rede/convites/lotes/:lote/disparar', [AdminRedeController, 'dispararConvites']).where('lote', router.matchers.number())
+            router.post('/admin/rede/convites/lotes/:lote/parar', [AdminRedeController, 'pararConvites']).where('lote', router.matchers.number())
             router
               .post('/admin/rede/convites/:id/link', [AdminRedeController, 'novoLink'])
               .where('id', router.matchers.number())
@@ -202,6 +209,7 @@ router
             // Pedidos de consulta avulsa (sem queixa, fotos nem celular do paciente)
             router.get('/admin/rede/pedidos', [AdminPedidosController, 'lista'])
             router.get('/admin/rede/pedidos/:codigo', [AdminPedidosController, 'detalhe'])
+            router.post('/admin/rede/pedidos/:codigo/decidir', [AdminPedidosController, 'decidir'])
             // Dinheiro da rede: cobranças, devoluções, créditos, envios, ajustes, conferência
             router.get('/admin/rede/dinheiro', [AdminDinheiroController, 'resumo'])
             router.get('/admin/rede/dinheiro/cobrancas', [AdminDinheiroController, 'cobrancas'])
@@ -339,6 +347,14 @@ router
             router.delete('/exames/modelos/:id', [ExamesController, 'destroy']).where('id', router.matchers.number())
 
             router.get('/ia/status', [IaController, 'status'])
+            router.patch('/ia/preferencias', [IaController, 'preferencias'])
+            // Ganchos de conversa do paciente: só o médico, só os dele.
+            router.get('/patients/:id/ganchos', [GanchosController, 'index']).where('id', router.matchers.number())
+            router.post('/patients/:id/ganchos', [GanchosController, 'store']).where('id', router.matchers.number())
+            router.delete('/patients/:id/ganchos', [GanchosController, 'destroyAll']).where('id', router.matchers.number())
+            router.post('/ganchos/:id/aceitar', [GanchosController, 'aceitar']).where('id', router.matchers.number())
+            router.patch('/ganchos/:id', [GanchosController, 'update']).where('id', router.matchers.number())
+            router.delete('/ganchos/:id', [GanchosController, 'destroy']).where('id', router.matchers.number())
             router.post('/ia/consultas/:id/painel', [IaController, 'painel']).where('id', router.matchers.number())
             router.post('/ia/consultas/:id/resumo', [IaController, 'resumo']).where('id', router.matchers.number())
             router.post('/ia/consultas/:id/sugestoes', [IaController, 'sugestoes']).where('id', router.matchers.number())
@@ -399,6 +415,7 @@ router
             router.post('/rede/entrar', [RedeController, 'entrar'])
             router.post('/rede/termos', [RedeController, 'termos'])
             router.patch('/rede/modalidades', [RedeController, 'modalidades'])
+            router.patch('/rede/areas', [RedeController, 'areas'])
             router.post('/rede/chaves', [RedeController, 'chaveCriar'])
             router.post('/rede/chaves/:id/validar', [RedeController, 'chaveValidar']).where('id', router.matchers.number())
             router.delete('/rede/chaves/:id', [RedeController, 'chaveDescartar']).where('id', router.matchers.number())
@@ -410,6 +427,13 @@ router
             router.delete('/rede/pausa', [RedeController, 'retomar'])
             router.get('/rede/recebimentos', [RedeController, 'recebimentos'])
             router.get('/rede/ofertas', [RedeOfertaController, 'abertas'])
+            router.get('/rede/consultas/:id/pedido', [RedeAtendimentoController, 'pedido']).where('id', router.matchers.number())
+            router
+              .get('/rede/consultas/:id/pedido/fotos/:foto', [RedeAtendimentoController, 'foto'])
+              .where('id', router.matchers.number())
+              .where('foto', router.matchers.number())
+            router.post('/rede/consultas/:id/concluir', [RedeAtendimentoController, 'concluir']).where('id', router.matchers.number())
+            router.post('/rede/consultas/:id/ausente', [RedeAtendimentoController, 'ausente']).where('id', router.matchers.number())
             router.post('/rede/ofertas/:id/aceitar', [RedeOfertaController, 'aceitar']).where('id', router.matchers.number())
             router.post('/rede/ofertas/:id/recusar', [RedeOfertaController, 'recusar']).where('id', router.matchers.number())
             router.get('/rede/pedidos', [RedeOfertaController, 'meusPedidos'])

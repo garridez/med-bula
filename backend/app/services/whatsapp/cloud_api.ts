@@ -31,6 +31,8 @@ export interface TemplateMeta {
   corpo: string[]
   /** Sufixo do botão de URL dinâmica (índice 0). */
   botaoUrl?: string | null
+  /** Sufixo do segundo botão de URL (índice 1), quando o template tem dois. */
+  botaoUrl2?: string | null
   callback: string
 }
 
@@ -77,6 +79,15 @@ export async function enviarTemplate(msg: TemplateMeta): Promise<ResultadoMeta> 
       sub_type: 'url',
       index: '0',
       parameters: [{ type: 'text', text: msg.botaoUrl }],
+    })
+  }
+  // Segundo botão de URL do template (ex.: "Não quero receber" do convite).
+  if (msg.botaoUrl2) {
+    components.push({
+      type: 'button',
+      sub_type: 'url',
+      index: '1',
+      parameters: [{ type: 'text', text: msg.botaoUrl2 }],
     })
   }
 

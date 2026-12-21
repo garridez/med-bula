@@ -4,7 +4,7 @@ import { compose } from '@adonisjs/core/helpers'
 import { BaseModel, column, belongsTo, hasMany } from '@adonisjs/lucid/orm'
 import type { BelongsTo, HasMany } from '@adonisjs/lucid/types/relations'
 import { withAuthFinder } from '@adonisjs/auth/mixins/lucid'
-import { DbAccessTokensProvider } from '@adonisjs/auth/access_tokens'
+import { TokensComPoucaEscrita } from '#services/tokens_pouca_escrita'
 import Clinic from '#models/clinic'
 import Appointment from '#models/appointment'
 
@@ -92,6 +92,14 @@ export default class User extends compose(BaseModel, AuthFinder) {
   })
   declare permissions: Record<string, boolean> | null
 
+  /** Preferências do médico que valem em qualquer aparelho (escuta automática, ganchos). */
+  @column({
+    prepare: (v: Record<string, unknown> | null) => (v ? JSON.stringify(v) : null),
+    consume: (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : (v ?? null)),
+    serializeAs: null,
+  })
+  declare preferencias: { escutaAutomatica?: boolean | null; ganchos?: boolean } | null
+
   @column()
   declare isActive: boolean
 
@@ -133,7 +141,7 @@ export default class User extends compose(BaseModel, AuthFinder) {
   @hasMany(() => Appointment, { foreignKey: 'doctorId' })
   declare appointments: HasMany<typeof Appointment>
 
-  static accessTokens = DbAccessTokensProvider.forModel(User, {
+  static accessTokens = TokensComPoucaEscrita.forModel<typeof User>(User, {
     expiresIn: '30 days',
     prefix: 'mb_',
     table: 'auth_access_tokens',

@@ -103,20 +103,20 @@ async function main() {
   console.log('\n[2] O paciente pelo link')
   r = await chamar('GET', `/api/public/salas/${token1}`)
   ck('mostra o médico e só o primeiro nome do paciente', r.status === 200 && r.body.data.medico.nome === A.nome && r.body.data.paciente === 'Lúcia' && !JSON.stringify(r.body).includes('Ferreira'), msg(r))
-  ck('com o termo versionado', r.body?.data?.termo?.versao === '2026-12-21' && r.body.data.consentiu === false)
+  ck('com o termo versionado', r.body?.data?.termo?.versao === '2026-12-21b' && r.body.data.consentiu === false)
   r = await chamar('GET', `/api/public/salas/${'x'.repeat(32)}`)
   ck('link inventado: 404', r.status === 404)
   r = await chamar('POST', `/api/public/salas/${token1}/sinais`, null, { tipo: 'oi' })
   ck('sem aceitar o termo, não manda recado', r.status === 409, msg(r))
-  r = await chamar('POST', `/api/public/salas/${token1}/entrar`, null, { consentimento: false, escuta: false, versao: '2026-12-21' })
+  r = await chamar('POST', `/api/public/salas/${token1}/entrar`, null, { consentimento: false, escuta: false, versao: '2026-12-21b' })
   ck('entrar sem aceitar: 422', r.status === 422, msg(r))
   r = await chamar('POST', `/api/public/salas/${token1}/entrar`, null, { consentimento: true, escuta: false, versao: '2020-01-01' })
   ck('termo de outra versão: 409', r.status === 409, msg(r))
-  r = await chamar('POST', `/api/public/salas/${token1}/entrar`, null, { consentimento: true, escuta: false, versao: '2026-12-21' })
+  r = await chamar('POST', `/api/public/salas/${token1}/entrar`, null, { consentimento: true, escuta: false, versao: '2026-12-21b' })
   const ice = r.body?.data
   ck('entra: STUN da Cloudflare e tíquete do TURN', r.status === 200 && JSON.stringify(ice?.iceServers).includes('stun.cloudflare.com') && ice?.turn?.url === 'https://turn.teste/ice' && /^[A-Za-z0-9_-]{32}$/.test(ice?.turn?.tiquete ?? ''), msg(r))
   const s1 = await um(`SELECT * FROM tele_salas WHERE id = $1`, [sala1?.id])
-  ck('aceite gravado com hora e versão; o termo único já registra a escuta', !!s1.paciente_consentiu_em && s1.consentimento_versao === '2026-12-21' && !!s1.escuta_consentida_em && !!s1.paciente_ip_hash)
+  ck('aceite gravado com hora e versão; o termo único já registra a escuta', !!s1.paciente_consentiu_em && s1.consentimento_versao === '2026-12-21b' && !!s1.escuta_consentida_em && !!s1.paciente_ip_hash)
   ck('o termo fala da transcrição por IA e não tem aceite à parte', /inteligência artificial/.test((await chamar('GET', `/api/public/salas/${token1}`)).body?.data?.termo?.telemedicina ?? '') && (await chamar('GET', `/api/public/salas/${token1}`)).body?.data?.termo?.escuta === undefined)
 
   console.log('\n[3] Tíquete do TURN (como o Worker confere)')
@@ -151,6 +151,18 @@ async function main() {
   r = await chamar('POST', `/api/public/salas/${token1}/sinais`, null, { tipo: 'ice', corpo: { lixo: 'x'.repeat(25000) } })
   ck('recado grande demais: 413', r.status === 413, msg(r))
 
+  // Reconexão: 'oi' de queda leva a sessão; o teto de recados é por janela de 10 minutos.
+  r = await chamar('POST', `/api/public/salas/${token1}/sinais`, null, { tipo: 'oi', corpo: { queda: true, sessao: 'abc', n: 2 } })
+  ck('oi de queda (com a sessão) é aceito', r.status === 200, msg(r))
+  const salaTeto = (await um(`SELECT id FROM tele_salas WHERE appointment_id = $1 ORDER BY id DESC LIMIT 1`, [consulta])).id
+  await q(`INSERT INTO tele_sala_sinais (sala_id, de, tipo, corpo) SELECT $1, 'medico', 'ice', '{"sessao":"velha"}'::jsonb FROM generate_series(1, 1500)`, [salaTeto])
+  r = await chamar('POST', `/api/public/salas/${token1}/sinais`, null, { tipo: 'oi' })
+  ck('1.500 recados em 10 minutos: 429', r.status === 429 && r.body.code === 'SINAIS_LIMITE', msg(r))
+  await q(`UPDATE tele_sala_sinais SET criado_em = now() - interval '11 minutes' WHERE sala_id = $1 AND corpo->>'sessao' = 'velha'`, [salaTeto])
+  r = await chamar('POST', `/api/public/salas/${token1}/sinais`, null, { tipo: 'oi' })
+  ck('passada a janela, a sala volta a negociar (consulta longa reconecta quantas vezes precisar)', r.status === 200, msg(r))
+  await q(`DELETE FROM tele_sala_sinais WHERE sala_id = $1 AND corpo->>'sessao' = 'velha'`, [salaTeto])
+
   console.log('\n[5] Escuta por IA exige o aceite do paciente na sala')
   await chamar('PATCH', `/api/appointments/${consulta}`, A.token, { status: 'in_progress' })
   r = await chamar('GET', `/api/consultas/${consulta}/sala/sinais?depois=0`, A.token)
@@ -158,7 +170,7 @@ async function main() {
   r = await chamar('POST', `/api/ia/consultas/${consulta}/escuta`, A.token, { consentimento: true })
   ck('agora a escuta abre', r.status === 200 && !!r.body.data?.id, msg(r))
   const consentAntes = (await um(`SELECT paciente_consentiu_em FROM tele_salas WHERE id = $1`, [sala1?.id])).paciente_consentiu_em
-  await chamar('POST', `/api/public/salas/${token1}/entrar`, null, { consentimento: true, escuta: true, versao: '2026-12-21' })
+  await chamar('POST', `/api/public/salas/${token1}/entrar`, null, { consentimento: true, escuta: true, versao: '2026-12-21b' })
   ck('entrar de novo não muda a hora do aceite', String((await um(`SELECT paciente_consentiu_em FROM tele_salas WHERE id = $1`, [sala1?.id])).paciente_consentiu_em) === String(consentAntes))
 
   console.log('\n[6] Conexão, novo link, encerrar')
@@ -179,7 +191,7 @@ async function main() {
   ck('paciente vê sala encerrada', r.status === 200 && r.body.data.encerrada === true)
   r = await chamar('GET', `/api/public/salas/${token2}/sinais?depois=0`)
   ck('recados da sala encerrada: 410', r.status === 410, msg(r))
-  r = await chamar('POST', `/api/public/salas/${token2}/entrar`, null, { consentimento: true, escuta: false, versao: '2026-12-21' })
+  r = await chamar('POST', `/api/public/salas/${token2}/entrar`, null, { consentimento: true, escuta: false, versao: '2026-12-21b' })
   ck('entrar na sala encerrada: 410', r.status === 410, msg(r))
   r = await chamar('POST', '/api/public/turn/conferir', null, { tiquete: ice?.turn?.tiquete })
   ck('tíquete de sala encerrada: recusado', r.status === 403)
@@ -193,14 +205,14 @@ async function main() {
   const sala3 = await um(`SELECT id FROM tele_salas WHERE appointment_id = $1 AND encerrada_em IS NULL`, [consulta])
   // Paciente que aceitou o termo antigo (sem a transcrição): entrar de novo não vira aceite da escuta.
   await q(`UPDATE tele_salas SET paciente_consentiu_em = now(), consentimento_versao = '2026-12-19' WHERE id = $1`, [sala3.id])
-  r = await chamar('POST', `/api/public/salas/${token3}/entrar`, null, { consentimento: true, versao: '2026-12-21' })
+  r = await chamar('POST', `/api/public/salas/${token3}/entrar`, null, { consentimento: true, versao: '2026-12-21b' })
   ck('termo antigo: entra, mas a escuta não fica autorizada', r.status === 200 && !(await um(`SELECT escuta_consentida_em FROM tele_salas WHERE id = $1`, [sala3.id])).escuta_consentida_em, msg(r))
   r = await chamar('POST', `/api/ia/consultas/${consulta}/escuta`, A.token, { consentimento: true })
   ck('e a escuta segue recusada', r.status === 409, msg(r))
   await chamar('POST', `/api/consultas/${consulta}/sala/encerrar`, A.token, {})
   r = await chamar('POST', `/api/consultas/${consulta}/sala`, A.token, {})
   const token4 = String(r.body?.data?.link ?? '').split('/sala/')[1] ?? ''
-  r = await chamar('POST', `/api/public/salas/${token4}/entrar`, null, { consentimento: true, versao: '2026-12-21' })
+  r = await chamar('POST', `/api/public/salas/${token4}/entrar`, null, { consentimento: true, versao: '2026-12-21b' })
   ck('termo atual, sem o campo escuta: entra', r.status === 200, msg(r))
   r = await chamar('POST', `/api/ia/consultas/${consulta}/escuta`, A.token, { consentimento: true })
   ck('a escuta abre logo depois', r.status === 200 && !!r.body.data?.id, msg(r))

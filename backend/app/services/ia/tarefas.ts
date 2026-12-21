@@ -146,11 +146,32 @@ Leve em conta a especialidade do médico e o tipo de consulta. Se o registro est
  *
  * `parcial`: a consulta ainda está acontecendo (SOAP se formando ao vivo).
  */
+export interface GanchoSugerido {
+  categoria: string
+  texto: string
+}
+
+/**
+ * Parte do pedido que só entra quando os ganchos de conversa estão permitidos
+ * para a consulta (app/services/ganchos.ts → permitidoNaConsulta). É o oposto
+ * do SOAP: assunto pessoal, não clínico. O servidor filtra de novo o que vier.
+ */
+const INSTRUCAO_GANCHOS = `
+
+Além do SOAP, devolva em "ganchos" até 5 assuntos pessoais, NÃO clínicos, que o PACIENTE contou sobre si mesmo durante a conversa e que servem para o médico retomar a conversa numa próxima consulta. Formato (os colchetes mostram só a forma; nunca devolva algo que o paciente não tenha dito): "Torce para [time]", "Se interessa por [assunto]", "A filha [nome] [acontecimento]", "Tem um [animal] chamado [nome]".
+- Só o que o paciente disse de forma explícita sobre a própria vida. Nada deduzido, nada que o médico disse sobre ele.
+- Frase curta, em terceira pessoa, sem o nome do paciente.
+- Categorias: time (esporte e time), hobby, trabalho (profissão, sem valores), familia (parentes e eventos felizes), pet, viagem, interesse (assuntos de que gosta).
+- NUNCA devolva: saúde ou hábito de saúde (dele ou de qualquer pessoa), morte ou luto, religião, política, orientação ou vida sexual, dinheiro (valores, renda, dívida, patrimônio), Justiça ou polícia, conflito familiar, separação, traço de personalidade, humor, comportamento ou opinião sobre o paciente.
+- Na dúvida, não devolva. Sem assunto pessoal na conversa, devolva a lista vazia. Isso é o normal em consulta curta.`
+
 export async function organizarTranscricao(
   contexto: string,
   transcricao: string,
-  opcoes: { parcial?: boolean } = {}
-): Promise<RespostaJson<SugestaoIa[]>> {
+  opcoes: { parcial?: boolean; ganchos?: { existentes: string[] } } = {}
+): Promise<RespostaJson<SugestaoIa[]> & { ganchos: GanchoSugerido[] }> {
+  // Ganchos só na organização final: no meio da consulta o assunto ainda pode mudar.
+  const comGanchos = !!opcoes.ganchos && !opcoes.parcial
   const r = await pedirJson<any>({
     nome: 'organizar_consulta_em_soap',
     sistema: `${BASE}
@@ -175,6 +196,14 @@ Quem está falando: quando o texto vem de uma conversa ouvida, ele chega sem mar
         ? `
 
 A consulta ainda está em andamento: o texto pode acabar no meio de uma fala. Organize o que já está claro e não conclua o que ainda não foi dito. É normal A e P ficarem de fora no começo.`
+        : ''
+    }${
+      comGanchos
+        ? `${INSTRUCAO_GANCHOS}${
+            opcoes.ganchos!.existentes.length
+              ? `\n- Já anotados (não repita nem reescreva): ${opcoes.ganchos!.existentes.map((t) => `"${t}"`).join('; ')}.`
+              : ''
+          }`
         : ''
     }`,
     usuario: `${contexto}\n\n## Texto da consulta\n${transcricao}`,
@@ -208,10 +237,33 @@ A consulta ainda está em andamento: o texto pode acabar no meio de uma fala. Or
           description: 'Pontos clinicamente importantes que não deu para atribuir com segurança',
           items: { type: 'string' },
         },
+        ...(comGanchos
+          ? {
+              ganchos: {
+                type: 'array',
+                maxItems: 5,
+                description: 'Assuntos pessoais, não clínicos, que o paciente contou sobre si',
+                items: {
+                  type: 'object',
+                  properties: {
+                    categoria: { type: 'string', enum: ['time', 'hobby', 'trabalho', 'familia', 'pet', 'viagem', 'interesse'] },
+                    texto: { type: 'string' },
+                  },
+                  required: ['categoria', 'texto'],
+                },
+              },
+            }
+          : {}),
       },
       required: ['blocos'],
     },
   })
+  const ganchos: GanchoSugerido[] = comGanchos
+    ? (Array.isArray(r.dados?.ganchos) ? r.dados.ganchos : [])
+        .slice(0, 5)
+        .map((g: any) => ({ categoria: String(g?.categoria ?? ''), texto: txt(g?.texto, 140) }))
+        .filter((g: GanchoSugerido) => g.texto)
+    : []
   const nomes: Record<string, string> = { S: 'Subjetivo', O: 'Objetivo', A: 'Avaliação', P: 'Plano' }
   const sugestoes = lerSugestoes(
     (Array.isArray(r.dados?.blocos) ? r.dados.blocos : []).map((b: any) => ({
@@ -246,7 +298,7 @@ A consulta ainda está em andamento: o texto pode acabar no meio de uma fala. Or
     const texto = txt(d, 300)
     if (texto) sugestoes.push({ bloco: null, tipo: 'duvida', titulo: 'Conferir com o paciente', texto })
   }
-  return { ...r, dados: sugestoes }
+  return { ...r, dados: sugestoes, ganchos }
 }
 
 // --------------------------------------------------------------- pergunta

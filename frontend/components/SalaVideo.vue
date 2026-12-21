@@ -32,6 +32,40 @@ const ocupado = ref(false)
 const videoRemoto = ref<HTMLVideoElement | null>(null)
 const videoLocal = ref<HTMLVideoElement | null>(null)
 let laco: ReturnType<typeof setInterval> | null = null
+let relogio: ReturnType<typeof setInterval> | null = null
+const agora = ref(Date.now())
+/** O navegador segurou o som (página recarregada sem clique): pede um clique. */
+const precisaToque = ref(false)
+
+// Página recarregada ou navegador que caiu no meio da chamada: o médico que
+// estava na chamada há pouco volta direto, sem clicar em "Entrar na chamada".
+const CHAVE_NA_CHAMADA = () => `mb_sala_med_${props.consultaId}`
+const JANELA_RETOMADA_MS = 3 * 60_000
+function marcarNaChamada(sim: boolean) {
+  try {
+    if (sim) localStorage.setItem(CHAVE_NA_CHAMADA(), String(Date.now()))
+    else localStorage.removeItem(CHAVE_NA_CHAMADA())
+  } catch {
+    /* sem armazenamento: entra pelo botão */
+  }
+}
+function estavaNaChamada(): boolean {
+  try {
+    return Date.now() - Number(localStorage.getItem(CHAVE_NA_CHAMADA()) || 0) < JANELA_RETOMADA_MS
+  } catch {
+    return false
+  }
+}
+async function tocar() {
+  const v = videoRemoto.value
+  if (!v || !v.srcObject) return
+  try {
+    await v.play()
+    precisaToque.value = false
+  } catch (e: any) {
+    if (e?.name === 'NotAllowedError') precisaToque.value = true
+  }
+}
 
 async function abrir() {
   try {
@@ -57,9 +91,15 @@ async function atualizar() {
 onMounted(async () => {
   await abrir()
   laco = setInterval(atualizar, 4000)
+  relogio = setInterval(() => {
+    agora.value = Date.now()
+    if (conexao.ativo() && Math.floor(agora.value / 1000) % 20 === 0) marcarNaChamada(true)
+  }, 1000)
+  if (sala.value && !sala.value.encerrada && estavaNaChamada()) await entrar()
 })
 onBeforeUnmount(() => {
   if (laco) clearInterval(laco)
+  if (relogio) clearInterval(relogio)
   if (conexao.ativo()) {
     conexao.sair()
     emit('fonte', null)
@@ -71,6 +111,7 @@ watch(
   async (s) => {
     await nextTick()
     if (videoRemoto.value) videoRemoto.value.srcObject = s
+    void tocar()
   }
 )
 watch(
@@ -88,20 +129,27 @@ watch([recolhida, tamanho], async () => {
 })
 
 async function entrar() {
+  // A escuta ouve a mistura da chamada (médico + paciente). Refeita a cada
+  // conexão nova e quando o microfone é trocado no meio (fone que caiu).
+  const ligarEscuta = () => emit('fonte', async () => misturarAudio(conexao.local.value, conexao.remoto.value))
   const ok = await conexao.entrar({
-    aoConectar: () => {
-      // A escuta ouve a mistura da chamada (médico + paciente).
-      emit('fonte', async () => misturarAudio(conexao.local.value, conexao.remoto.value))
+    aoConectar: ligarEscuta,
+    aoMudarMidia: () => {
+      if (conexao.estado.value === 'conectada') ligarEscuta()
     },
     aoTique: (s) => {
       if (s % 15 === 1) void salaApi.conexao(s).catch(() => undefined)
     },
   })
-  if (ok) await atualizar()
+  if (ok) {
+    marcarNaChamada(true)
+    await atualizar()
+  }
 }
 function sairDaChamada() {
   void salaApi.conexao(conexao.segundos.value).catch(() => undefined)
   conexao.sair()
+  marcarNaChamada(false)
   emit('fonte', null)
 }
 async function encerrarSala() {
@@ -172,22 +220,33 @@ const linkWhatsapp = computed(() => {
 })
 
 const naChamada = computed(() => ['abrindo', 'aguardando', 'conectando', 'conectada', 'reconectando'].includes(conexao.estado.value))
+const SEM_INTERNET = 'Você está sem internet. A sala continua aberta: a chamada volta sozinha quando a conexão voltar.'
+const PACIENTE_CAIU = 'O paciente perdeu a conexão. A chamada volta sozinha quando ele reconectar.'
 const legenda = computed(() => {
-  switch (conexao.estado.value) {
+  const e = conexao.estado.value
+  if (conexao.rede.value === 'sem_internet' && ['aguardando', 'conectando', 'reconectando'].includes(e)) return SEM_INTERNET
+  switch (e) {
     case 'abrindo':
       return 'Abrindo câmera e microfone…'
     case 'aguardando':
+      if (conexao.caiuEm.value) return PACIENTE_CAIU
       return sala.value?.pacienteEntrouEm ? 'O paciente saiu da sala. Aguardando voltar.' : 'Aguardando o paciente entrar pelo link.'
     case 'conectando':
       return 'Paciente na sala. Conectando…'
     case 'reconectando':
-      return 'A conexão caiu. Reconectando…'
+      return conexao.outroOnline.value ? 'A conexão caiu. Reconectando…' : PACIENTE_CAIU
     case 'encerrada':
       return 'Sala encerrada.'
+    case 'erro':
+      return conexao.erro.value || 'A conexão falhou.'
     default:
       return ''
   }
 })
+/** Na chamada vale o que a conexão vê a cada giro (o painel só atualiza de 4 em 4 s e contradizia o aviso de queda). */
+const pacienteNaSala = computed(() => (naChamada.value ? conexao.outroOnline.value : !!sala.value?.pacienteOnline))
+const caidaHa = computed(() => (conexao.caiuEm.value ? Math.max(0, Math.round((agora.value - conexao.caiuEm.value) / 1000)) : 0))
+const tentando = computed(() => ['conectando', 'reconectando'].includes(conexao.estado.value) || (conexao.estado.value === 'aguardando' && !!conexao.caiuEm.value))
 const tempo = computed(() => {
   const s = conexao.segundos.value
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
@@ -241,9 +300,23 @@ const tempo = computed(() => {
       <!-- Vídeo -->
       <div class="relative bg-slate-900 aspect-video">
         <video ref="videoRemoto" autoplay playsinline class="absolute inset-0 w-full h-full object-cover" :class="conexao.remoto.value ? '' : 'invisible'" />
-        <div v-if="!conexao.remoto.value || conexao.estado.value !== 'conectada'" class="absolute inset-0 flex items-center justify-center p-4 text-center">
-          <p class="text-[13.5px] font-semibold text-white/85">{{ naChamada ? legenda : 'Entre na chamada quando quiser. O paciente entra pelo link.' }}</p>
+        <!-- Fora do ar: por cima da última imagem (no reinício leve o vídeo fica parado, não some). -->
+        <div v-if="!conexao.remoto.value || conexao.estado.value !== 'conectada'" class="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center bg-slate-900/80" data-sala-fora>
+          <p class="text-[13.5px] font-semibold text-white/85" role="status" data-sala-legenda>{{ naChamada ? legenda : 'Entre na chamada quando quiser. O paciente entra pelo link.' }}</p>
+          <template v-if="naChamada && tentando && caidaHa >= 5">
+            <p class="text-[12px] text-white/60 tabular-nums">Sem conexão há {{ caidaHa }} s</p>
+            <template v-if="caidaHa >= 20">
+              <p class="text-[12px] text-white/70">O paciente pode voltar pelo mesmo link. Se precisar, reenvie abaixo.</p>
+              <button type="button" class="h-8 px-3 rounded-full bg-white/15 text-[12.5px] font-bold text-white" data-sala-tentar @click="conexao.tentarAgora()">Tentar agora</button>
+            </template>
+          </template>
         </div>
+        <button v-else-if="precisaToque" type="button" class="absolute inset-0 flex items-center justify-center bg-slate-900/60 text-[14px] font-bold text-white" data-sala-toque @click="tocar">
+          Clique para ouvir o paciente
+        </button>
+        <p v-if="conexao.estado.value === 'conectada' && conexao.qualidade.value === 'fraca'" class="absolute top-2 left-2 rounded-full bg-amber-400 px-2.5 py-0.5 text-[11.5px] font-bold text-slate-900" data-sala-fraca>
+          Internet fraca
+        </p>
         <video
           v-show="conexao.local.value && conexao.camLigada.value"
           ref="videoLocal"
@@ -273,8 +346,8 @@ const tempo = computed(() => {
 
         <!-- Paciente -->
         <div class="flex flex-wrap items-center gap-1.5 text-[12px]">
-          <span class="badge" :class="sala.pacienteOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'">
-            {{ sala.pacienteOnline ? 'Paciente na sala' : sala.pacienteEntrouEm ? 'Paciente fora da sala' : 'Paciente ainda não entrou' }}
+          <span class="badge" :class="pacienteNaSala ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'">
+            {{ pacienteNaSala ? 'Paciente na sala' : sala.pacienteEntrouEm ? 'Paciente fora da sala' : 'Paciente ainda não entrou' }}
           </span>
           <span v-if="sala.pacienteConsentiu" class="badge bg-slate-100 text-slate-700">Aceitou a teleconsulta</span>
           <span v-if="sala.pacienteConsentiu && !sala.escutaConsentida" class="badge bg-amber-50 text-amber-800">Termo antigo: sem transcrição por IA</span>

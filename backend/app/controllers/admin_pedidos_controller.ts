@@ -1,6 +1,8 @@
 import db from '@adonisjs/lucid/services/db'
 import type { HttpContext } from '@adonisjs/core/http'
-import { iso } from '#services/rede/comum'
+import { iso, responderErro } from '#services/rede/comum'
+import { decidirAusencia } from '#services/rede/atendimento'
+import { decidirAusenciaValidator } from '#validators/rede'
 import { idadeDe } from '#services/rede/ofertas'
 import { ROTULO_PEDIDO } from '#services/paciente/pedidos'
 
@@ -58,6 +60,25 @@ export default class AdminPedidosController {
         encerradoEm: iso(p.encerrado_em),
       })),
       ultimos30Dias: Object.fromEntries(contagem.map((c: any) => [c.status, c.n])),
+    }
+  }
+
+  /**
+   * POST /api/admin/rede/pedidos/:codigo/decidir { decisao, motivo, quando? }
+   * Pedido em averiguação (paciente ausente): liberar o honorário, devolver ao
+   * paciente ou remarcar com o mesmo médico. Sempre com motivo.
+   */
+  async decidir(ctx: HttpContext) {
+    const d = await ctx.request.validateUsing(decidirAusenciaValidator)
+    try {
+      await decidirAusencia(ctx.auth.getUserOrFail().id, String(ctx.params.codigo), {
+        decisao: d.decisao,
+        motivo: d.motivo,
+        quando: d.quando ?? null,
+      })
+      return { ok: true }
+    } catch (e) {
+      return responderErro(ctx, e)
     }
   }
 

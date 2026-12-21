@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { UnwrapNestedRefs } from 'vue'
-import { useIa, type PainelIa, type SugestaoIa } from '~/composables/useIa'
+import { useIa, type PainelIa, type PreferenciasIa, type SugestaoIa } from '~/composables/useIa'
 import { escutaDisponivel, type useEscuta } from '~/composables/useEscuta'
 import { mensagemErro } from '~/utils/erros'
 
@@ -40,6 +40,10 @@ const props = defineProps<{
   versaoIa: number
   /** A escuta escreve direto nos blocos (escolha do médico, guardada no navegador). */
   soapAutomatico: boolean
+  /** Escolhas do médico guardadas na conta (valem em qualquer computador). */
+  preferencias?: PreferenciasIa
+  /** O dono da plataforma mantém ligada a anotação de assuntos. */
+  ganchosDisponiveis?: boolean
 }>()
 const emit = defineEmits<{
   avisos: [total: number]
@@ -47,6 +51,8 @@ const emit = defineEmits<{
   alerta: []
   abrirReceita: []
   soapAutomatico: [ligar: boolean]
+  escutaAutomatica: [ligar: boolean]
+  ganchos: [ligar: boolean]
 }>()
 
 const ia = useIa()
@@ -313,7 +319,7 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
               {{ escuta.modo === 'vivo' ? 'O texto aparece aqui enquanto vocês conversam.' : 'O texto aparece aqui a cada pausa da conversa.' }}
             </p>
             <p v-if="escuta.soapAoVivo" class="text-[12px] leading-snug text-slate-600" data-soap-ao-vivo>
-              <template v-if="soapAutomatico">{{ soapAtualizadoEm ? `SOAP preenchido às ${soapAtualizadoEm}. Continua se completando enquanto vocês conversam.` : 'O SOAP vai sendo preenchido nos blocos durante a consulta.' }}</template>
+              <template v-if="soapAutomatico">{{ soapAtualizadoEm ? `SOAP preenchido às ${soapAtualizadoEm}. Continua se completando enquanto vocês conversam.` : 'O SOAP vai sendo preenchido nos blocos enquanto vocês conversam, a cada frase nova.' }}</template>
               <template v-else>{{ soapAtualizadoEm ? `SOAP atualizado às ${soapAtualizadoEm}. As sugestões abaixo vão se completando.` : 'O SOAP vai se formando nas sugestões abaixo durante a consulta.' }}</template>
             </p>
             <p v-if="escuta.aviso" class="text-[12px] leading-snug text-amber-800" data-escuta-aviso>{{ escuta.aviso }}</p>
@@ -394,6 +400,44 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
             </p>
           </template>
           <p v-if="escuta.erro" class="text-[12.5px] leading-snug font-semibold text-red-700" role="alert">{{ escuta.erro }}</p>
+
+          <!-- Escolhas do médico: valem para as próximas consultas -->
+          <div v-if="podeOuvir && preferencias" class="pt-2.5 border-t border-slate-200 space-y-2" data-preferencias-ia>
+            <label class="flex items-start gap-2.5 cursor-pointer select-none">
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="preferencias.escutaAutomatica === true"
+                class="relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
+                :class="preferencias.escutaAutomatica === true ? 'bg-marinho-900' : 'bg-slate-300'"
+                data-escuta-automatica
+                @click="emit('escutaAutomatica', preferencias.escutaAutomatica !== true)"
+              >
+                <span class="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform" :class="preferencias.escutaAutomatica === true ? 'translate-x-[18px]' : 'translate-x-0.5'" />
+              </button>
+              <span class="text-[12.5px] leading-snug text-slate-800">
+                Ouvir toda consulta presencial ao iniciar
+                <span class="block text-[11.5px] text-slate-600">Liga sozinha quando o atendimento começa. Avisar o paciente continua com você.</span>
+              </span>
+            </label>
+            <label v-if="ganchosDisponiveis" class="flex items-start gap-2.5 cursor-pointer select-none">
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="preferencias.ganchos"
+                class="relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
+                :class="preferencias.ganchos ? 'bg-marinho-900' : 'bg-slate-300'"
+                data-pref-ganchos
+                @click="emit('ganchos', !preferencias.ganchos)"
+              >
+                <span class="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform" :class="preferencias.ganchos ? 'translate-x-[18px]' : 'translate-x-0.5'" />
+              </button>
+              <span class="text-[12.5px] leading-snug text-slate-800">
+                Anotar assuntos para retomar a conversa
+                <span class="block text-[11.5px] text-slate-600">Time, lazer, família, trabalho. Nunca saúde, religião, política ou dinheiro. Você aprova cada um.</span>
+              </span>
+            </label>
+          </div>
         </section>
 
         <!-- Antes de começar -->

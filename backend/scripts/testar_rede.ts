@@ -113,7 +113,8 @@ async function main() {
   tokenConvite = tokenNovo
   r = await chamar('GET', `/api/public/rede/convites/${tokenConvite}`)
   ck('convite aberto pelo médico', r.status === 200 && r.body.data.situacao === 'pendente' && r.body.data.celular === '(31) 99123-4567' && !r.body.data.jaTemConta, msg(r))
-  ck('o convite mostra o honorário de cada modalidade', r.body.data?.honorarios?.video === 3200 && r.body.data?.honorarios?.escrita === 2500, JSON.stringify(r.body.data?.honorarios))
+  // Modalidade fechada ao paciente (escrito, no lançamento) não entra na promessa do convite.
+  ck('o convite mostra o honorário do vídeo e esconde o do escrito, que está fechado', r.body.data?.honorarios?.video === 3200 && r.body.data?.honorarios?.escrita === null, JSON.stringify(r.body.data?.honorarios))
   ck('abertura registrada', !!(await um(`SELECT aberto_em FROM tele_convites WHERE id = $1`, [conviteId])).aberto_em)
 
   // Assinante do Consultório, criado pelo admin.

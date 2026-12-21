@@ -1,7 +1,7 @@
 /**
  * Textos que o paciente lê e aceita no pedido de consulta (etapa 4).
  *
- * RASCUNHO PARA O PILOTO (19/12/2026). Falta a revisão médica da lista de
+ * RASCUNHO PARA O PILOTO (19/12/2026; 21/12: o relato passa por IA para a triagem). Falta a revisão médica da lista de
  * sinais de alarme (Dr. Gustavo, RT) e a do advogado de saúde nos
  * consentimentos (telemedicina, dado de saúde, regra de ausência). Mudou o
  * texto, muda a VERSÃO: o consentimento gravado no pedido guarda a versão.
@@ -38,7 +38,7 @@ export const ORIENTACAO_ALARME = {
     'Se você está pensando em se machucar, ligue 188 (CVV, 24 horas, gratuito) ou 192 (SAMU). Você não precisa passar por isso sozinho.',
 }
 
-export const CONSENTIMENTOS_VERSAO = '2026-12-19'
+export const CONSENTIMENTOS_VERSAO = '2026-12-21'
 
 export const CONSENTIMENTOS: Array<{ tipo: 'telemedicina' | 'dados_saude' | 'ausencia'; titulo: string; texto: string }> = [
   {
@@ -51,7 +51,7 @@ export const CONSENTIMENTOS: Array<{ tipo: 'telemedicina' | 'dados_saude' | 'aus
     tipo: 'dados_saude',
     titulo: 'Meus dados de saúde',
     texto:
-      'Autorizo o uso do que eu contar, das fotos e do registro da consulta para este atendimento. Só o médico que aceitar o pedido vê o que eu escrevi; o registro fica no prontuário eletrônico do med.bula, guardado como a lei exige (LGPD e Lei 13.787/2018).',
+      'Autorizo o uso do que eu contar, das fotos e do registro da consulta para este atendimento. Só o médico que aceitar o pedido vê o que eu escrevi. Antes disso, o meu relato é lido por um sistema de inteligência artificial, sem o meu nome nem os meus contatos, só para encaminhar o pedido à área médica certa. O registro fica no prontuário eletrônico do med.bula, guardado como a lei exige (LGPD e Lei 13.787/2018).',
   },
   {
     tipo: 'ausencia',

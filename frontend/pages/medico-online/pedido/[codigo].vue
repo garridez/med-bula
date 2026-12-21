@@ -220,7 +220,10 @@ const medicoLinha = computed(() => (pedido.value?.medico ? `CRM ${pedido.value.m
             <template v-if="pedido.devolucao?.status === 'devolvido'">Devolvido em {{ formatDateTimeBR(pedido.devolucao.devolvidaEm) }}.</template>
           </template>
           <template v-else-if="pedido.status === 'paciente_ausente'">A equipe está conferindo o que houve e vai falar com você pelo WhatsApp para remarcar.</template>
-          <template v-else-if="pedido.status === 'concluido'">Consulta concluída com {{ pedido.medico?.nome }}.</template>
+          <template v-else-if="pedido.status === 'concluido'">
+            Consulta concluída com {{ pedido.medico?.nome }}.
+            <template v-if="pedido.desfecho === 'presencial'">O médico orientou uma consulta presencial para continuar o cuidado.</template>
+          </template>
         </p>
         <NuxtLink v-if="['sem_medico', 'sem_pagamento', 'cancelado'].includes(pedido.status)" to="/medico-online" class="btn-primary h-12 inline-flex items-center justify-center w-full">Fazer novo pedido</NuxtLink>
       </section>

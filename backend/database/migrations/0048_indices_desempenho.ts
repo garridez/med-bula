@@ -23,6 +23,8 @@ const INDICES: Array<[string, string]> = [
   ['patients_nome_trgm_idx', 'ON patients USING gin (full_name gin_trgm_ops)'],
   // Freio de tíquetes do TURN por sala (iceDaSala).
   ['tele_turn_tiquetes_sala_idx', 'ON tele_turn_tiquetes (sala_id, expira_em)'],
+  // Limpeza de 10 em 10 min (limparSalas) apaga os vencidos por data.
+  ['tele_turn_tiquetes_expira_idx', 'ON tele_turn_tiquetes (expira_em)'],
 ]
 
 export default class extends BaseSchema {

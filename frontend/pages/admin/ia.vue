@@ -129,6 +129,23 @@ const economiaSeTrechos = computed(() => {
               </span>
             </span>
           </label>
+
+          <label class="mt-4 flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              class="mt-0.5 h-[18px] w-[18px] shrink-0 rounded border-slate-400 text-marinho-900 focus:ring-marinho-900"
+              :checked="dados.escuta.ganchos"
+              :disabled="salvando"
+              data-ganchos
+              @change="mudar({ ganchos: !dados.escuta.ganchos }, dados.escuta.ganchos ? 'Assuntos de conversa desligados.' : 'Assuntos de conversa ligados.')"
+            />
+            <span>
+              <span class="block text-[14px] font-bold text-slate-900">Anotar assuntos para o médico retomar a conversa</span>
+              <span class="block text-[13px] leading-snug text-slate-600">
+                No fim da escuta, a IA sugere ao médico o que o paciente contou de time, lazer, trabalho, família, bicho e viagem. O servidor barra saúde, religião, política, dinheiro e conflito. Nada fica guardado sem o médico aceitar e só ele vê. Desligado, vale para todos os médicos; o que já foi anotado continua com cada um.
+              </span>
+            </span>
+          </label>
         </section>
 
         <section class="card p-6" aria-labelledby="titulo-consumo">

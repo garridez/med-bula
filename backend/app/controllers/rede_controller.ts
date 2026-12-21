@@ -6,6 +6,7 @@ import {
   disponibilidadeValidator,
   entrarValidator,
   modalidadesValidator,
+  areasValidator,
   pausaValidator,
   termosValidator,
 } from '#validators/rede'
@@ -22,6 +23,7 @@ import {
   serializarValidacao,
 } from '#services/rede/validacao_chave'
 import { somenteDigitos } from '#utils/documentos'
+import { especialidadePorCodigo } from '#utils/especialidades_cfm'
 
 /** Chaves novas por médico em 24 h (o que custa é a conferência, limitada à parte). */
 const CHAVES_POR_DIA = 10
@@ -193,6 +195,34 @@ export default class RedeController {
         await trx.rawQuery(`UPDATE tele_medicos SET aceita_video = ?, aceita_escrita = ? WHERE id = ?`, [
           d.aceitaVideo,
           d.aceitaEscrita,
+          m.id,
+        ])
+      })
+      return { data: await estadoDoMedico(user.id) }
+    } catch (e) {
+      return responderErro(ctx, e)
+    }
+  }
+
+  /** PATCH /api/rede/areas { areas: string[], atendeGeral } */
+  async areas(ctx: HttpContext) {
+    const { auth, request } = ctx
+    const user = auth.getUserOrFail()
+    const d = await request.validateUsing(areasValidator)
+    try {
+      const areas = [...new Set(d.areas)]
+      const invalida = areas.find((c) => !especialidadePorCodigo(c))
+      if (invalida) throw new RedeErro(422, 'Área desconhecida.', 'AREA_INVALIDA')
+      if (!areas.length && !d.atendeGeral) {
+        throw new RedeErro(422, 'Marque ao menos uma área ou "Clínica geral". Para parar de receber pedidos, use "Pausar".', 'SEM_AREA')
+      }
+      await db.transaction(async (trx) => {
+        const m = await this.medicoDe(user.id, trx, true)
+        if (m.status === 'removido') throw new RedeErro(409, 'A sua participação foi encerrada.')
+        await comoAtor(trx, 'medico', user.id)
+        await trx.rawQuery(`UPDATE tele_medicos SET atende_especialidades = ?::jsonb, atende_geral = ? WHERE id = ?`, [
+          JSON.stringify(areas),
+          d.atendeGeral,
           m.id,
         ])
       })

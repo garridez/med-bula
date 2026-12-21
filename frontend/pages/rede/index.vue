@@ -185,6 +185,10 @@ async function alternarModalidade(qual: 'video' | 'escrita') {
   await agir('modalidade', () => rede.modalidades(corpo))
 }
 
+async function salvarAreas(corpo: { areas: string[]; atendeGeral: boolean }) {
+  await agir('areas', () => rede.areas(corpo), 'Áreas salvas.')
+}
+
 // ------------------------------------------------------------ chave Pix
 const TIPOS: Array<{ valor: Exclude<TipoChave, 'cnpj'>; rotulo: string; dica: string }> = [
   { valor: 'cpf', rotulo: 'CPF', dica: 'O seu CPF, só números ou com pontos.' },
@@ -580,9 +584,17 @@ const ROTULO_REPASSE: Record<string, string> = {
                       Você responde dentro do prazo, até {{ estado.regras.escritasAbertasMax }} em aberto ao mesmo tempo.
                     </span>
                     <span v-if="precoEscrita" class="block text-[13px] font-semibold text-slate-800 mt-1">Honorário {{ reais(precoEscrita.honorarioCentavos) }}</span>
+                    <span v-if="estado.regras.escritaAberta === false" class="block text-[12.5px] text-slate-500 mt-1" data-escrita-fechada>Ainda não aberto aos pacientes. Marcado, você já fica na lista quando abrir.</span>
                   </span>
                 </label>
               </div>
+              <RedeAreas
+                :areas="medico.areas"
+                :atende-geral="medico.atendeGeral"
+                :escolhidas="medico.areasEscolhidas"
+                :ocupado="!!ocupado"
+                @salvar="salvarAreas"
+              />
               <p v-if="pendencias.has('especialidade')" class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900">
                 Falta a sua especialidade.
                 <NuxtLink to="/configuracoes#especialidade" class="font-semibold underline">Escolher em Configurações</NuxtLink>

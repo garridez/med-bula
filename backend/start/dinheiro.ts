@@ -13,6 +13,7 @@ import logger from '@adonisjs/core/services/logger'
 import { varrerDinheiro } from '#services/dinheiro/varredor'
 import { varrerPedidos } from '#services/paciente/pedidos'
 import { limparSalas } from '#services/sala/sala'
+import { limparSugestoesVelhas } from '#services/ganchos'
 
 const INTERVALO_MS = Number(process.env.DINHEIRO_VARREDOR_MS) >= 500 ? Number(process.env.DINHEIRO_VARREDOR_MS) : 20_000
 let rodando = false
@@ -31,6 +32,9 @@ const laco = setInterval(async () => {
       ultimaLimpezaSalas = Date.now()
       await limparSalas().catch((e: any) => {
         if (e?.code !== '42P01') logger.warn({ erro: e?.message }, '[sala] limpeza falhou')
+      })
+      await limparSugestoesVelhas().catch((e: any) => {
+        if (e?.code !== '42P01') logger.warn({ erro: e?.message }, '[ganchos] limpeza falhou')
       })
     }
     await varrerDinheiro()

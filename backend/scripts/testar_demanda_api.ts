@@ -182,7 +182,7 @@ async function titular(tok: string, nome = 'Marina Duarte Lopes') {
   if (r.status !== 200) throw new Error(`titular: ${msg(r)}`)
   return r.body.data.id as number
 }
-const CONSENT = { consentimentos: ['telemedicina', 'dados_saude', 'ausencia'], versao: '2026-12-19' }
+const CONSENT = { consentimentos: ['telemedicina', 'dados_saude', 'ausencia'], versao: '2026-12-21' }
 async function pedidoEnviado(tok: string, pessoaId: number, modalidade: 'video' | 'escrita', queixa = 'Tosse seca há quatro dias, piora à noite.') {
   const c = await chamar('POST', '/api/paciente/pedidos', tok, { pessoaId, modalidade, alarmes: [] })
   if (c.status !== 200) throw new Error(`pedido: ${msg(c)}`)
@@ -254,6 +254,8 @@ async function main() {
   const login = await chamar('POST', '/api/auth/login', null, { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_SENHA })
   const ADM = login.body?.token
   ck('admin entra', !!ADM, msg(login))
+  // O CTA lança só com vídeo; este portão cobre também o escrito.
+  await chamar('PATCH', '/api/admin/rede/config', ADM, { escritaAberta: true })
   await chamar('POST', '/api/admin/rede/precos', ADM, { modalidade: 'video', honorarioCentavos: 3200, taxaCentavos: 790 })
   await chamar('POST', '/api/admin/rede/precos', ADM, { modalidade: 'escrita', honorarioCentavos: 2500, taxaCentavos: 490 })
   const w = await chamar('POST', '/api/admin/rede/dinheiro/webhook', ADM, {})
@@ -352,7 +354,7 @@ async function main() {
   ck('arquivo que não é foto: 422 (o tipo vem dos bytes)', r.status === 422 && r.body.code === 'FOTO_INVALIDA', msg(r))
   r = await chamar('DELETE', `/api/paciente/pedidos/${cod1}/fotos/${foto2?.id}`, P1)
   ck('no rascunho a foto pode sair', r.status === 200, msg(r))
-  r = await chamar('POST', `/api/paciente/pedidos/${cod1}/enviar`, P1, { consentimentos: ['telemedicina'], versao: '2026-12-19' })
+  r = await chamar('POST', `/api/paciente/pedidos/${cod1}/enviar`, P1, { consentimentos: ['telemedicina'], versao: '2026-12-21' })
   ck('sem os três consentimentos: 422', r.status === 422 && r.body.code === 'CONSENTIMENTOS', msg(r))
   r = await chamar('POST', `/api/paciente/pedidos/${cod1}/enviar`, P1, { ...CONSENT, versao: '2020-01-01' })
   ck('termos de outra versão: 409', r.status === 409 && r.body.code === 'TERMOS_NOVOS', msg(r))
@@ -361,7 +363,7 @@ async function main() {
   ck('enviado: procurando médico, preço congelado', r.status === 200 && r.body.data.status === 'aberto' && r.body.data.valores.totalCentavos === 3990 && r.body.data.ofertas === 2, msg(r))
   const p1 = await pedidoDb(cod1)
   ck('prazo de oferta de 10 min', Math.abs(new Date(p1.oferta_expira_em).getTime() - Date.now() - 10 * 60_000) < 15_000)
-  ck('consentimentos gravados com a versão', Number((await um(`SELECT count(*) AS n FROM tele_consentimentos WHERE pedido_id = $1 AND versao = '2026-12-19' AND ip_hash IS NOT NULL`, [p1.id])).n) === 3)
+  ck('consentimentos gravados com a versão', Number((await um(`SELECT count(*) AS n FROM tele_consentimentos WHERE pedido_id = $1 AND versao = '2026-12-21' AND ip_hash IS NOT NULL`, [p1.id])).n) === 3)
   const of1 = await ofertasDb(cod1)
   ck('oferta para quem atende vídeo e está disponível (A e B; não C nem D)', of1.length === 2 && of1.every((o: any) => [A.medico, B.medico].includes(o.medico_id)), JSON.stringify(of1.map((o: any) => o.medico_id)))
   const ofertasMeta = await esperar(

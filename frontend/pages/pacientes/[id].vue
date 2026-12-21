@@ -572,6 +572,7 @@ const tabs = computed(() => {
               :can-edit="canEditClinical"
               :on-save="saveDiagnoses"
             />
+            <PacienteGanchos v-if="auth.isDoctor" :paciente-id="patient.id" />
           </template>
           <p v-else class="text-sm text-slate-400 italic">
             Os dados clínicos são restritos ao médico.

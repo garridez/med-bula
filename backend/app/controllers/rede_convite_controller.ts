@@ -1,3 +1,5 @@
+import { lerConfiguracao } from '#services/configuracoes'
+import { recusarConvite } from '#services/rede/convite_massa'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import type { HttpContext } from '@adonisjs/core/http'
@@ -37,11 +39,23 @@ export function normalizarEspecialidades(lista: Array<{ codigo: string; rqe?: st
 
 export default class RedeConviteController {
   /** GET /api/public/rede/convites/:token */
+  /**
+   * POST /api/public/rede/convites/:token/recusar ("Não quero receber").
+   * É POST de propósito: abrir o link (ou a prévia dele) não recusa nada.
+   */
+  async recusar({ params, response }: HttpContext) {
+    if (!tokenComFormato(params.token)) return response.notFound({ error: 'Convite não encontrado.' })
+    const ok = await recusarConvite(params.token)
+    if (!ok) return response.notFound({ error: 'Convite não encontrado.' })
+    return { ok: true }
+  }
+
   async mostrar({ params, response }: HttpContext) {
     if (!tokenComFormato(params.token)) return response.notFound({ error: 'Convite não encontrado.' })
     const c = await db.from('tele_convites').where('token_hash', hashToken(params.token)).first()
     if (!c) return response.notFound({ error: 'Convite não encontrado. Peça um link novo a quem convidou você.' })
 
+    const rede = await lerConfiguracao('tele.rede')
     const situacao = situacaoDoConvite(c)
     if (situacao === 'pendente' && !c.aberto_em) {
       await db.from('tele_convites').where('id', c.id).whereNull('aberto_em').update({ aberto_em: DateTime.now().toSQL() })
@@ -66,9 +80,14 @@ export default class RedeConviteController {
         celular: celularFormatado(c.celular),
         jaTemConta,
         expiraEm: new Date(c.expira_em).toISOString(),
+        recusado: !!c.recusado_em,
         // O que o médico recebe por atendimento (a taxa é do paciente, à parte).
+        // Modalidade fechada ao paciente não entra na promessa do convite.
         honorarios: Object.fromEntries(
-          Object.entries(await precosVigentes()).map(([k, p]) => [k, p ? p.honorarioCentavos : null])
+          Object.entries(await precosVigentes()).map(([k, p]) => [
+            k,
+            p && (k === 'video' ? rede.videoAberto : rede.escritaAberta) ? p.honorarioCentavos : null,
+          ])
         ),
       },
     }

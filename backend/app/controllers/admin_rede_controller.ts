@@ -1,3 +1,5 @@
+import { dispararLote, importarLote, lotes, pararLote } from '#services/rede/convite_massa'
+import { importarConvitesValidator } from '#validators/rede'
 import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import type { HttpContext } from '@adonisjs/core/http'
@@ -341,6 +343,35 @@ export default class AdminRedeController {
     } catch (e) {
       return responderErro(ctx, e)
     }
+  }
+
+  /** POST /api/admin/rede/convites/importar { csv, validadeDias? }: lista do bula vira um lote. */
+  async importarConvites(ctx: HttpContext) {
+    const d = await ctx.request.validateUsing(importarConvitesValidator)
+    try {
+      return { data: await importarLote(ctx.auth.getUserOrFail().id, d.csv, d.validadeDias ?? 30) }
+    } catch (e) {
+      return responderErro(ctx, e)
+    }
+  }
+
+  /** GET /api/admin/rede/convites/lotes: números de cada lote (sem nome nem telefone). */
+  async lotesDeConvite() {
+    return { data: await lotes() }
+  }
+
+  /** POST /api/admin/rede/convites/lotes/:lote/disparar */
+  async dispararConvites(ctx: HttpContext) {
+    try {
+      return { data: await dispararLote(ctx.auth.getUserOrFail().id, Number(ctx.params.lote) || 0) }
+    } catch (e) {
+      return responderErro(ctx, e)
+    }
+  }
+
+  /** POST /api/admin/rede/convites/lotes/:lote/parar */
+  async pararConvites(ctx: HttpContext) {
+    return { data: pararLote(Number(ctx.params.lote) || 0) }
   }
 
   /** POST /api/admin/rede/convites/:id/link (troca o token: o link anterior para de valer) */

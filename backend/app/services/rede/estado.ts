@@ -146,6 +146,12 @@ export async function estadoDoMedico(userId: number) {
           status: m.status as StatusRede,
           aceitaVideo: !!m.aceita_video,
           aceitaEscrita: !!m.aceita_escrita,
+          // Áreas em que recebe pedido: as que marcou; sem marcar, as especialidades do cadastro.
+          areas: Array.isArray(m.atende_especialidades)
+            ? (m.atende_especialidades as string[])
+            : (Array.isArray(u.especialidades) ? u.especialidades : []).map((e: any) => String(e.codigo)),
+          areasEscolhidas: Array.isArray(m.atende_especialidades),
+          atendeGeral: m.atende_geral !== false,
           termosVersao: m.termos_versao,
           termosAceitosEm: iso(m.termos_aceitos_em),
           termosAtuais: m.termos_versao === TERMOS_VERSAO,
@@ -165,6 +171,9 @@ export async function estadoDoMedico(userId: number) {
     precos,
     termos: { versao: TERMOS_VERSAO, secoes: TERMOS_REDE },
     regras: {
+      /** Modalidades abertas ao paciente agora (a fechada não gera pedido). */
+      videoAberto: config.videoAberto !== false,
+      escritaAberta: config.escritaAberta === true,
       disponibilidadeMaxHoras: config.disponibilidadeMaxHoras,
       escritasAbertasMax: config.escritasAbertasMax,
       modoRepasse: config.modoRepassePadrao,

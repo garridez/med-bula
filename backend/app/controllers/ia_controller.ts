@@ -11,6 +11,7 @@ import { alertasDeAlergia, type Alerta, type ItemDeReceita } from '#services/ia/
 import { montarContexto, itensDeReceita, limpador, dicasParaEscuta, type DicasDeEscuta } from '#services/ia/contexto'
 import { abrirVivo, enviarVivo, colherVivo, fecharVivo, VivoPerdido, VivoNoLimite } from '#services/ia/vivo'
 import { lerConfiguracao } from '#services/configuracoes'
+import { permitidoNaConsulta, existentes as ganchosExistentes, guardarSugestoes as guardarGanchos } from '#services/ganchos'
 import Patient from '#models/patient'
 import { gerarResumo, gerarSugestoes, organizarTranscricao, responderPergunta, type SugestaoIa } from '#services/ia/tarefas'
 import {
@@ -20,6 +21,7 @@ import {
   perguntaIaValidator,
   decisaoIaValidator,
   escutaIaValidator,
+  preferenciasIaValidator,
 } from '#validators/ia'
 
 const ZONA = 'America/Sao_Paulo'
@@ -146,7 +148,36 @@ export default class IaController {
   async status({ auth }: HttpContext) {
     const cfg = iaConfig()
     const usados = cfg.ativa ? await usoHoje(auth.getUserOrFail().id) : 0
-    return { data: { ativa: cfg.ativa, restanteHoje: Math.max(0, cfg.limiteMedicoDia - usados) } }
+    const user = auth.getUserOrFail()
+    const escuta = await lerConfiguracao('ia.escuta')
+    return {
+      data: {
+        ativa: cfg.ativa,
+        restanteHoje: Math.max(0, cfg.limiteMedicoDia - usados),
+        /** O dono deixou a escuta sugerir ganchos de conversa. */
+        ganchosDisponiveis: escuta.ganchos,
+        preferencias: this.preferenciasDe(user),
+      },
+    }
+  }
+
+  /** `escutaAutomatica: null` = nunca respondeu à pergunta da primeira ativação. */
+  private preferenciasDe(user: { preferencias?: any }) {
+    const p = user.preferencias ?? {}
+    return {
+      escutaAutomatica: typeof p.escutaAutomatica === 'boolean' ? (p.escutaAutomatica as boolean) : null,
+      ganchos: p.ganchos !== false,
+    }
+  }
+
+  /** PATCH /api/ia/preferencias { escutaAutomatica?, ganchos? } (só médico) */
+  async preferencias({ auth, request, response }: HttpContext) {
+    const user = auth.getUserOrFail()
+    if (user.role !== 'doctor') return response.forbidden({ error: 'Só o médico muda estas preferências.' })
+    const novo = await request.validateUsing(preferenciasIaValidator)
+    user.preferencias = { ...(user.preferencias ?? {}), ...novo }
+    await user.save()
+    return { data: this.preferenciasDe(user) }
   }
 
   // ------------------------------------------------------------------
@@ -164,7 +195,7 @@ export default class IaController {
 
   /** POST /api/ia/consultas/:id/escuta { consentimento: true } */
   async escutaIniciar(ctx: HttpContext) {
-    const { consentimento, reserva } = await ctx.request.validateUsing(escutaIaValidator)
+    const { consentimento, reserva, automatica } = await ctx.request.validateUsing(escutaIaValidator)
     const p = await this.preparar(ctx, { escreve: true })
     if (!p) return
     if (consentimento !== true) {
@@ -211,6 +242,8 @@ export default class IaController {
         consentimento_em: agora,
         consentimento_termo: TERMO_ESCUTA,
         iniciada_em: agora,
+        // Ligada pela preferência do médico ao iniciar o atendimento, não pelo botão.
+        automatica: automatica === true,
       })
       .returning('id')
     return {
@@ -620,7 +653,12 @@ export default class IaController {
     try {
       const contexto = await montarContexto(p.consulta, p.user, p.paciente)
       // O texto da conversa também vai sem nome, CPF, telefone e e-mail.
-      const r = await organizarTranscricao(contexto.texto, limpador(p.paciente.fullName)(texto, 150000), { parcial: parcial === true })
+      // Ganchos de conversa: só na organização final e só se permitidos nesta consulta.
+      const comGanchos = !parcial && (await permitidoNaConsulta(p.user, p.consulta.id))
+      const r = await organizarTranscricao(contexto.texto, limpador(p.paciente.fullName)(texto, 150000), {
+        parcial: parcial === true,
+        ganchos: comGanchos ? { existentes: await ganchosExistentes(p.user.id, p.consulta.patientId) } : undefined,
+      })
       if (escutaParcial) {
         // A escuta foi encerrada enquanto o modelo respondia: a organização
         // final vale mais que esta parcial, que é descartada.
@@ -635,7 +673,16 @@ export default class IaController {
         entrada: r.tokensEntrada,
         saida: r.tokensSaida,
       })
-      return { data: { sugestoes: pendentes, novas: r.dados.length } }
+      // Falha ao guardar gancho não derruba o SOAP da consulta.
+      const ganchos = comGanchos
+        ? await guardarGanchos(
+            { id: p.consulta.id, clinicId: p.consulta.clinicId, patientId: p.consulta.patientId },
+            p.user.id,
+            r.ganchos,
+            r.modelo
+          ).catch(() => 0)
+        : 0
+      return { data: { sugestoes: pendentes, novas: r.dados.length, ganchos } }
     } catch (e) {
       if (e instanceof IaErro) await registrar(p.user, p.consulta.id, tipoInteracao, { ok: false })
       return this.falha(ctx, e)

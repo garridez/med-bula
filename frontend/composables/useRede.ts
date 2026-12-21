@@ -88,6 +88,10 @@ export interface EstadoRede {
     status: StatusRede
     aceitaVideo: boolean
     aceitaEscrita: boolean
+    /** Áreas em que recebe pedido (códigos do CFM). */
+    areas: string[]
+    areasEscolhidas: boolean
+    atendeGeral: boolean
     termosVersao: string | null
     termosAceitosEm: string | null
     termosAtuais: boolean
@@ -106,6 +110,9 @@ export interface EstadoRede {
   precos: Precos
   termos: { versao: string; secoes: SecaoTermos[] }
   regras: {
+    /** Modalidades abertas ao paciente agora. */
+    videoAberto?: boolean
+    escritaAberta?: boolean
     disponibilidadeMaxHoras: number
     escritasAbertasMax: number
     modoRepasse: 'imediato' | 'semanal' | 'mensal'
@@ -115,6 +122,8 @@ export interface EstadoRede {
 
 export interface ConvitePublico {
   situacao: 'pendente' | 'usado' | 'expirado'
+  /** Pediu para não receber mais convites (o link ainda serve para o cadastro). */
+  recusado?: boolean
   nome: string
   crm: string
   crmUf: string
@@ -166,6 +175,7 @@ export function useRede() {
     validacao: (id: number) =>
       api.get<{ data: { validacao: Validacao; estado: EstadoRede } }>(`/api/rede/validacoes/${id}`),
     descartarChave: (id: number) => api.delete<{ data: EstadoRede }>(`/api/rede/chaves/${id}`),
+    areas: (body: { areas: string[]; atendeGeral: boolean }) => api.patch<{ data: EstadoRede }>('/api/rede/areas', body),
     enviarAnalise: () => api.post<{ data: EstadoRede }>('/api/rede/analise', {}),
     ficarDisponivel: (horas: number) => api.post<{ data: EstadoRede }>('/api/rede/disponibilidade', { horas }),
     sairDisponivel: () => api.delete<{ data: EstadoRede }>('/api/rede/disponibilidade'),
@@ -330,6 +340,70 @@ export interface ConfigRede {
   toleranciaFaltaMin: number
   remarcacoesMax: number
   averiguacaoDiasAlerta: number
+  /** Minutos em que o pedido fica só com os médicos da área antes de abrir para todos. */
+  minutosOfertaArea: number
+  /** Prazo, depois do Pix, para o médico entrar na sala de vídeo. */
+  medicoEntraEmMin: number
+  videoAberto: boolean
+  escritaAberta: boolean
+}
+
+export interface LoteConvite {
+  lote: number
+  criadoEm: string
+  convites: number
+  aEnviar: number
+  enviados: number
+  entregues: number
+  lidos: number
+  falhas: number
+  abriram: number
+  cadastraram: number
+  recusaram: number
+  rodando: boolean
+  /** O envio parou sozinho (erros seguidos ou fim do horário). */
+  parouPor?: string | null
+  erros: Array<{ codigo: number | null; titulo: string | null; total: number }>
+}
+export interface ImportacaoConvites {
+  lote: number | null
+  linhas: number
+  criados: number
+  fora: Record<string, number>
+}
+export const ROTULO_FORA_DO_LOTE: Record<string, string> = {
+  dados_incompletos: 'sem nome, CRM ou UF',
+  celular_invalido: 'celular inválido',
+  repetido_no_arquivo: 'repetidos no arquivo',
+  recusou_antes: 'pediram para não receber',
+  ja_tem_conta: 'já têm conta no med.bula',
+  ja_convidado: 'já têm convite aberto',
+}
+
+/** O pedido do bula visto pelo médico que aceitou, dentro da consulta. */
+export interface PedidoNaConsulta {
+  codigo: string
+  status: string
+  modalidade: string
+  especialidade: string | null
+  queixa: string | null
+  fotos: Array<{ id: number; mime: string; largura: number | null; altura: number | null }>
+  pagoEm: string | null
+  medicoEntrouEm: string | null
+  pacienteEntrouEm: string | null
+  toleranciaFaltaMin: number
+  ausenciaAPartirDe: string | null
+  honorarioCentavos: number
+}
+export function usePedidoNaConsulta() {
+  const api = useApi()
+  return {
+    ver: (consultaId: number) => api.get<{ data: PedidoNaConsulta | null }>(`/api/rede/consultas/${consultaId}/pedido`),
+    foto: (consultaId: number, fotoId: number) => api.get<Blob>(`/api/rede/consultas/${consultaId}/pedido/fotos/${fotoId}`, { responseType: 'blob' }),
+    concluir: (consultaId: number, desfecho: 'resolvido' | 'presencial') =>
+      api.post(`/api/rede/consultas/${consultaId}/concluir`, { desfecho }),
+    ausente: (consultaId: number) => api.post(`/api/rede/consultas/${consultaId}/ausente`, {}),
+  }
 }
 
 export interface EfiResumo {
@@ -387,6 +461,12 @@ export function useRedeAdmin() {
         `/api/admin/rede/pedidos?pagina=${pagina}${status ? `&status=${encodeURIComponent(status)}` : ''}`
       ),
     pedido: (codigo: string) => api.get<{ data: PedidoAdminDetalhe }>(`/api/admin/rede/pedidos/${encodeURIComponent(codigo)}`),
+    decidirAusencia: (codigo: string, body: { decisao: 'liberar' | 'devolver' | 'remarcar'; motivo: string; quando?: string | null }) =>
+      api.post(`/api/admin/rede/pedidos/${encodeURIComponent(codigo)}/decidir`, body),
+    lotesDeConvite: () => api.get<{ data: { disponivel: boolean; template: string | null; lotes: LoteConvite[] } }>('/api/admin/rede/convites/lotes'),
+    importarConvites: (csv: string) => api.post<{ data: ImportacaoConvites }>('/api/admin/rede/convites/importar', { csv }),
+    dispararConvites: (lote: number) => api.post<{ data: { naFila: number } }>(`/api/admin/rede/convites/lotes/${lote}/disparar`, {}),
+    pararConvites: (lote: number) => api.post<{ data: { parado: boolean } }>(`/api/admin/rede/convites/lotes/${lote}/parar`, {}),
   }
 }
 

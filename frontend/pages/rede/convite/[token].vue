@@ -136,7 +136,11 @@ async function criarConta() {
         </li>
         <li class="flex gap-3">
           <svg class="w-5 h-5 mt-0.5 shrink-0 text-bula-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6" /></svg>
-          <span>Atendimento por vídeo ou por escrito, registrado no prontuário do med.bula com a sua assinatura digital.</span>
+          <span>Atendimento por vídeo{{ honorarioEscrita ? ' ou por escrito' : '' }}, registrado no prontuário do med.bula com a sua assinatura digital.</span>
+        </li>
+        <li class="flex gap-3">
+          <svg class="w-5 h-5 mt-0.5 shrink-0 text-bula-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7" /></svg>
+          <span>Você escolhe as áreas em que quer receber pedidos. O relato do paciente é direcionado para a área certa.</span>
         </li>
         <li v-if="honorarioVideo || honorarioEscrita" class="flex gap-3">
           <svg class="w-5 h-5 mt-0.5 shrink-0 text-bula-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.6 7 6.5 9.2 9.3 12 10s5 1.6 5 3.5-2.2 3-5 3-5-1.1-5-3" /></svg>
@@ -231,6 +235,11 @@ async function criarConta() {
           No próximo passo você lê os termos da rede e cadastra a chave Pix. A sua entrada passa por análise antes do primeiro pedido.
         </p>
       </form>
+
+      <p v-if="convite.situacao === 'pendente' && !auth.isAuthenticated" class="text-center text-[12.5px] text-slate-500">
+        Não tem interesse?
+        <NuxtLink :to="`/rede/sair/${token}`" class="font-semibold underline" data-convite-sair-link>Não quero receber convites</NuxtLink>
+      </p>
     </template>
   </div>
 </template>

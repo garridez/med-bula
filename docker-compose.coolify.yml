@@ -138,6 +138,10 @@ services:
       - WHATSAPP_TEMPLATE_OFERTA=${WHATSAPP_TEMPLATE_OFERTA:-}
       # Link da sala de vídeo ao paciente pelo número do bula. Vazio = botão escondido. Depois de aprovado: medbula_link_teleconsulta
       - WHATSAPP_TEMPLATE_SALA=${WHATSAPP_TEMPLATE_SALA:-}
+      # Convite em massa à rede (modelo de marketing aprovado na Meta). Vazio = envio desligado.
+      - WHATSAPP_TEMPLATE_CONVITE=${WHATSAPP_TEMPLATE_CONVITE:-}
+      # Janela do convite, horas de Brasília "início-fim". Vazio = 8-21.
+      - CONVITE_HORARIO=${CONVITE_HORARIO:-}
       # Sala de vídeo: Worker da Cloudflare que entrega o TURN (o token da chave mora só lá).
       # Vazio = a chamada usa só STUN.
       - TURN_WORKER_URL=${TURN_WORKER_URL:-https://medbula-turn.garridez.workers.dev}
@@ -182,7 +186,7 @@ services:
       # Ao vivo ou por trechos se escolhe no painel do dono (/admin/ia), sem deploy.
       # A sessão ao vivo mora na memória do backend: manter UMA réplica.
       - IA_VIVO_MODEL=${IA_VIVO_MODEL:-}
-      - IA_ESCUTA_PARCIAL_S=${IA_ESCUTA_PARCIAL_S:-60}
+      - IA_ESCUTA_PARCIAL_S=${IA_ESCUTA_PARCIAL_S:-12}
       - IA_TRANSCRICAO_MODEL=${IA_TRANSCRICAO_MODEL:-}
       - IA_ESCUTA_MIN_MEDICO_DIA=${IA_ESCUTA_MIN_MEDICO_DIA:-240}
     expose:

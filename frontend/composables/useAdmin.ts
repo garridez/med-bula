@@ -139,7 +139,7 @@ export interface AdminIaUso {
   custoUsd: number
 }
 export interface AdminIa {
-  escuta: { modo: 'vivo' | 'trechos'; soapAoVivo: boolean }
+  escuta: { modo: 'vivo' | 'trechos'; soapAoVivo: boolean; ganchos: boolean }
   ia: { ativa: boolean; modelo: string; modeloTrechos: string; modeloVivo: string; escutaMinutosDia: number; parcialS: number }
   precoUsdPorMinuto: { vivo: number; trechos: number }
   uso: { hoje: Record<'vivo' | 'trechos', AdminIaUso>; dias30: Record<'vivo' | 'trechos', AdminIaUso> }

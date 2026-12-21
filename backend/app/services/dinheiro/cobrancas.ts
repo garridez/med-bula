@@ -333,6 +333,9 @@ export async function efetivarPagamento(pedidoId: number) {
     await trx.rawQuery(`UPDATE tele_pedidos SET status = 'pago', patient_id = ?, appointment_id = ? WHERE id = ?`, [pac.id, cons.id, p.id])
   })
   logger.info({ pedido: pedidoId }, '[dinheiro] pedido pago')
+  // Vídeo: a sala abre já, para o paciente ter por onde entrar.
+  const { aoPagar } = await import('#services/rede/atendimento')
+  await aoPagar(pedidoId).catch((e) => logger.warn({ pedido: pedidoId, erro: e?.message }, '[dinheiro] sala do pedido não abriu'))
 }
 
 /**

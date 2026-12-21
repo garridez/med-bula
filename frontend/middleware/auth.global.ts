@@ -2,10 +2,11 @@ import { useAuthStore } from '~/stores/auth'
 
 // '/' é a landing (só a raiz exata: '/' + '/' não casa com mais nada).
 // '/rede/convite': o link que o médico recebe no WhatsApp, antes de ter conta.
+// '/rede/sair': "Não quero receber" do convite em massa (o token é a chave).
 // '/rede/oferta': o link da oferta de pedido no WhatsApp (o token é a chave).
 // '/medico-online': área do paciente da consulta avulsa (sessão própria).
 // '/sala': sala de vídeo da teleconsulta, pelo link que o médico mandou.
-const PUBLIC_ROUTE_PREFIXES = ['/', '/login', '/r', '/rede/convite', '/rede/oferta', '/medico-online', '/sala']
+const PUBLIC_ROUTE_PREFIXES = ['/', '/login', '/r', '/rede/convite', '/rede/sair', '/rede/oferta', '/medico-online', '/sala']
 
 type AuthStore = ReturnType<typeof useAuthStore>
 
@@ -31,6 +32,7 @@ const ROUTE_RULES: Record<string, (a: AuthStore) => boolean> = {
   '/sncr': (a) => a.isDoctor && !a.isPortal,
   '/agenda': (a) => !a.isPortal,
   '/rede/convite': () => true,
+  '/rede/sair': () => true,
   '/rede/oferta': () => true,
   '/rede': (a) => a.podeAtenderRede,
   '/convenios': (a) => a.isClinicAdmin,

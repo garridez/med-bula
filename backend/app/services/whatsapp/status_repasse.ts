@@ -99,6 +99,9 @@ export async function aplicarStatus(s: StatusRepassado): Promise<ResultadoStatus
   // Link da sala de vídeo (0045): 'sala:<id>'. Mesma regra dos documentos.
   const sala = /^sala:(\d{1,12})$/.exec(envio)
   if (sala) return aplicarNaTabela('tele_sala_envios', Number(sala[1]), s, regra)
+  // Convite à rede (0049): 'convite:<id do envio>'.
+  const convite = /^convite:(\d{1,12})$/.exec(envio)
+  if (convite) return aplicarNaTabela('tele_convite_envios', Number(convite[1]), s, regra)
   if (!UUID.test(envio)) return 'ignorado'
   return aplicarNaTabela('document_envios', envio, s, regra)
 }
@@ -108,7 +111,7 @@ export async function aplicarStatus(s: StatusRepassado): Promise<ResultadoStatus
  * e tele_sala_envios). O nome da tabela vem só desta lista fixa.
  */
 async function aplicarNaTabela(
-  tabela: 'document_envios' | 'tele_sala_envios',
+  tabela: 'document_envios' | 'tele_sala_envios' | 'tele_convite_envios',
   envio: string | number,
   s: StatusRepassado,
   regra: { status: string; coluna: string; de: string[] }

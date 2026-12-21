@@ -39,10 +39,23 @@ export function idadeDe(nascimento: string | Date | null): number | null {
 }
 
 /** Médicos que podem receber a oferta de um pedido dessa modalidade agora. */
-export async function medicosElegiveis(modalidade: 'video' | 'escrita', client: any = db): Promise<number[]> {
+/** Áreas em que o médico aceita pedido: as que ele marcou; se não marcou, as especialidades dele. */
+const SQL_AREAS = `coalesce(m.atende_especialidades,
+  (SELECT coalesce(jsonb_agg(e->>'codigo'), '[]'::jsonb) FROM jsonb_array_elements(coalesce(u.especialidades, '[]'::jsonb)) e))`
+
+/**
+ * Quem pode receber oferta agora, com a marca de quem atende a área do
+ * pedido (`area` nula = clínica geral, quem tem `atende_geral`).
+ */
+export async function elegiveisComArea(
+  modalidade: 'video' | 'escrita',
+  area: string | null,
+  client: any = db
+): Promise<Array<{ id: number; naArea: boolean }>> {
   const rede = await lerConfiguracao('tele.rede')
   const r = await client.rawQuery(
-    `SELECT m.id FROM tele_medicos m JOIN users u ON u.id = m.user_id
+    `SELECT m.id, (CASE WHEN ?::text IS NULL THEN m.atende_geral ELSE jsonb_exists(${SQL_AREAS}, ?::text) END) AS na_area
+       FROM tele_medicos m JOIN users u ON u.id = m.user_id
       WHERE m.status = 'ativo' AND m.disponivel_ate > now() AND u.is_active
         AND m.termos_versao = ?
         AND (CASE ? WHEN 'video' THEN m.aceita_video ELSE m.aceita_escrita END)
@@ -53,14 +66,32 @@ export async function medicosElegiveis(modalidade: 'video' | 'escrita', client: 
                                    AND p.status IN ('aceito', 'pago', 'em_atendimento')) < ?)
       ORDER BY m.presenca_em DESC NULLS LAST, m.id
       LIMIT ?`,
-    [TERMOS_VERSAO, modalidade, modalidade, modalidade, rede.escritasAbertasMax, MAX_OFERTAS]
+    [area, area, TERMOS_VERSAO, modalidade, modalidade, modalidade, rede.escritasAbertasMax, MAX_OFERTAS]
   )
-  return r.rows.map((x: any) => Number(x.id))
+  return r.rows.map((x: any) => ({ id: Number(x.id), naArea: x.na_area === true }))
+}
+
+export async function medicosElegiveis(modalidade: 'video' | 'escrita', client: any = db): Promise<number[]> {
+  return (await elegiveisComArea(modalidade, null, client)).map((m) => m.id)
+}
+
+/** Áreas (códigos do CFM) que têm pelo menos um médico ativo na rede: é o que a triagem pode escolher. */
+export async function areasComMedico(client: any = db): Promise<string[]> {
+  const r = await client.rawQuery(
+    `SELECT DISTINCT a.codigo FROM tele_medicos m JOIN users u ON u.id = m.user_id,
+            LATERAL jsonb_array_elements_text(${SQL_AREAS}) AS a(codigo)
+      WHERE m.status = 'ativo' AND u.is_active`
+  )
+  return r.rows.map((x: any) => String(x.codigo))
 }
 
 /** Quantos médicos podem pegar agora, por modalidade (para a tela do paciente). */
 export async function disponibilidade() {
-  const [video, escrita] = await Promise.all([medicosElegiveis('video'), medicosElegiveis('escrita')])
+  const rede = await lerConfiguracao('tele.rede')
+  const [video, escrita] = await Promise.all([
+    rede.videoAberto ? medicosElegiveis('video') : Promise.resolve([]),
+    rede.escritaAberta ? medicosElegiveis('escrita') : Promise.resolve([]),
+  ])
   return { video: video.length, escrita: escrita.length }
 }
 
@@ -68,11 +99,16 @@ export async function disponibilidade() {
  * Cria as ofertas do pedido recém-aberto (na mesma transação do envio) e
  * devolve o que mandar por WhatsApp depois do commit.
  */
-export async function criarOfertas(trx: any, pedido: any, medicos: number[]) {
+export async function criarOfertas(trx: any, pedido: any, medicos: number[], onda: 1 | 2 = 1) {
   const envios: Array<{ ofertaId: number; medicoId: number; token: string }> = []
   for (const medicoId of medicos) {
-    const o = (await trx.rawQuery(`INSERT INTO tele_ofertas (pedido_id, medico_id, envio_status) VALUES (?, ?, 'criado') RETURNING id`, [pedido.id, medicoId]))
-      .rows[0]
+    const o = (
+      await trx.rawQuery(`INSERT INTO tele_ofertas (pedido_id, medico_id, envio_status, onda) VALUES (?, ?, 'criado', ?) RETURNING id`, [
+        pedido.id,
+        medicoId,
+        onda,
+      ])
+    ).rows[0]
     const token = randomBytes(24).toString('base64url')
     await trx.rawQuery(
       `INSERT INTO tele_medico_links (medico_id, token_hash, finalidade, pedido_id, expira_em) VALUES (?, ?, 'oferta', ?, ?)`,
@@ -81,6 +117,44 @@ export async function criarOfertas(trx: any, pedido: any, medicos: number[]) {
     envios.push({ ofertaId: Number(o.id), medicoId, token })
   }
   return envios
+}
+
+/**
+ * Segunda onda: o pedido que ficou `minutosOfertaArea` só com os médicos da
+ * área, sem aceite, passa a ser ofertado a todos os outros disponíveis. O
+ * prazo total da oferta não muda. Roda pelo varredor.
+ */
+export async function abrirOfertasParaTodos() {
+  const rede = await lerConfiguracao('tele.rede')
+  const pendentes = (
+    await db.rawQuery(
+      `SELECT id FROM tele_pedidos
+        WHERE status = 'aberto' AND oferta_geral_em IS NULL AND oferta_expira_em > now()
+          AND enviado_em <= now() - make_interval(mins => ?) LIMIT 50`,
+      [rede.minutosOfertaArea]
+    )
+  ).rows
+  for (const { id } of pendentes) {
+    try {
+      const r = await db.transaction(async (trx) => {
+        await comoAtor(trx, 'sistema', null, 'Oferta aberta a todos os médicos')
+        const p = (await trx.rawQuery(`SELECT * FROM tele_pedidos WHERE id = ? FOR UPDATE`, [id])).rows[0]
+        if (!p || p.status !== 'aberto' || p.oferta_geral_em || new Date(p.oferta_expira_em).getTime() <= Date.now()) return null
+        const ja = new Set(
+          (await trx.rawQuery(`SELECT medico_id FROM tele_ofertas WHERE pedido_id = ?`, [id])).rows.map((x: any) => Number(x.medico_id))
+        )
+        const novos = (await elegiveisComArea(p.modalidade, p.especialidade ?? null, trx)).map((m) => m.id).filter((m) => !ja.has(m))
+        const aberto = (await trx.rawQuery(`UPDATE tele_pedidos SET oferta_geral_em = now() WHERE id = ? RETURNING *`, [id])).rows[0]
+        return { aberto, envios: await criarOfertas(trx, aberto, novos, 2) }
+      })
+      if (r?.envios.length) {
+        logger.info({ pedido: id, ofertas: r.envios.length }, '[rede] oferta aberta a todos')
+        avisarOfertas(r.aberto, r.envios).catch((e) => logger.error({ erro: e?.message }, '[rede] aviso da segunda onda falhou'))
+      }
+    } catch (e: any) {
+      logger.warn({ pedido: id, erro: e?.message }, '[rede] segunda onda falhou')
+    }
+  }
 }
 
 /** Manda o WhatsApp de cada oferta (depois do commit). Sem template configurado, só o painel. */

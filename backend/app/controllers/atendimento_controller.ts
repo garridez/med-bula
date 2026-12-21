@@ -1,3 +1,4 @@
+import { pedidoVivoDaConsulta } from '#services/rede/atendimento'
 import type { HttpContext } from '@adonisjs/core/http'
 import db from '@adonisjs/lucid/services/db'
 
@@ -106,6 +107,12 @@ export default class AtendimentoController {
    */
   async finalizar({ params, auth, response }: HttpContext) {
     const user = auth.getUserOrFail()
+    if (await pedidoVivoDaConsulta(Number(params.id) || 0)) {
+      return response.conflict({
+        code: 'PEDIDO_BULA',
+        error: 'Esta consulta veio de um pedido do bula. Abra a consulta e finalize por lá, informando o desfecho.',
+      })
+    }
     const r = await db.rawQuery(
       `UPDATE appointments a
           SET status = 'completed',

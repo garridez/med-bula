@@ -61,6 +61,10 @@ export default await Env.create(new URL('../', import.meta.url), {
   WHATSAPP_TEMPLATE_OFERTA: Env.schema.string.optional(),
   /** Link da sala de vídeo ao paciente (medbula_link_teleconsulta). Vazio = sem envio pelo bula. */
   WHATSAPP_TEMPLATE_SALA: Env.schema.string.optional(),
+  /** Convite em massa à rede (medbula_convite_rede, marketing). Vazio = sem disparo. */
+  WHATSAPP_TEMPLATE_CONVITE: Env.schema.string.optional(),
+  /** Janela do convite em massa, horas de Brasília "início-fim" (padrão 8-21). */
+  CONVITE_HORARIO: Env.schema.string.optional(),
   /** Worker da Cloudflare que entrega credenciais de TURN (vídeo). Vazio = só STUN. */
   TURN_WORKER_URL: Env.schema.string.optional(),
   // Teto de envios por clínica em 24 h (o número também manda o OTP do bula).

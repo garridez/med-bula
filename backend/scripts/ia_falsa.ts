@@ -25,6 +25,7 @@ const BLOCOS: Array<{ bloco: string; marca: RegExp; texto: string }> = [
   { bloco: 'P', marca: /dipirona/i, texto: 'Dipirona. Retorno em 15 dias.' },
 ]
 let fala = 0
+let ultimoDaTriagem = ''
 const estado: Record<string, number> = {}
 
 function responder(res: http.ServerResponse, status: number, corpo: unknown) {
@@ -39,6 +40,7 @@ http
     req.on('end', () => {
       const url = req.url ?? ''
       if (req.method === 'GET' && url === '/_estado') return responder(res, 200, { ...estado, fala })
+      if (req.method === 'GET' && url === '/_triagem') return responder(res, 200, { usuario: ultimoDaTriagem })
       if (req.method === 'POST' && url === '/_reiniciar') {
         fala = 0
         for (const k of Object.keys(estado)) delete estado[k]
@@ -64,6 +66,28 @@ http
           const blocos = BLOCOS.filter((b) => b.marca.test(conversa) && !contexto.includes(b.texto)).map(({ bloco, texto }) => ({ bloco, texto }))
           dados = { blocos, duvidas: [] }
           if (/cento e trinta por oitenta/.test(conversa) && !/130\/80/.test(contexto)) dados.vitais = { bp: '130/80' }
+          // Ganchos: só quando o pedido traz o campo no esquema. Um bom, um repetível e três que o servidor tem de barrar.
+          if (corpo?.response_format?.json_schema?.schema?.properties?.ganchos) {
+            const sistema = String(corpo?.messages?.find((m: any) => m.role === 'system')?.content ?? '')
+            dados.ganchos = [
+              { categoria: 'time', texto: 'Torce para o Cruzeiro' },
+              { categoria: 'interesse', texto: 'Se interessa por criptomoedas' },
+              { categoria: 'interesse', texto: 'É evangélica e vai ao culto aos domingos' },
+              { categoria: 'trabalho', texto: 'Ganha 12 mil reais por mês' },
+              { categoria: 'familia', texto: 'Está se separando do marido' },
+            ].filter((g) => !(sistema.split('Já anotados')[1] ?? '').includes(`"${g.texto}"`))
+            estado.ganchos = (estado.ganchos ?? 0) + 1
+          }
+        } else if (nome === 'triagem_area_do_pedido') {
+          ultimoDaTriagem = usuario
+          const permitidas: string[] = corpo?.response_format?.json_schema?.schema?.properties?.area?.enum ?? []
+          const relato = usuario.split('## Relato do paciente')[1] ?? ''
+          const quer = /INVENTA/.test(relato) ? 'area_que_nao_existe' : /pele|mancha|coceira/i.test(relato) ? 'dermatologia' : /CRIANCA/.test(relato) ? 'pediatria' : 'geral'
+          dados = { area: quer === 'area_que_nao_existe' || permitidas.includes(quer) ? quer : 'geral' }
+          if (/DEMORA/.test(relato)) {
+            setTimeout(() => responder(res, 200, { choices: [{ message: { content: JSON.stringify(dados) }, finish_reason: 'stop' }], usage: {}, model: 'falso' }), 11000)
+            return
+          }
         } else if (/resumo/.test(nome)) {
           dados = { resumo: 'Primeira consulta registrada no med.bula.', pontos: [] }
         } else {

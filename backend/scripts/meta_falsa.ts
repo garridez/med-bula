@@ -46,6 +46,7 @@ createServer((req, res) => {
         idioma: corpo.template?.language?.code,
         corpo: (comp.find((c: any) => c.type === 'body')?.parameters ?? []).map((p: any) => p.text),
         botao: comp.find((c: any) => c.type === 'button')?.parameters?.[0]?.text ?? null,
+        botao2: comp.find((c: any) => c.type === 'button' && c.index === '1')?.parameters?.[0]?.text ?? null,
         callback: corpo.biz_opaque_callback_data ?? null,
         autorizacao: req.headers.authorization ? 'sim' : 'nao',
         wamid: null as string | null,

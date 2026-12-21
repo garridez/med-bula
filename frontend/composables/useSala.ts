@@ -32,15 +32,23 @@ export interface SalaPaciente {
   termo: { versao: string; telemedicina: string }
 }
 
+/**
+ * Recados da chamada com tempo limite e sem repetição automática: em rede
+ * morta o pedido ficaria preso por minutos e travaria o giro que reconecta.
+ * Quem repete é o giro (useConexaoSala), no ritmo dele.
+ */
+const CURTO = { timeout: 6000, retry: 0 } as const
+const LENTO = { timeout: 15_000, retry: 0 } as const
+
 /** Médico: abre a sala da consulta e conversa com o servidor. */
 export function useSalaMedico(consultaId: () => number) {
   const api = useApi()
   const base = () => `/api/consultas/${consultaId()}/sala`
   const canal: CanalSala = {
-    entrar: async () => (await api.post<{ data: IceDaSala & { sala: number } }>(`${base()}/entrar`, {})).data,
-    ice: async () => (await api.post<{ data: IceDaSala }>(`${base()}/ice`, {})).data,
-    ler: async (depois) => (await api.get<{ data: LeituraSinais }>(`${base()}/sinais?depois=${depois}`)).data,
-    enviar: (tipo, corpo) => api.post(`${base()}/sinais`, { tipo, corpo }),
+    entrar: async () => (await api.post<{ data: IceDaSala & { sala: number } }>(`${base()}/entrar`, {}, LENTO)).data,
+    ice: async () => (await api.post<{ data: IceDaSala }>(`${base()}/ice`, {}, CURTO)).data,
+    ler: async (depois) => (await api.get<{ data: LeituraSinais }>(`${base()}/sinais?depois=${depois}`, CURTO)).data,
+    enviar: (tipo, corpo) => api.post(`${base()}/sinais`, { tipo, corpo }, CURTO),
   }
   return {
     canal,
@@ -59,10 +67,10 @@ export function useSalaPaciente(token: () => string) {
   const base = () => `${apiBase}/api/public/salas/${token()}`
   let consentimento = { consentimento: false, versao: '' }
   const canal: CanalSala = {
-    entrar: async () => (await $fetch<{ data: IceDaSala & { sala: number } }>(`${base()}/entrar`, { method: 'POST', body: consentimento })).data,
-    ice: async () => (await $fetch<{ data: IceDaSala }>(`${base()}/ice`, { method: 'POST', body: {} })).data,
-    ler: async (depois) => (await $fetch<{ data: LeituraSinais }>(`${base()}/sinais?depois=${depois}`)).data,
-    enviar: (tipo, corpo) => $fetch(`${base()}/sinais`, { method: 'POST', body: { tipo, corpo } }),
+    entrar: async () => (await $fetch<{ data: IceDaSala & { sala: number } }>(`${base()}/entrar`, { method: 'POST', body: consentimento, ...LENTO })).data,
+    ice: async () => (await $fetch<{ data: IceDaSala }>(`${base()}/ice`, { method: 'POST', body: {}, ...CURTO })).data,
+    ler: async (depois) => (await $fetch<{ data: LeituraSinais }>(`${base()}/sinais?depois=${depois}`, CURTO)).data,
+    enviar: (tipo, corpo) => $fetch(`${base()}/sinais`, { method: 'POST', body: { tipo, corpo }, ...CURTO }),
   }
   return {
     canal,

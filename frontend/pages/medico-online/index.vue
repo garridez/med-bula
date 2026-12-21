@@ -30,7 +30,13 @@ const passo = ref<Passo>('celular')
 const ocupado = ref(false)
 const erro = ref('')
 const eu = ref<EuPaciente | null>(null)
-const vitrine = ref<{ precos: { video: Preco | null; escrita: Preco | null }; disponibilidade: { video: number; escrita: number }; minutosOferta: number } | null>(null)
+const vitrine = ref<{
+  precos: { video: Preco | null; escrita: Preco | null }
+  disponibilidade: { video: number; escrita: number }
+  /** Modalidades abertas ao paciente (no lançamento, só vídeo). */
+  modalidades?: { video: boolean; escrita: boolean }
+  minutosOferta: number
+} | null>(null)
 
 async function rodar(fn: () => Promise<void>, padrao = 'Não deu certo. Tente de novo.') {
   if (ocupado.value) return
@@ -135,10 +141,22 @@ const modalidade = ref<Modalidade | null>(null)
 const precos = computed(() => eu.value?.precos ?? vitrine.value?.precos ?? { video: null, escrita: null })
 const disponiveis = computed(() => eu.value?.disponibilidade ?? vitrine.value?.disponibilidade ?? { video: 0, escrita: 0 })
 const preco = computed(() => (modalidade.value ? precos.value[modalidade.value] : null))
-const MODALIDADES: Array<{ id: Modalidade; titulo: string; texto: string }> = [
+const TODAS_MODALIDADES: Array<{ id: Modalidade; titulo: string; texto: string }> = [
   { id: 'video', titulo: 'Vídeo agora', texto: 'O médico chama você por vídeo, aqui no navegador, em poucos minutos.' },
   { id: 'escrita', titulo: 'Por escrito', texto: 'Você conta o caso e o médico responde por escrito, com receita se for o caso.' },
 ]
+/** Só as modalidades abertas pelo bula. Com uma só, o passo "Como" é pulado. */
+const abertas = computed(() => (eu.value as any)?.modalidades ?? vitrine.value?.modalidades ?? { video: true, escrita: true })
+const MODALIDADES = computed(() => TODAS_MODALIDADES.filter((m) => abertas.value[m.id]))
+const umaSo = computed(() => MODALIDADES.value.length === 1)
+watch(
+  MODALIDADES,
+  (lista) => {
+    if (lista.length === 1) modalidade.value = lista[0].id
+    else if (modalidade.value && !lista.some((m) => m.id === modalidade.value)) modalidade.value = null
+  },
+  { immediate: true }
+)
 
 async function atualizarDisponibilidade() {
   if (!paciente.logado.value) return
@@ -261,19 +279,23 @@ async function enviar() {
 }
 
 // ------------------------------------------------------------- navegação
-const PASSOS_PEDIDO: Passo[] = ['quem', 'modalidade', 'alarme', 'queixa', 'revisao']
-const numeroPasso = computed(() => PASSOS_PEDIDO.indexOf(passo.value) + 1)
+const PASSOS_PEDIDO = computed<Passo[]>(() =>
+  umaSo.value ? ['quem', 'alarme', 'queixa', 'revisao'] : ['quem', 'modalidade', 'alarme', 'queixa', 'revisao']
+)
+const numeroPasso = computed(() => PASSOS_PEDIDO.value.indexOf(passo.value) + 1)
 function voltar() {
   erro.value = ''
   semMedico.value = false
-  const i = PASSOS_PEDIDO.indexOf(passo.value)
-  if (i > 0) passo.value = PASSOS_PEDIDO[i - 1]
+  const i = PASSOS_PEDIDO.value.indexOf(passo.value)
+  if (i > 0) passo.value = PASSOS_PEDIDO.value[i - 1]
   if (passo.value === 'modalidade') atualizarDisponibilidade()
 }
 function irPara(p: Passo) {
   erro.value = ''
+  // Uma modalidade só: não há o que escolher.
+  if (p === 'modalidade' && umaSo.value) p = 'alarme'
   passo.value = p
-  if (p === 'modalidade') atualizarDisponibilidade()
+  if (p === 'modalidade' || umaSo.value) atualizarDisponibilidade()
 }
 function recomecar() {
   alarme.value = null
@@ -316,7 +338,7 @@ void contagem
       <div class="space-y-2">
         <h1 class="text-[26px] leading-tight font-extrabold text-marinho-900">Fale com um médico agora</h1>
         <p class="text-[15px] text-slate-600">
-          Por vídeo ou por escrito, com médico de CRM ativo.
+          {{ umaSo ? (modalidade === 'video' ? 'Por vídeo' : 'Por escrito') : 'Por vídeo ou por escrito' }}, com médico de CRM ativo.
           <template v-if="menorVideo">Vídeo por {{ reaisPaciente(menorVideo) }}, pago por Pix só depois que um médico aceitar.</template>
         </p>
         <p v-if="vitrine" class="flex items-center gap-2 text-[13.5px] font-semibold" :class="vitrine.disponibilidade.video + vitrine.disponibilidade.escrita > 0 ? 'text-emerald-700' : 'text-slate-500'">
@@ -483,7 +505,18 @@ void contagem
           </div>
         </form>
 
-        <button v-if="!novoDependente" type="button" class="btn-primary w-full h-12" :disabled="!pessoaId" @click="irPara('modalidade')">Continuar</button>
+        <p v-if="umaSo && modalidade && disponiveis[modalidade] === 0" class="rounded-xl bg-slate-100 px-4 py-3 text-[13.5px] text-slate-700" data-sem-medico-agora>
+          Nenhum médico disponível neste momento. Tente de novo em alguns minutos. Em caso de urgência, ligue 192 ou vá ao pronto atendimento.
+        </p>
+        <button
+          v-if="!novoDependente"
+          type="button"
+          class="btn-primary w-full h-12"
+          :disabled="!pessoaId || (umaSo && !!modalidade && disponiveis[modalidade] === 0)"
+          @click="irPara('modalidade')"
+        >
+          Continuar
+        </button>
       </section>
 
       <!-- 2. Como -->
@@ -601,10 +634,10 @@ void contagem
         </div>
 
         <div v-if="semMedico" class="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-[14px] text-amber-900 space-y-2" role="alert">
-          <p>Os médicos desta modalidade ficaram ocupados agora. Nada foi cobrado e o seu pedido continua salvo.</p>
+          <p>{{ umaSo ? 'Os médicos ficaram ocupados agora.' : 'Os médicos desta modalidade ficaram ocupados agora.' }} Nada foi cobrado e o seu pedido continua salvo.</p>
           <div class="flex flex-wrap gap-2">
             <button type="button" class="btn-secondary h-10" :disabled="ocupado" @click="enviar">Tentar de novo</button>
-            <button type="button" class="btn-ghost h-10" @click="irPara('modalidade')">Trocar a modalidade</button>
+            <button v-if="!umaSo" type="button" class="btn-ghost h-10" @click="irPara('modalidade')">Trocar a modalidade</button>
           </div>
         </div>
         <p v-if="erro" class="text-sm text-red-700" role="alert">{{ erro }}</p>

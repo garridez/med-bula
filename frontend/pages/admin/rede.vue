@@ -274,6 +274,8 @@ const CAMPOS: Array<{ k: keyof ConfigRede; rotulo: string; unidade: string; dica
   { k: 'escritasAbertasMax', rotulo: 'Escritas em aberto por médico', unidade: 'pedidos', dica: 'Atendimentos por escrito ao mesmo tempo.' },
   { k: 'prazoEscritaHoras', rotulo: 'Prazo da resposta escrita', unidade: 'horas', dica: 'Depois disso o pedido volta para a fila.' },
   { k: 'minutosOferta', rotulo: 'Tempo da oferta', unidade: 'min', dica: 'Quanto a oferta fica aberta no WhatsApp.' },
+  { k: 'minutosOfertaArea', rotulo: 'Só para médicos da área', unidade: 'min', dica: 'Tempo em que o pedido fica só com quem atende a área da triagem. Depois abre para toda a rede.' },
+  { k: 'medicoEntraEmMin', rotulo: 'Prazo para o médico entrar no vídeo', unidade: 'min', dica: 'Pix pago e médico fora da sala nesse tempo: o pedido é devolvido ao paciente.' },
   { k: 'minutosPagamento', rotulo: 'Prazo do Pix do paciente', unidade: 'min', dica: 'Pix não pago nesse tempo cancela o pedido.' },
   { k: 'toleranciaFaltaMin', rotulo: 'Tolerância de atraso no vídeo', unidade: 'min', dica: 'Depois disso conta como ausência.' },
   { k: 'remarcacoesMax', rotulo: 'Remarcações por pedido', unidade: 'vezes', dica: 'Tentativas depois de uma ausência.' },
@@ -440,6 +442,7 @@ const numeros = computed(() => {
 
       <!-- Convites -->
       <section v-if="aba === 'convites'" class="space-y-4">
+        <RedeConviteMassa />
         <form class="card p-5 space-y-4" @submit.prevent="convidar">
           <div>
             <h2 class="section-title">Convidar médico</h2>
@@ -610,6 +613,22 @@ const numeros = computed(() => {
               <span class="block text-[13px] text-slate-600 mt-0.5">Cada conferência é um envio de Pix pela Efí (tarifa de envio). Sem a Efí configurada, não liga.</span>
             </span>
           </label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="flex items-start gap-3 rounded-xl border border-slate-200 p-4 cursor-pointer">
+              <input v-model="config.videoAberto" type="checkbox" class="w-5 h-5 mt-0.5 shrink-0 accent-bula-600" data-config-video />
+              <span>
+                <span class="block text-[14.5px] font-bold text-slate-900">Consulta por vídeo aberta ao paciente</span>
+                <span class="block text-[13px] text-slate-600 mt-0.5">Desligada, o paciente não consegue pedir vídeo e o botão some do bula.</span>
+              </span>
+            </label>
+            <label class="flex items-start gap-3 rounded-xl border border-slate-200 p-4 cursor-pointer">
+              <input v-model="config.escritaAberta" type="checkbox" class="w-5 h-5 mt-0.5 shrink-0 accent-bula-600" data-config-escrita />
+              <span>
+                <span class="block text-[14.5px] font-bold text-slate-900">Consulta por escrito aberta ao paciente</span>
+                <span class="block text-[13px] text-slate-600 mt-0.5">Fechada no lançamento: o atendimento por escrito ainda não tem tela de resposta.</span>
+              </span>
+            </label>
+          </div>
           <div>
             <label class="label" for="rg-repasse">Repasse do honorário</label>
             <select id="rg-repasse" v-model="config.modoRepassePadrao" class="input max-w-xs">

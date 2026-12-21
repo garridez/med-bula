@@ -8,6 +8,7 @@ import { useProntuarioModelos, type ListaDeModelos, type ModeloProntuario } from
 import { usePatientHistory } from '~/composables/usePatientHistory'
 import { useIa, type SugestaoIa } from '~/composables/useIa'
 import { useEscuta, escutaDisponivel } from '~/composables/useEscuta'
+import type { PreferenciasIa } from '~/composables/useIa'
 import {
   clonar,
   todosOsBlocos,
@@ -105,6 +106,9 @@ async function iniciarAtendimento() {
     appointment.value.atendimentoIniciadoEm = res.data?.atendimentoIniciadoEm ?? null
     ligarCronometro(appointment.value.id)
     atendimento.carregar()
+    atendimentoComecouAqui = true
+    // Pelo botão (consulta de outro dia), a tela já está montada: a escuta automática liga agora.
+    if (!loading.value) void ouvirSozinha()
   } catch (e: any) {
     aviso.erro(mensagemErro(e, 'Não foi possível iniciar o atendimento.'))
   }
@@ -373,19 +377,109 @@ async function verificarSala() {
 // ---- Ouvir com IA (botão do topo) ----
 const iaAtiva = ref(false)
 const podeOuvir = ref(false)
+/** Escolhas do médico (valem em qualquer computador). `escutaAutomatica` nula: nunca foi perguntado. */
+const prefsIa = ref<PreferenciasIa>({ escutaAutomatica: null, ganchos: true })
+const ganchosDisponiveis = ref(false)
 let iaPronta: Promise<void> = Promise.resolve()
 onMounted(() => {
   podeOuvir.value = escutaDisponivel()
   iaPronta = iaApi
     .status()
-    .then((r) => void (iaAtiva.value = r.data.ativa))
+    .then((r) => {
+      iaAtiva.value = r.data.ativa
+      ganchosDisponiveis.value = r.data.ganchosDisponiveis === true
+      if (r.data.preferencias) prefsIa.value = r.data.preferencias
+    })
     .catch(() => void (iaAtiva.value = false))
 })
+async function salvarPreferenciaIa(p: Partial<{ escutaAutomatica: boolean; ganchos: boolean }>) {
+  const antes = { ...prefsIa.value }
+  prefsIa.value = { ...prefsIa.value, ...p }
+  try {
+    prefsIa.value = (await iaApi.salvarPreferencias(p)).data
+  } catch (e: any) {
+    prefsIa.value = antes
+    aviso.erro(mensagemErro(e, 'Não foi possível salvar a preferência.'))
+  }
+}
 async function ouvirComIa() {
   if (escuta.ativa || escuta.estado === 'pedindo') return
   abaLateral.value = 'ia'
   await escuta.iniciar(true)
 }
+
+// ---- Escuta automática no presencial (preferência do médico) ----
+// Liga quando o atendimento COMEÇA nesta tela. Voltar a uma consulta já em
+// andamento não liga sozinha: a tela não sabe se o paciente ainda está na sala
+// e gravaria a conversa de outro paciente neste prontuário. A exceção é
+// recarregar a página com a escuta automática ligada (a marca fica na aba).
+// Se o médico parar a escuta, ela não volta sozinha nesta consulta.
+let atendimentoComecouAqui = false
+let salaVerificada: Promise<void> = Promise.resolve()
+let saindoDaTela = false
+/** A escuta em curso ligou pela preferência: a tela lembra o médico de avisar o paciente. */
+const escutaSozinha = ref(false)
+const lembreteVisto = ref(false)
+const chaveEscutaAuto = () => `mb_escuta_auto_${appointment.value?.id ?? 0}`
+function marcaEscutaAuto(): string | null {
+  try {
+    return sessionStorage.getItem(chaveEscutaAuto())
+  } catch {
+    return null
+  }
+}
+function marcarEscutaAuto(v: 'ligada' | 'parada' | null) {
+  try {
+    if (v) sessionStorage.setItem(chaveEscutaAuto(), v)
+    else sessionStorage.removeItem(chaveEscutaAuto())
+  } catch {
+    /* sem sessionStorage: recarregar a página não religa */
+  }
+}
+/** Teleconsulta tem caminho próprio: a escuta liga quando a chamada conecta. */
+const ehPresencial = () => !videoAberto.value && !escuta.ouvindoChamada
+async function ouvirSozinha() {
+  if (!auth.isDoctor || !appointment.value) return
+  await Promise.all([iaPronta, salaVerificada])
+  if (saindoDaTela || prefsIa.value.escutaAutomatica !== true || !ehPresencial()) return
+  if (!iaAtiva.value || !podeOuvir.value || !emAtendimento.value || encerrada.value || travado.value) return
+  if (escuta.ativa || escuta.estado !== 'parada') return
+  const marca = marcaEscutaAuto()
+  if (marca === 'parada' || (!atendimentoComecouAqui && marca !== 'ligada')) return
+  atendimentoComecouAqui = false
+  escutaSozinha.value = true
+  lembreteVisto.value = false
+  if (await escuta.iniciar(true, { automatica: true })) return
+  escutaSozinha.value = false
+  if (escuta.erro) aviso.erro(`A escuta automática não ligou. ${escuta.erro}`)
+}
+/** Primeira vez que o médico liga a escuta numa consulta presencial: a tela pergunta uma vez. */
+let perguntandoEscuta = false
+async function perguntarEscutaAutomatica() {
+  if (perguntandoEscuta || !auth.isDoctor || prefsIa.value.escutaAutomatica !== null || !ehPresencial()) return
+  perguntandoEscuta = true
+  const sim = await confirmar({
+    titulo: 'Ligar a escuta sozinha nas próximas consultas?',
+    mensagem:
+      'Em toda consulta presencial, a IA começa a ouvir quando o atendimento inicia, sem você apertar o botão. Avisar o paciente continua com você. Dá para mudar quando quiser, na aba IA.',
+    confirmar: 'Sim, em todas',
+    cancelar: 'Não, só quando eu apertar',
+  })
+  perguntandoEscuta = false
+  await salvarPreferenciaIa({ escutaAutomatica: sim })
+  if (sim && prefsIa.value.escutaAutomatica === true) {
+    if (escuta.ativa) marcarEscutaAuto('ligada')
+    aviso.sucesso('Combinado. A escuta liga sozinha quando você iniciar um atendimento presencial.')
+  }
+}
+/** Ligar ou desligar pela aba IA. Desligar não interrompe a escuta em curso. */
+async function alternarEscutaAutomatica(ligar: boolean) {
+  await salvarPreferenciaIa({ escutaAutomatica: ligar })
+  if (!ligar) marcarEscutaAuto(null)
+  else if (escuta.ativa && ehPresencial()) marcarEscutaAuto('ligada')
+}
+/** Assuntos novos que a escuta sugeriu: o cartão do paciente é relido. */
+const versaoGanchos = ref(0)
 // Na teleconsulta a escuta liga sozinha quando a chamada conecta (o paciente
 // aceitou o termo, que já fala da transcrição). Uma vez por tela: se o médico
 // desligar, ela não volta sozinha na reconexão.
@@ -426,8 +520,17 @@ async function organizarEscuta(): Promise<number> {
     await saveRecord()
     const res = await iaApi.transcricao(appointment.value.id, t, 'microfone')
     escuta.limpar()
-    const escritas = await aplicarAutomatico(res.data.sugestoes)
+    // Fim da escuta: entra mesmo que o médico tenha acabado de digitar.
+    const escritas = await aplicarAutomatico(res.data.sugestoes, true)
     versaoIa.value++
+    if (res.data.ganchos) {
+      versaoGanchos.value++
+      aviso.info(
+        res.data.ganchos === 1
+          ? 'A IA anotou 1 assunto para retomar a conversa. Veja na aba Paciente.'
+          : `A IA anotou ${res.data.ganchos} assuntos para retomar a conversa. Veja na aba Paciente.`
+      )
+    }
     if (!res.data.novas) aviso.info('A IA não encontrou conteúdo clínico no que foi ouvido.')
     return res.data.novas + escritas
   } catch (e: any) {
@@ -452,7 +555,8 @@ async function organizarParcial() {
   if (!escuta.ativa || !escuta.soapAoVivo || encerrada.value || travado.value) return
   const firme = escuta.linhas.join('\n').trim()
   if (Date.now() - ultimaParcial < escuta.parcialS * 1000) return
-  if (firme.length < 60 || firme.length - tamanhoNaUltimaParcial < 80) return
+  // Basta uma frase nova para refazer: o SOAP acompanha a conversa.
+  if (firme.length < 40 || firme.length - tamanhoNaUltimaParcial < 30) return
   parcialEmCurso = true
   ultimaParcial = Date.now()
   try {
@@ -460,7 +564,10 @@ async function organizarParcial() {
     if (!escuta.ativa) return
     const res = await iaApi.transcricao(id, firme, 'microfone', true)
     tamanhoNaUltimaParcial = firme.length
-    if (escuta.ativa) await aplicarAutomatico(res.data.sugestoes)
+    if (escuta.ativa) {
+      adiadas = res.data.sugestoes
+      await aplicarAutomatico(adiadas)
+    }
     soapAtualizadoEm.value = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
     versaoIa.value++
   } catch {
@@ -491,16 +598,26 @@ function alternarSoapAutomatico(ligar: boolean) {
     /* só vale nesta tela */
   }
 }
-/** O médico está digitando num bloco: a escrita automática espera a próxima rodada. */
-function digitandoNoProntuario(): boolean {
-  const el = document.activeElement as HTMLElement | null
-  return !!el && /^(TEXTAREA|INPUT)$/.test(el.tagName) && !!el.closest('[data-bloco]')
+/**
+ * O médico digitou num bloco nos últimos segundos: a escrita automática espera
+ * ele parar (o cursor parado dentro de um bloco não segura nada) e entra em
+ * seguida, sem esperar a próxima rodada da IA.
+ */
+let ultimaTecla = 0
+function aoDigitarNoProntuario(ev: Event) {
+  const el = ev.target as HTMLElement | null
+  if (el?.closest?.('[data-bloco]')) ultimaTecla = Date.now()
 }
+onMounted(() => document.addEventListener('input', aoDigitarNoProntuario, true))
+onBeforeUnmount(() => document.removeEventListener('input', aoDigitarNoProntuario, true))
+const digitandoNoProntuario = () => Date.now() - ultimaTecla < 4000
+/** Sugestões da última rodada que ainda não entraram (o médico estava digitando). */
+let adiadas: SugestaoIa[] = []
 let aplicando = false
 /** Escreve nos blocos o que a escuta sugeriu. Devolve quantas entraram. */
-async function aplicarAutomatico(sugestoes: SugestaoIa[]): Promise<number> {
+async function aplicarAutomatico(sugestoes: SugestaoIa[], mesmoDigitando = false): Promise<number> {
   if (!soapAutomatico.value || aplicando || travado.value || encerrada.value) return 0
-  if (digitandoNoProntuario()) return 0
+  if (!mesmoDigitando && digitandoNoProntuario()) return 0
   aplicando = true
   let n = 0
   try {
@@ -508,6 +625,7 @@ async function aplicarAutomatico(sugestoes: SugestaoIa[]): Promise<number> {
       if (s.status !== 'pendente' || s.origem !== 'transcricao') continue
       if (s.tipo !== 'texto' && s.tipo !== 'orientacao' && s.tipo !== 'vitais') continue
       if (!aplicarSugestao(s)) continue
+      s.status = 'aceita'
       try {
         await iaApi.decidir(s.id, 'aceita', true)
         n++
@@ -528,13 +646,30 @@ watch(
   (ligada) => {
     if (vigiaDaParcial) clearInterval(vigiaDaParcial)
     vigiaDaParcial = null
+    if (saindoDaTela) return
+    if (!ligada) {
+      // O médico parou (encerrou, descartou): nesta consulta ela não volta sozinha.
+      if (marcaEscutaAuto()) marcarEscutaAuto('parada')
+      escutaSozinha.value = false
+    } else if (ehPresencial()) {
+      if (prefsIa.value.escutaAutomatica === true) marcarEscutaAuto('ligada')
+      else if (!escutaSozinha.value) void perguntarEscutaAutomatica()
+    }
     if (ligada) {
       // Ligou a escuta: a coluna da direita mostra a IA.
       abaLateral.value = 'ia'
-      ultimaParcial = Date.now()
+      // A primeira organização sai uns 6 s depois das primeiras frases.
+      ultimaParcial = Date.now() - Math.max(0, escuta.parcialS - 6) * 1000
       tamanhoNaUltimaParcial = 0
+      adiadas = []
       soapAtualizadoEm.value = null
-      vigiaDaParcial = setInterval(() => void organizarParcial(), 3000)
+      vigiaDaParcial = setInterval(async () => {
+        // O que ficou esperando o médico parar de digitar entra primeiro.
+        if (adiadas.some((s) => s.status === 'pendente') && !digitandoNoProntuario()) {
+          if (await aplicarAutomatico(adiadas)) versaoIa.value++
+        }
+        void organizarParcial()
+      }, 2000)
     }
   }
 )
@@ -551,6 +686,9 @@ onMounted(() => window.addEventListener('beforeunload', aoFecharComEscuta))
 // ouvido vira sugestão, esperando na aba IA desta consulta.
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', aoFecharComEscuta)
+  // Saiu da consulta: na volta, a escuta só liga pelo botão.
+  saindoDaTela = true
+  marcarEscutaAuto(null)
   escuta.destruir()
   const id = appointment.value?.id
   const ligada = escuta.ativa
@@ -764,7 +902,9 @@ async function loadAll() {
     reg.carregar(recordsRes.data[0] ?? null)
     if (!reg.modeloRef.value && modelos.value) reg.modeloRef.value = modelos.value.padrao
     void carregarAnterior()
-    void verificarSala()
+    salaVerificada = verificarSala()
+    // Atendimento iniciado ao abrir a tela, ou tela recarregada com a escuta automática ligada.
+    void ouvirSozinha()
 
     // Existing documents
     const docsRes = await docsApi.listByAppointment(appointmentId.value)
@@ -1009,6 +1149,38 @@ async function cancelDocument(doc: Document) {
   }
 }
 
+// --- Pedido do bula (a consulta veio da rede de atendimento) ---
+const pedidoBula = ref<{
+  vivo: boolean
+  pedido: { pacienteEntrouEm: string | null } | null
+  recarregar: () => Promise<void>
+  pedirDesfecho: (semAssinatura?: number) => Promise<'resolvido' | 'presencial' | null>
+  concluir: (d: 'resolvido' | 'presencial') => Promise<void>
+} | null>(null)
+/** O médico marcou a falta do paciente: a consulta fechou no servidor. */
+async function pacienteAusente() {
+  if (!appointment.value) return
+  appointment.value.status = 'no_show'
+  videoAberto.value = false
+  atendimento.limparRascunho(appointment.value.id)
+  aviso.info('Falta registrada. O bula vai falar com o paciente.')
+}
+async function aposFinalizar() {
+  if (!appointment.value) return
+  appointment.value.status = 'completed'
+  // A consulta acabou: a sala de vídeo fecha junto (o link para de valer).
+  if (auth.isDoctor) await salaApi.encerrar().catch(() => undefined)
+  videoAberto.value = false
+  atendimento.limparRascunho(appointment.value.id)
+  try {
+    localStorage.removeItem(chaveInicio(appointment.value.id))
+  } catch {
+    /* segue */
+  }
+  aviso.sucesso('Atendimento finalizado.')
+  await navigateTo('/inicio')
+}
+
 // --- Finalizar o atendimento ---
 async function finish() {
   if (!appointment.value) return
@@ -1030,6 +1202,26 @@ async function finish() {
   if (!(await saveRecord())) return
 
   const semAssinatura = documents.value.filter((d) => d.status === 'awaiting_signature').length
+  // Consulta de um pedido do bula: finaliza pelo pedido, com o desfecho (libera o honorário).
+  if (pedidoBula.value?.vivo) {
+    // O paciente pode ter entrado há instantes: confere antes de barrar.
+    if (!pedidoBula.value.pedido?.pacienteEntrouEm) await pedidoBula.value.recarregar()
+    if (!pedidoBula.value.pedido?.pacienteEntrouEm) {
+      aviso.info('O paciente ainda não entrou na sala de vídeo. Se ele não aparecer, use "Paciente não apareceu".')
+      return
+    }
+    const desfecho = await pedidoBula.value.pedirDesfecho(semAssinatura)
+    if (!desfecho) return
+    saving.value = true
+    try {
+      await pedidoBula.value.concluir(desfecho)
+      await aposFinalizar()
+    } catch (e: any) {
+      aviso.erro(mensagemErro(e, 'Não foi possível finalizar o atendimento.'))
+      saving.value = false
+    }
+    return
+  }
   const ok = await confirmar({
     titulo: 'Finalizar o atendimento?',
     mensagem: semAssinatura
@@ -1041,18 +1233,7 @@ async function finish() {
   saving.value = true
   try {
     await apptsApi.update(appointment.value.id, { status: 'completed' })
-    appointment.value.status = 'completed'
-    // A consulta acabou: a sala de vídeo fecha junto (o link para de valer).
-    if (auth.isDoctor) await salaApi.encerrar().catch(() => undefined)
-    videoAberto.value = false
-    atendimento.limparRascunho(appointment.value.id)
-    try {
-      localStorage.removeItem(chaveInicio(appointment.value.id))
-    } catch {
-      /* segue */
-    }
-    aviso.sucesso('Atendimento finalizado.')
-    await navigateTo('/inicio')
+    await aposFinalizar()
   } catch (e: any) {
     aviso.erro(mensagemErro(e, 'Não foi possível finalizar o atendimento.'))
     saving.value = false
@@ -1271,6 +1452,19 @@ definePageMeta({ layout: false })
          estreita (tablet, celular) os blocos empilham e a página rola. -->
     <div class="flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_348px] lg:grid-rows-[minmax(0,1fr)] content-start bg-[#f6f7f9] lg:overflow-hidden">
       <main class="min-w-0 lg:min-h-0 flex flex-col">
+        <RedePedidoConsulta v-if="auth.isDoctor" ref="pedidoBula" :consulta-id="appointment.id" @ausente="pacienteAusente" />
+        <!-- A escuta ligou sozinha: o médico precisa avisar o paciente -->
+        <div
+          v-if="escuta.ativa && escutaSozinha && !lembreteVisto && !escuta.ouvindoChamada"
+          class="shrink-0 bg-red-50 border-b border-red-200 px-4 lg:px-5 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-2"
+          role="status"
+          data-escuta-lembrete
+        >
+          <span class="w-2 h-2 rounded-full bg-red-600 animate-pulse" aria-hidden="true" />
+          <p class="flex-1 min-w-[12rem] text-[13.5px] leading-snug font-semibold text-red-900">A IA está ouvindo esta consulta. Avise o paciente de que a conversa é transcrita.</p>
+          <button type="button" class="h-9 px-3 rounded-lg bg-white border border-red-300 text-red-800 text-[13px] font-bold hover:bg-red-100" data-lembrete-avisei @click="lembreteVisto = true">Já avisei</button>
+          <button type="button" class="h-9 px-3 rounded-lg bg-white border border-slate-300 text-slate-700 text-[13px] font-bold hover:bg-slate-50" data-lembrete-parar @click="escuta.descartar()">O paciente não quer: parar</button>
+        </div>
         <!-- Personalizar o modelo: nada do paciente muda aqui -->
         <div v-if="editando" class="shrink-0 bg-marinho-900 text-white px-4 lg:px-5 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
           <h2 class="text-[15px] font-extrabold">Personalizando o modelo</h2>
@@ -1480,6 +1674,8 @@ definePageMeta({ layout: false })
           </dl>
         </section>
 
+        <PacienteGanchos v-if="auth.isDoctor" :paciente-id="appointment.patientId" :versao="versaoGanchos" />
+
         <!-- Documentos emitidos -->
         <section v-if="documents.length" class="card p-[18px]">
           <div class="flex items-center justify-between gap-3 mb-3">
@@ -1593,7 +1789,11 @@ definePageMeta({ layout: false })
               :soap-atualizado-em="soapAtualizadoEm"
               :versao-ia="versaoIa"
               :soap-automatico="soapAutomatico"
+              :preferencias="prefsIa"
+              :ganchos-disponiveis="ganchosDisponiveis"
               @soap-automatico="alternarSoapAutomatico"
+              @escuta-automatica="alternarEscutaAutomatica"
+              @ganchos="salvarPreferenciaIa({ ganchos: $event })"
               @avisos="avisosIa = $event"
               @alerta="abaLateral = 'ia'"
               @abrir-receita="activeTab = 'prescription'"
