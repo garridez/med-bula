@@ -138,9 +138,14 @@ const destinoPainel = computed(() => (auth.token ? '/rede' : '/login'))
             </div>
 
             <p v-else-if="situacao === 'recusou'" class="rounded-xl bg-slate-100 px-4 py-3 text-[14px] text-slate-700">Pedido recusado. Obrigado por responder.</p>
-            <p v-else-if="situacao === 'perdeu'" class="rounded-xl bg-slate-100 px-4 py-3 text-[14px] text-slate-700">Outro médico aceitou antes. Fique disponível para os próximos.</p>
+            <p v-else-if="situacao === 'perdeu'" class="rounded-xl bg-slate-100 px-4 py-3 text-[14px] text-slate-700">Outro médico aceitou antes. Os próximos pedidos chegam do mesmo jeito.</p>
             <p v-else class="rounded-xl bg-slate-100 px-4 py-3 text-[14px] text-slate-700">Esta oferta não está mais aberta.</p>
           </section>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 px-1" data-oferta-horarios>
+            <p class="text-[13px] text-slate-500">Prefere receber pedidos só em alguns horários?</p>
+            <NuxtLink to="/rede/horarios" class="btn-secondary h-10 inline-flex items-center">Definir meus horários</NuxtLink>
+          </div>
         </template>
       </div>
     </main>

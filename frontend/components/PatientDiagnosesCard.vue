@@ -20,6 +20,11 @@ const saving = ref(false)
 const error = ref('')
 
 const list = computed<PatientDiagnosis[]>(() => props.modelValue ?? [])
+/** Escolhido na busca da CID-10: preenche código e descrição oficial (dá para ajustar a descrição antes de salvar). */
+function usarCid(i: { codigo: string; descricao: string }) {
+  newCode.value = i.codigo
+  newDescription.value = i.descricao
+}
 
 function fmtDate(iso?: string): string {
   if (!iso) return ''
@@ -144,6 +149,12 @@ async function removeDiagnosis(idx: number) {
       v-if="showAddForm"
       class="border-t border-slate-100 pt-3 space-y-2"
     >
+      <BuscaCid
+        rotulo="Buscar diagnóstico na CID-10"
+        placeholder="Buscar na CID-10 (ex.: hipertensão, E11)"
+        :ja-tem="list.map((d) => d.code).filter(Boolean)"
+        @escolher="usarCid"
+      />
       <div class="grid grid-cols-[100px_1fr] gap-2">
         <input
           v-model="newCode"

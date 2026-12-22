@@ -15,7 +15,8 @@ import { mascararCpf, ROTULO_CHAVE, type TipoChave } from '#services/efi/chave_p
 import { especialidadePorCodigo } from '#utils/especialidades_cfm'
 import { cfmConfigurado } from '#services/crm/cfm_client'
 import { comoAtor, iso, precosVigentes, RedeErro, responderErro } from '#services/rede/comum'
-import { chavesDoMedico, pendenciasDoMedico } from '#services/rede/estado'
+import { chavesDoMedico, pendenciasDoMedico, recebimentoDo } from '#services/rede/estado'
+import { SQL_RECEBE_AGORA } from '#services/rede/ofertas'
 import { TERMOS_VERSAO } from '#services/rede/termos'
 import { serializarValidacao } from '#services/rede/validacao_chave'
 import {
@@ -79,6 +80,11 @@ function serializarConvite(c: any, link: string | null = null) {
   }
 }
 
+async function regrasAbertas() {
+  const c = await lerConfiguracao('tele.rede')
+  return { videoAberto: c.videoAberto !== false, escritaAberta: c.escritaAberta === true }
+}
+
 export default class AdminRedeController {
   /** GET /api/admin/rede: números do topo da página. */
   async resumo() {
@@ -86,7 +92,14 @@ export default class AdminRedeController {
     const contagem: Record<string, number> = { cadastro: 0, em_analise: 0, ativo: 0, pausado: 0, removido: 0, convidado: 0 }
     for (const l of porStatus) contagem[l.status] = l.n
     const disponiveis = (
-      await db.rawQuery(`SELECT count(*)::int AS n FROM tele_medicos WHERE status = 'ativo' AND disponivel_ate > now()`)
+      // Ativos, ligados e no horário, com termos atuais e chave vigente: quem
+      // pode receber oferta agora (as travas de modalidade ficam na oferta).
+      await db.rawQuery(
+        `SELECT count(*)::int AS n FROM tele_medicos m JOIN users u ON u.id = m.user_id
+          WHERE m.status = 'ativo' AND u.is_active AND ${SQL_RECEBE_AGORA}
+            AND m.termos_versao = ? AND tele_chave_vigente(m.id) IS NOT NULL`,
+        [TERMOS_VERSAO]
+      )
     ).rows[0].n
     const convites = (
       await db.rawQuery(
@@ -117,7 +130,8 @@ export default class AdminRedeController {
               u.generalista, c.plan AS clinica_plano,
               (SELECT c2.tipo FROM tele_medico_chaves c2 WHERE c2.id = tele_chave_vigente(m.id)) AS chave_tipo,
               (SELECT count(*)::int FROM tele_chave_validacoes v WHERE v.medico_id = m.id AND v.nome_confere = false) AS nomes_divergentes,
-              (SELECT max(e.em) FROM tele_medico_eventos e WHERE e.medico_id = m.id) AS ultima_mudanca
+              (SELECT max(e.em) FROM tele_medico_eventos e WHERE e.medico_id = m.id) AS ultima_mudanca,
+              ${SQL_RECEBE_AGORA} AS recebe_agora
          FROM tele_medicos m
          JOIN users u ON u.id = m.user_id
          LEFT JOIN clinics c ON c.id = m.clinic_id
@@ -145,7 +159,8 @@ export default class AdminRedeController {
         termosAtuais: m.termos_versao === TERMOS_VERSAO,
         chaveVigente: m.chave_tipo ? ROTULO_CHAVE[m.chave_tipo as TipoChave] : null,
         nomeDivergente: m.nomes_divergentes > 0,
-        disponivel: !!m.disponivel_ate && new Date(m.disponivel_ate).getTime() > Date.now(),
+        disponivel: m.status === 'ativo' && m.recebe_agora === true,
+        recebe: { ligado: !!m.recebe_ofertas, modo: m.recebe_modo, desligadoMotivo: m.recebe_desligado_motivo ?? null },
         pausaOrigem: m.pausa_origem,
         ultimaMudanca: iso(m.ultima_mudanca),
         criadoEm: iso(m.criado_em),
@@ -221,7 +236,7 @@ export default class AdminRedeController {
         pausaOrigem: m.pausa_origem,
         pausaMotivo: m.pausa_motivo,
         removidoMotivo: m.removido_motivo,
-        disponivelAte: iso(m.disponivel_ate),
+        recebimento: await recebimentoDo(m, !!chaves.vigente, await regrasAbertas(), !!m.is_active),
         presencaEm: iso(m.presenca_em),
         usouVidaas,
         pendencias: pendenciasDoMedico(m, m, !!chaves.vigente),

@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { conferirCids, normalizarCodigo } from '#services/cid/cid10'
 import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
 import MedicalRecord from '#models/medical_record'
@@ -201,8 +202,12 @@ export default class MedicalRecordsController {
       }
       if (data.cids !== undefined) {
         const vistos = new Set<string>()
-        const cids = (data.cids ?? [])
-          .map((c) => ({ code: c.code, description: (c.description ?? '').trim() }))
+        // "G470" vira "G47.0"; sem descrição, entra a da tabela oficial. Código
+        // fora da tabela continua aceito (não perde o que o médico escreveu).
+        const brutos = (data.cids ?? []).map((c) => ({ code: normalizarCodigo(c.code) ?? c.code, description: (c.description ?? '').trim() }))
+        const oficiais = await conferirCids(brutos.map((c) => c.code))
+        const cids = brutos
+          .map((c) => ({ code: c.code, description: c.description || oficiais.get(c.code)?.descricao || '' }))
           .filter((c) => (vistos.has(c.code) ? false : (vistos.add(c.code), true)))
         mudancas.cids = cids.length ? cids : null
       }

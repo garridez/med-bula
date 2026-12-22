@@ -102,6 +102,9 @@ async function recusar(o: OfertaMedico) {
         <button type="button" class="btn-secondary h-10" :disabled="ocupado" @click="recusar(primeira)">Recusar</button>
         <NuxtLink to="/rede" class="btn-ghost h-10 inline-flex items-center">Ver</NuxtLink>
       </div>
+      <NuxtLink to="/rede/horarios" class="block text-center text-[12.5px] font-semibold text-bula-700 hover:text-bula-800" data-vigia-horarios>
+        Definir meus horários
+      </NuxtLink>
     </div>
   </Transition>
 </template>

@@ -68,6 +68,38 @@ export interface SecaoTermos {
   itens: string[]
 }
 
+/** Faixa da semana: `dia` 0 = domingo; `de` e `ate` em minutos desde a meia-noite (`ate` até 1440). */
+export interface FaixaHorario {
+  dia: number
+  de: number
+  ate: number
+}
+export type ModoRecebimento = 'sempre' | 'horarios'
+export type MotivoFora =
+  | 'nao_ativo'
+  | 'desligado'
+  | 'fora_do_horario'
+  | 'termos'
+  | 'sem_chave'
+  | 'sem_modalidade'
+  | 'modalidade_fechada'
+  | 'em_consulta'
+
+/** Quando o médico recebe pedido e se está recebendo agora. */
+export interface Recebimento {
+  ligado: boolean
+  modo: ModoRecebimento
+  horarios: FaixaHorario[]
+  fuso: string
+  desligadoEm: string | null
+  desligadoMotivo: null | 'medico' | 'faltou_video' | 'admin'
+  recebendoAgora: boolean
+  motivo: MotivoFora | null
+  /** Fora do horário: quando abre. Dentro: quando fecha. */
+  abreEm: string | null
+  fechaEm: string | null
+}
+
 export interface EstadoRede {
   podeEntrar: boolean
   motivoNaoPode: string | null
@@ -95,7 +127,7 @@ export interface EstadoRede {
     termosVersao: string | null
     termosAceitosEm: string | null
     termosAtuais: boolean
-    disponivelAte: string | null
+    recebimento: Recebimento
     aprovadoEm: string | null
     pausaOrigem: 'medico' | 'admin' | 'sistema' | null
     pausaMotivo: string | null
@@ -113,7 +145,6 @@ export interface EstadoRede {
     /** Modalidades abertas ao paciente agora. */
     videoAberto?: boolean
     escritaAberta?: boolean
-    disponibilidadeMaxHoras: number
     escritasAbertasMax: number
     modoRepasse: 'imediato' | 'semanal' | 'mensal'
     conferenciaPixLigada: boolean
@@ -177,8 +208,9 @@ export function useRede() {
     descartarChave: (id: number) => api.delete<{ data: EstadoRede }>(`/api/rede/chaves/${id}`),
     areas: (body: { areas: string[]; atendeGeral: boolean }) => api.patch<{ data: EstadoRede }>('/api/rede/areas', body),
     enviarAnalise: () => api.post<{ data: EstadoRede }>('/api/rede/analise', {}),
-    ficarDisponivel: (horas: number) => api.post<{ data: EstadoRede }>('/api/rede/disponibilidade', { horas }),
-    sairDisponivel: () => api.delete<{ data: EstadoRede }>('/api/rede/disponibilidade'),
+    /** Manda só o que mudou: ligar/desligar, o dia todo ou horários, as faixas da semana. */
+    recebimento: (body: { ligado?: boolean; modo?: ModoRecebimento; horarios?: FaixaHorario[]; fuso?: string }) =>
+      api.put<{ data: EstadoRede }>('/api/rede/recebimento', body),
     pausar: () => api.post<{ data: EstadoRede }>('/api/rede/pausa', {}),
     retomar: () => api.delete<{ data: EstadoRede }>('/api/rede/pausa'),
     /** `ativo: false`: o médico não está atendendo pela rede (a tela consulta bem menos). */
@@ -270,7 +302,9 @@ export interface MedicoRedeLinha {
   termosAtuais: boolean
   chaveVigente: string | null
   nomeDivergente: boolean
+  /** Recebendo pedido agora (ativo, ligado e no horário). */
   disponivel: boolean
+  recebe: { ligado: boolean; modo: ModoRecebimento; desligadoMotivo: Recebimento['desligadoMotivo'] }
   pausaOrigem: string | null
   ultimaMudanca: string | null
   criadoEm: string | null
@@ -295,7 +329,7 @@ export interface ConviteAdmin {
   whatsapp: string | null
 }
 
-export interface MedicoRedeDetalhe extends Omit<MedicoRedeLinha, 'especialidade' | 'chaveVigente' | 'nomeDivergente' | 'disponivel' | 'ultimaMudanca'> {
+export interface MedicoRedeDetalhe extends Omit<MedicoRedeLinha, 'especialidade' | 'chaveVigente' | 'nomeDivergente' | 'disponivel' | 'recebe' | 'ultimaMudanca'> {
   cpfMascarado: string | null
   crmVerificadoEm: string | null
   crmVerificacaoFonte: string | null
@@ -310,7 +344,7 @@ export interface MedicoRedeDetalhe extends Omit<MedicoRedeLinha, 'especialidade'
   aprovadoEm: string | null
   pausaMotivo: string | null
   removidoMotivo: string | null
-  disponivelAte: string | null
+  recebimento: Recebimento
   presencaEm: string | null
   usouVidaas: boolean
   pendencias: Pendencia[]

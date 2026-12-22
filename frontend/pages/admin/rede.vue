@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { motivoCurto, resumoHorarios } from '~/utils/horarios'
 import {
   COR_STATUS,
   ROTULO_STATUS,
@@ -272,7 +273,6 @@ const salvandoConfig = ref(false)
 const efi = ref<EfiResumo | null>(null)
 const testandoEfi = ref(false)
 const CAMPOS: Array<{ k: keyof ConfigRede; rotulo: string; unidade: string; dica: string }> = [
-  { k: 'disponibilidadeMaxHoras', rotulo: 'Disponibilidade máxima', unidade: 'horas', dica: 'Quanto tempo o médico fica disponível de uma vez.' },
   { k: 'escritasAbertasMax', rotulo: 'Escritas em aberto por médico', unidade: 'pedidos', dica: 'Atendimentos por escrito ao mesmo tempo.' },
   { k: 'prazoEscritaHoras', rotulo: 'Prazo da resposta escrita', unidade: 'horas', dica: 'Depois disso o pedido volta para a fila.' },
   { k: 'minutosOferta', rotulo: 'Tempo da oferta', unidade: 'min', dica: 'Quanto a oferta fica aberta no WhatsApp.' },
@@ -432,7 +432,11 @@ const numeros = computed(() => {
                 </td>
                 <td class="px-4 py-3">
                   <span class="badge" :class="COR_STATUS[m.status]">{{ ROTULO_STATUS[m.status] }}</span>
-                  <span v-if="m.disponivel" class="block mt-1 text-[12px] font-semibold text-emerald-700">disponível</span>
+                  <span v-if="m.disponivel" class="block mt-1 text-[12px] font-semibold text-emerald-700" data-recebe="agora">recebendo agora</span>
+                  <span v-else-if="m.status === 'ativo' && !m.recebe.ligado" class="block mt-1 text-[12px] font-semibold text-amber-700" data-recebe="desligado">
+                    {{ m.recebe.desligadoMotivo === 'faltou_video' ? 'desligado: não entrou no vídeo' : 'desligou o recebimento' }}
+                  </span>
+                  <span v-else-if="m.status === 'ativo' && m.recebe.modo === 'horarios'" class="block mt-1 text-[12px] text-slate-500" data-recebe="fora">fora do horário</span>
                   <span v-if="!m.termosAtuais && m.status !== 'cadastro'" class="block mt-1 text-[12px] text-amber-700">termos antigos</span>
                   <span v-if="abrindo === m.id" class="block mt-1 text-[12px] text-slate-400">abrindo…</span>
                 </td>
@@ -712,6 +716,13 @@ const numeros = computed(() => {
           <div>
             <dt class="text-slate-500">Atende</dt>
             <dd class="font-semibold text-slate-900">{{ [detalhe.aceitaVideo ? 'vídeo' : '', detalhe.aceitaEscrita ? 'escrita' : ''].filter(Boolean).join(' e ') || 'nada' }}</dd>
+          </div>
+          <div>
+            <dt class="text-slate-500">Recebe pedidos</dt>
+            <dd class="font-semibold" :class="detalhe.recebimento.recebendoAgora ? 'text-emerald-700' : 'text-slate-900'" data-detalhe-recebe>
+              {{ !detalhe.recebimento.ligado ? (detalhe.recebimento.desligadoMotivo === 'faltou_video' ? 'desligado (não entrou no vídeo)' : 'desligado pelo médico') : detalhe.recebimento.modo === 'sempre' ? 'o dia todo' : resumoHorarios(detalhe.recebimento.horarios) }}
+              <span class="block text-[12.5px] font-normal text-slate-500">{{ motivoCurto(detalhe.recebimento) }}</span>
+            </dd>
           </div>
           <div>
             <dt class="text-slate-500">Termos</dt>

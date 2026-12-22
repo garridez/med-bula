@@ -14,6 +14,7 @@ import { lerConfiguracao } from '#services/configuracoes'
 import { permitidoNaConsulta, existentes as ganchosExistentes, guardarSugestoes as guardarGanchos } from '#services/ganchos'
 import Patient from '#models/patient'
 import { gerarResumo, gerarSugestoes, organizarTranscricao, responderPergunta, type SugestaoIa } from '#services/ia/tarefas'
+import { candidatosDaAvaliacao, normalizarCodigo, type ItemCid } from '#services/cid/cid10'
 import {
   painelIaValidator,
   resumoIaValidator,
@@ -143,6 +144,21 @@ async function sugestoesPendentes(consultaId: number) {
  *    (services/ia/contexto.ts).
  *  - Teto de pedidos por médico por dia (IA_LIMITE_MEDICO_DIA).
  */
+/**
+ * Sugestão de CID que não está entre os candidatos da tabela oficial sai; a
+ * que fica leva a descrição oficial (a da IA pode estar errada).
+ */
+export function soCidsDaLista(lista: SugestaoIa[], candidatos: ItemCid[]): SugestaoIa[] {
+  const oficiais = new Map(candidatos.map((c) => [c.codigo, c]))
+  return lista.flatMap((s) => {
+    if (s.tipo !== 'cid') return [s]
+    const codigo = normalizarCodigo(String((s.dados as any)?.code ?? ''))
+    const oficial = codigo ? oficiais.get(codigo) : undefined
+    if (!oficial) return []
+    return [{ ...s, dados: { code: oficial.codigo, description: oficial.descricao } }]
+  })
+}
+
 export default class IaController {
   /** GET /api/ia/status */
   async status({ auth }: HttpContext) {
@@ -603,7 +619,15 @@ export default class IaController {
     if (!p) return
     try {
       const contexto = await montarContexto(p.consulta, p.user, p.paciente)
-      const r = await gerarSugestoes(contexto.texto)
+      // CID só da tabela oficial e só do que está na Avaliação: a IA escolhe
+      // entre os candidatos que a busca acha no texto do A (sem A, sem CID).
+      const registro = await MedicalRecord.query().where('appointment_id', p.consulta.id).orderBy('id', 'asc').first()
+      const candidatos = await candidatosDaAvaliacao(registro?.assessment)
+      const lista = candidatos.length
+        ? `\n\nCIDs da tabela oficial (DATASUS) que combinam com o texto da Avaliação. Para sugestão do tipo "cid", use somente um destes, com o código exato:\n${candidatos.map((c) => `${c.codigo} ${c.descricao}`).join('\n')}`
+        : '\n\nA Avaliação ainda não tem diagnóstico escrito: não sugira CID.'
+      const r = await gerarSugestoes(contexto.texto + lista)
+      r.dados = soCidsDaLista(r.dados, candidatos)
       const pendentes = await this.guardarSugestoes(p.user, p.consulta.id, 'registro', r.dados, r.modelo)
       await registrar(p.user, p.consulta.id, 'sugestoes', { resposta: { total: r.dados.length }, modelo: r.modelo, entrada: r.tokensEntrada, saida: r.tokensSaida })
       return { data: { sugestoes: pendentes, novas: r.dados.length } }

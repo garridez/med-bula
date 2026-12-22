@@ -4,7 +4,7 @@ import logger from '@adonisjs/core/services/logger'
 import env from '#start/env'
 import { enviarTemplate, metaConfigurada } from '#services/whatsapp/cloud_api'
 import { lerConfiguracao } from '#services/configuracoes'
-import { comoAtor, iso, RedeErro } from '#services/rede/comum'
+import { comoAtor, iso, precosVigentes, RedeErro } from '#services/rede/comum'
 import { TERMOS_VERSAO } from '#services/rede/termos'
 import { criarCobranca } from '#services/dinheiro/cobrancas'
 import { reais } from '#services/dinheiro/comum'
@@ -44,6 +44,12 @@ const SQL_AREAS = `coalesce(m.atende_especialidades,
   (SELECT coalesce(jsonb_agg(e->>'codigo'), '[]'::jsonb) FROM jsonb_array_elements(coalesce(u.especialidades, '[]'::jsonb)) e))`
 
 /**
+ * O médico quer receber agora: ligado e (o dia todo ou dentro das faixas dele).
+ * A regra é a do banco (migration 0052). `m` é o alias de tele_medicos.
+ */
+export const SQL_RECEBE_AGORA = `tele_recebe_agora(m.recebe_ofertas, m.recebe_modo, m.recebe_horarios, m.recebe_fuso, now())`
+
+/**
  * Quem pode receber oferta agora, com a marca de quem atende a área do
  * pedido (`area` nula = clínica geral, quem tem `atende_geral`).
  */
@@ -56,7 +62,7 @@ export async function elegiveisComArea(
   const r = await client.rawQuery(
     `SELECT m.id, (CASE WHEN ?::text IS NULL THEN m.atende_geral ELSE jsonb_exists(${SQL_AREAS}, ?::text) END) AS na_area
        FROM tele_medicos m JOIN users u ON u.id = m.user_id
-      WHERE m.status = 'ativo' AND m.disponivel_ate > now() AND u.is_active
+      WHERE m.status = 'ativo' AND ${SQL_RECEBE_AGORA} AND u.is_active
         AND m.termos_versao = ?
         AND (CASE ? WHEN 'video' THEN m.aceita_video ELSE m.aceita_escrita END)
         AND tele_chave_vigente(m.id) IS NOT NULL
@@ -87,10 +93,12 @@ export async function areasComMedico(client: any = db): Promise<string[]> {
 
 /** Quantos médicos podem pegar agora, por modalidade (para a tela do paciente). */
 export async function disponibilidade() {
-  const rede = await lerConfiguracao('tele.rede')
+  const [rede, precos] = await Promise.all([lerConfiguracao('tele.rede'), precosVigentes()])
+  // Sem preço vigente o pedido não abre (SEM_PRECO): para o paciente é o mesmo
+  // que não ter médico, e a tela já diz isso na entrada.
   const [video, escrita] = await Promise.all([
-    rede.videoAberto ? medicosElegiveis('video') : Promise.resolve([]),
-    rede.escritaAberta ? medicosElegiveis('escrita') : Promise.resolve([]),
+    rede.videoAberto && precos.video ? medicosElegiveis('video') : Promise.resolve([]),
+    rede.escritaAberta && precos.escrita ? medicosElegiveis('escrita') : Promise.resolve([]),
   ])
   return { video: video.length, escrita: escrita.length }
 }

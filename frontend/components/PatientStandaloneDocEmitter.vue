@@ -246,7 +246,7 @@ async function emitCertificate() {
             v-model="certificate.cid"
             v-mask="'cid'"
             type="text"
-            placeholder="J11.1"
+            placeholder="CID-10"
             class="input uppercase"
           />
         </div>

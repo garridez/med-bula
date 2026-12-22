@@ -23,7 +23,22 @@ const MODELOS_PADRAO = [
   { name: 'medbula_documento_paciente', status: 'APPROVED', language: 'pt_BR', category: 'UTILITY' },
   { name: 'codigo_verificacao', status: 'APPROVED', language: 'pt_BR', category: 'AUTHENTICATION' },
   { name: 'medbula_link_teleconsulta', status: 'APPROVED', language: 'pt_BR', category: 'UTILITY' },
-  { name: 'medbula_oferta_pedido', status: 'APPROVED', language: 'pt_BR', category: 'UTILITY' },
+  {
+    name: 'medbula_oferta_pedido',
+    status: 'APPROVED',
+    language: 'pt_BR',
+    category: 'UTILITY',
+    components: [
+      { type: 'BODY', text: 'Pedido de consulta' },
+      {
+        type: 'BUTTONS',
+        buttons: [
+          { type: 'URL', text: 'Ver o pedido', url: 'https://med.bula.com.br/rede/oferta/{{1}}' },
+          { type: 'URL', text: 'Definir meus horários', url: 'https://med.bula.com.br/rede/horarios' },
+        ],
+      },
+    ],
+  },
   { name: 'medbula_convite_rede', status: 'APPROVED', language: 'pt_BR', category: 'MARKETING' },
 ]
 let modelos = [...MODELOS_PADRAO]

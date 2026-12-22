@@ -104,7 +104,7 @@ export async function gerarSugestoes(contexto: string): Promise<RespostaJson<Sug
 
 Tarefa: sugestões para o registro da consulta atual. Olhe o que já está escrito e proponha de 0 a 5 complementos úteis, cada um ligado a uma letra do SOAP (S, O, A ou P). Tipos:
 - "texto": trecho pronto para o médico inserir no bloco, no estilo de prontuário. Não repita o que já está escrito.
-- "cid": um CID-10 coerente com o que está no S, no O e no A. Informe cid_codigo e cid_descricao e, em "texto", diga em uma frase por que ele cabe. Só sugira CID que você tem certeza de que existe com esse código.
+- "cid": um CID-10 para o diagnóstico ou a hipótese que o médico escreveu na Avaliação (A). Escolha só um código da lista de CIDs da tabela oficial que vem no fim do contexto, com o código exato; sem essa lista, não sugira CID. Informe cid_codigo e cid_descricao e, em "texto", diga em uma frase por que ele cabe no que está escrito no A.
 - "orientacao": texto curto para o paciente, em linguagem simples, sem jargão, que o médico vai revisar e enviar. Nunca comunique diagnóstico novo, prognóstico ou decisão de tratamento que o médico não escreveu.
 Leve em conta a especialidade do médico e o tipo de consulta. Se o registro estiver vazio ou não houver nada útil a acrescentar, devolva a lista vazia. Não proponha medicamento nem dose que o médico não tenha citado.`,
     usuario: contexto,

@@ -59,9 +59,22 @@ export const chaveValidator = vine.compile(
   })
 )
 
-export const disponibilidadeValidator = vine.compile(
+/** Quando o médico recebe pedido (migration 0052). Tudo opcional: manda só o que mudou. */
+export const recebimentoValidator = vine.compile(
   vine.object({
-    horas: vine.number().withoutDecimals().min(1).max(12),
+    ligado: vine.boolean().optional(),
+    modo: vine.enum(['sempre', 'horarios'] as const).optional(),
+    horarios: vine
+      .array(
+        vine.object({
+          dia: vine.number().withoutDecimals().min(0).max(6),
+          de: vine.number().withoutDecimals().min(0).max(1439),
+          ate: vine.number().withoutDecimals().min(1).max(1440),
+        })
+      )
+      .maxLength(200)
+      .optional(),
+    fuso: vine.string().trim().maxLength(40).optional(),
   })
 )
 

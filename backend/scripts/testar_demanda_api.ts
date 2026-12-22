@@ -265,9 +265,12 @@ async function main() {
   const C = await medicoComLogin(ADM, 'Sofia Ribeiro Castro')
   const D = await medicoComLogin(ADM, 'Paulo Henrique Sales', false, true)
   for (const m of [A, B, D]) {
-    const r = await chamar('POST', '/api/rede/disponibilidade', m.token, { horas: 2 })
-    ck(`${m.nome.split(' ')[0]} fica disponível`, r.status === 200, msg(r))
+    const r = await chamar('PUT', '/api/rede/recebimento', m.token, { ligado: true })
+    ck(`${m.nome.split(' ')[0]} recebe pedidos`, r.status === 200 && r.body.data.medico.recebimento.recebendoAgora === true, msg(r))
   }
+  // Aprovado já nasce recebendo: a Sofia desliga para o cenário ter quem não recebe.
+  const rc = await chamar('PUT', '/api/rede/recebimento', C.token, { ligado: false })
+  ck('Sofia desliga o recebimento', rc.status === 200 && rc.body.data.medico.recebimento.ligado === false, msg(rc))
 
   console.log('\n[2] Entrada do paciente pelo WhatsApp')
   let r = await chamar('POST', '/api/paciente/codigo', null, { celular: '3133334444' })
@@ -477,7 +480,7 @@ async function main() {
   ck('e o pedido fica pago', pe4b.status === 'pago', pe4b.status)
 
   console.log('\n[10] Sem médico disponível agora')
-  await q(`UPDATE tele_medicos SET disponivel_ate = NULL`)
+  await q(`UPDATE tele_medicos SET recebe_ofertas = false, recebe_desligado_em = now(), recebe_desligado_motivo = 'medico' WHERE recebe_ofertas`)
   const P3 = await pacienteEntra(celular())
   const tit3 = await titular(P3, 'Beatriz Souza Rocha')
   r = await chamar('GET', '/api/paciente/eu', P3)

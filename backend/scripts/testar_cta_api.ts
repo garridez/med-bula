@@ -285,7 +285,8 @@ async function main() {
   const D = await medicoComLogin(ADM, 'Dora Dermato Silva')
   const G = await medicoComLogin(ADM, 'Gil Geral Souza')
   const X = await medicoComLogin(ADM, 'Xica Pediatra Lima')
-  const disponivel = (m: any) => chamar('POST', '/api/rede/disponibilidade', m.token, { horas: 2 })
+  const disponivel = (m: any) => chamar('PUT', '/api/rede/recebimento', m.token, { ligado: true })
+  const indisponivel = (m: any) => chamar('PUT', '/api/rede/recebimento', m.token, { ligado: false })
 
   // PREPARAR=1: só monta o cenário para o teste de navegador (telas/rede_cta.py) e sai.
   if (process.env.PREPARAR) {
@@ -303,7 +304,7 @@ async function main() {
       await chamar('PUT', `/api/paciente/pedidos/${codigo}/queixa`, tok, { queixa })
       if (m === G) await enviarFoto(tok, codigo, readFileSync('/home/claude/medbula/telas/foto_pele.jpg'), 'garganta.jpg', 'image/jpeg')
       // Só o médico do cenário fica disponível enquanto o pedido sai.
-      for (const o of [D, G, X]) if (o !== m) await chamar('DELETE', '/api/rede/disponibilidade', o.token)
+      for (const o of [D, G, X]) if (o !== m) await indisponivel(o)
       await chamar('POST', `/api/paciente/pedidos/${codigo}/enviar`, tok, CONSENT)
       const p = await pedidoDb(codigo)
       const of = await esperar(() => um(`SELECT id FROM tele_ofertas WHERE pedido_id = $1 AND medico_id = $2`, [p.id, m.medico]), (x) => !!x)
@@ -426,7 +427,7 @@ async function main() {
   const of2 = await ofertasDb(e2.codigo)
   ck('tosse: IA diz geral; vai a quem atende clínica geral (G e X), não à dermato', p2.especialidade === null && p2.triagem_origem === 'ia' && of2.length === 2 && !of2.some((o: any) => o.medico_id === D.medico) && !p2.oferta_geral_em, JSON.stringify(of2.map((o: any) => o.medico_id)))
   await chamar('POST', `/api/paciente/pedidos/${e2.codigo}/cancelar`, P1)
-  await chamar('DELETE', '/api/rede/disponibilidade', X.token)
+  await indisponivel(X)
   const e3 = await pedidoEnviado(P1, t1, 'video', 'CRIANCA com febre baixa desde ontem, comendo bem.')
   const p3 = await pedidoDb(e3.codigo)
   const of3 = await ofertasDb(e3.codigo)
@@ -495,7 +496,7 @@ async function main() {
   const p8b = await esperar(() => pedidoDb(p8.codigo), (x) => x.status === 'nao_atendido')
   ck('médico não entrou no prazo: não atendido pelo sistema', p8b.status === 'nao_atendido' && (await um(`SELECT ator_tipo, motivo FROM tele_eventos WHERE pedido_id = $1 AND para = 'nao_atendido'`, [p8.id])).ator_tipo === 'sistema')
   ck('devolução automática na fila e crédito cancelado', !!(await um(`SELECT 1 FROM tele_devolucoes WHERE pedido_id = $1`, [p8.id])) && (await um(`SELECT status FROM tele_repasses WHERE pedido_id = $1`, [p8.id])).status === 'cancelado')
-  ck('o médico saiu da fila de disponíveis e a sala fechou', !(await um(`SELECT 1 FROM tele_medicos WHERE id = $1 AND disponivel_ate > now()`, [G.medico])) && !(await um(`SELECT 1 FROM tele_salas WHERE appointment_id = $1 AND encerrada_em IS NULL`, [p8.appointment_id])))
+  ck('o médico parou de receber (não entrou no vídeo) e a sala fechou', !!(await um(`SELECT 1 FROM tele_medicos WHERE id = $1 AND NOT recebe_ofertas AND recebe_desligado_motivo = 'faltou_video'`, [G.medico])) && !(await um(`SELECT 1 FROM tele_salas WHERE appointment_id = $1 AND encerrada_em IS NULL`, [p8.appointment_id])))
   r = await chamar('GET', `/api/paciente/pedidos/${p8.codigo}`, P1)
   ck('o paciente vê não atendido, com a devolução', r.body.data.status === 'nao_atendido' && !!r.body.data.devolucao, JSON.stringify(r.body.data.devolucao))
 

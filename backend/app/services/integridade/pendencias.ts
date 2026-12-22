@@ -2,6 +2,9 @@ import db from '@adonisjs/lucid/services/db'
 import { limparMensagem } from '#services/integridade/falhas'
 import { lerConfiguracao } from '#services/configuracoes'
 import { envioAutomaticoEsperandoSaldo } from '#services/dinheiro/pagamentos'
+import { precosVigentes } from '#services/rede/comum'
+import { medicosElegiveis } from '#services/rede/ofertas'
+import { TERMOS_VERSAO } from '#services/rede/termos'
 
 /**
  * O que está parado AGORA por causa de uma comunicação (tela /admin/integridade).
@@ -12,7 +15,7 @@ import { envioAutomaticoEsperandoSaldo } from '#services/dinheiro/pagamentos'
  * Só contagens e ids internos: nada de nome, telefone ou conteúdo clínico.
  */
 
-export type Area = 'whatsapp' | 'bula' | 'efi' | 'sncr' | 'vidaas' | 'ia'
+export type Area = 'whatsapp' | 'bula' | 'efi' | 'sncr' | 'vidaas' | 'ia' | 'rede' | 'tabelas'
 
 export interface Pendencia {
   id: string
@@ -197,6 +200,62 @@ export async function listarPendencias(): Promise<Pendencia[]> {
   )
   add({ id: 'ia:escuta', area: 'ia', nivel: 'info', titulo: 'Trechos da escuta que não foram transcritos (7 dias)', quantidade: Number(esc.falhas ?? 0),
     detalhe: `Em ${Number(esc.escutas ?? 0)} consulta(s).`, link: '/admin/ia' })
+
+  // ------------------------------------------------------------ Rede
+  // Modalidade aberta ao paciente sem preço ou sem nenhum médico recebendo:
+  // o pedido não abre (nada é cobrado, mas o paciente volta sem atendimento).
+  const rede = await lerConfiguracao('tele.rede')
+  const precos = await precosVigentes()
+  const abertas = ([['video', 'vídeo', rede.videoAberto !== false], ['escrita', 'escrita', rede.escritaAberta === true]] as const).filter((x) => x[2])
+  for (const [mod, nome] of abertas) {
+    add({ id: `rede:sem_preco:${mod}`, area: 'rede', nivel: 'erro', titulo: `Consulta por ${nome} aberta ao paciente sem preço vigente: ninguém consegue pedir`,
+      quantidade: precos[mod] ? 0 : 1, link: '/admin/rede?aba=precos' })
+  }
+  if (abertas.length) {
+    const ativos = await contar(
+      `SELECT count(*)::int AS ativos,
+              count(*) FILTER (WHERE NOT m.recebe_ofertas)::int AS desligados,
+              count(*) FILTER (WHERE NOT m.recebe_ofertas AND m.recebe_desligado_motivo = 'faltou_video')::int AS faltou,
+              count(*) FILTER (WHERE m.recebe_ofertas AND m.recebe_modo = 'horarios'
+                                 AND NOT tele_recebe_agora(true, m.recebe_modo, m.recebe_horarios, m.recebe_fuso, now()))::int AS fora_horario,
+              count(*) FILTER (WHERE m.termos_versao IS DISTINCT FROM ?)::int AS termos,
+              count(*) FILTER (WHERE tele_chave_vigente(m.id) IS NULL)::int AS sem_chave,
+              count(*) FILTER (WHERE EXISTS (SELECT 1 FROM tele_pedidos p WHERE p.medico_id = m.id AND p.modalidade = 'video'
+                                               AND p.status IN ('aceito', 'pago', 'em_atendimento')))::int AS em_video
+         FROM tele_medicos m JOIN users u ON u.id = m.user_id
+        WHERE m.status = 'ativo' AND u.is_active`,
+      [TERMOS_VERSAO]
+    )
+    const n = (k: string) => Number(ativos[k] ?? 0)
+    for (const [mod, nome] of abertas) {
+      if (!precos[mod]) continue
+      const recebendo = (await medicosElegiveis(mod)).length
+      const partes = [
+        n('desligados') ? `${n('desligados')} desligou o recebimento${n('faltou') ? ` (${n('faltou')} por não entrar no vídeo)` : ''}` : '',
+        n('fora_horario') ? `${n('fora_horario')} fora do horário que marcou` : '',
+        n('termos') ? `${n('termos')} sem aceitar os termos novos` : '',
+        n('sem_chave') ? `${n('sem_chave')} sem chave Pix vigente` : '',
+        mod === 'video' && n('em_video') ? `${n('em_video')} em consulta por vídeo` : '',
+      ].filter(Boolean)
+      add({ id: `rede:sem_medico:${mod}`, area: 'rede', nivel: 'aviso', titulo: `Nenhum médico recebendo pedido por ${nome} agora`,
+        quantidade: recebendo === 0 ? 1 : 0,
+        detalhe: n('ativos') === 0 ? 'Não há médico ativo na rede.' : `${n('ativos')} médico(s) ativo(s): ${partes.join('; ') || 'nenhum aceita esta modalidade'}.`,
+        link: '/admin/rede?aba=medicos' })
+    }
+    add({ id: 'rede:faltou_video', area: 'rede', nivel: 'info', titulo: 'Médicos que pararam de receber por não entrar no vídeo', quantidade: n('faltou'),
+      detalhe: 'Só voltam a receber quando ligarem de novo no painel /rede.', link: '/admin/rede?aba=medicos' })
+  }
+
+  // ------------------------------------------------------------ Tabelas oficiais
+  // Carregadas no boot (cid:importar e tuss:importar). Vazias, a busca de CID
+  // no prontuário e a de exames ficam sem resultado.
+  const tabelas = await contar(
+    `SELECT (SELECT count(*) FROM cid10 WHERE ativo)::int AS cid, (SELECT count(*) FROM tuss_procedimentos WHERE ativo)::int AS tuss`
+  )
+  add({ id: 'tabelas:cid10', area: 'tabelas', nivel: 'erro', titulo: 'Tabela CID-10 não carregada: a busca de CID no prontuário fica vazia',
+    quantidade: tabelas.cid === 0 ? 1 : 0, detalhe: 'Roda no boot: node ace cid:importar. Veja o log do deploy.' })
+  add({ id: 'tabelas:tuss', area: 'tabelas', nivel: 'erro', titulo: 'Tabela TUSS não carregada: a busca de exames fica vazia',
+    quantidade: tabelas.tuss === 0 ? 1 : 0, detalhe: 'Roda no boot: node ace tuss:importar. Veja o log do deploy.' })
 
   const ordem = { erro: 0, aviso: 1, info: 2 }
   return p.sort((a, b) => ordem[a.nivel] - ordem[b.nivel])

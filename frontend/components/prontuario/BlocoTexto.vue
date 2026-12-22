@@ -129,20 +129,34 @@ function salvarFrase() {
 }
 
 // ---- CID-10 ----
+// Busca na tabela oficial (BuscaCid). Clicar no CID troca por outro; o × tira.
 const cidAberto = ref(false)
-const cidForm = reactive({ code: '', description: '' })
-function adicionarCid() {
-  const code = cidForm.code.trim().toUpperCase()
-  if (!/^[A-Z][0-9]{2}(\.?[0-9A-Z]{1,2})?$/.test(code)) return
-  const lista = [...(props.cids ?? [])]
-  if (!lista.some((c) => c.code === code)) lista.push({ code, description: cidForm.description.trim() })
-  emit('update:cids', lista)
-  cidForm.code = ''
-  cidForm.description = ''
+const trocando = ref<string | null>(null)
+function abrirCid() {
+  trocando.value = null
+  cidAberto.value = true
+}
+function trocarCid(code: string) {
+  trocando.value = code
+  cidAberto.value = true
+}
+function fecharCid() {
   cidAberto.value = false
+  trocando.value = null
+}
+function escolherCid(item: { codigo: string; descricao: string }) {
+  const lista = [...(props.cids ?? [])]
+  const novo = { code: item.codigo, description: item.descricao }
+  const i = trocando.value ? lista.findIndex((c) => c.code === trocando.value) : -1
+  if (i >= 0) lista.splice(i, 1, novo)
+  else if (!lista.some((c) => c.code === novo.code)) lista.push(novo)
+  // Se o novo já estava na lista em outra posição, não duplica.
+  emit('update:cids', lista.filter((c, k) => lista.findIndex((x) => x.code === c.code) === k))
+  fecharCid()
 }
 function removerCid(code: string) {
   emit('update:cids', (props.cids ?? []).filter((c) => c.code !== code))
+  if (trocando.value === code) fecharCid()
 }
 
 // ---- Retorno ----
@@ -235,27 +249,36 @@ defineExpose({ focar: () => area.value?.focus(), inserir })
         <button type="submit" class="shrink-0 h-8 px-2.5 rounded-lg bg-marinho-900 text-white text-[12.5px] font-bold">Guardar</button>
         <button type="button" class="shrink-0 h-8 px-2 rounded-lg text-[12.5px] font-bold text-slate-600 hover:bg-slate-100" @click="novaFrase = null">Fechar</button>
       </form>
+      <!-- Busca da CID-10 ocupa a linha toda (no meio dos chips ela ficava cortada) -->
+      <div v-else-if="cidAberto && bloco.cid" class="flex-1 min-w-0 flex items-center gap-1.5" data-cid-busca>
+        <span v-if="trocando" class="shrink-0 text-[12.5px] font-bold text-slate-600 whitespace-nowrap">Trocar {{ trocando }} por</span>
+        <BuscaCid class="flex-1" autofocus :ja-tem="(cids ?? []).map((c) => c.code)" @escolher="escolherCid" @fechar="fecharCid" />
+        <button type="button" class="shrink-0 h-8 px-2 rounded-lg text-[12.5px] font-bold text-slate-600 hover:bg-slate-100" @click="fecharCid">Fechar</button>
+      </div>
       <template v-else>
         <div class="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto rodape">
           <template v-if="bloco.cid">
             <span
               v-for="c in cids ?? []"
               :key="c.code"
-              class="shrink-0 inline-flex items-center gap-1 rounded-full bg-marinho-50 text-marinho-900 text-[12.5px] font-bold pl-2.5 pr-1 h-8"
-              :title="c.description"
+              class="shrink-0 inline-flex items-center rounded-full text-[12.5px] font-bold h-8"
+              :class="trocando === c.code ? 'bg-bula-100 text-bula-800 ring-1 ring-bula-400' : 'bg-marinho-50 text-marinho-900'"
+              :data-cid-chip="c.code"
             >
-              {{ c.code }}<span v-if="c.description" class="font-semibold max-w-[160px] truncate">{{ c.description }}</span>
-              <button type="button" class="w-6 h-6 rounded-full hover:bg-marinho-100 flex items-center justify-center" :aria-label="`Remover o CID ${c.code}`" @click="removerCid(c.code)">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 pl-2.5 pr-1 h-8 rounded-l-full hover:underline"
+                :title="`${c.code} ${c.description}. Clique para trocar.`"
+                :aria-label="`Trocar o CID ${c.code}`"
+                @click="trocarCid(c.code)"
+              >
+                {{ c.code }}<span v-if="c.description" class="font-semibold max-w-[180px] truncate">{{ c.description }}</span>
+              </button>
+              <button type="button" class="w-7 h-7 mr-0.5 rounded-full hover:bg-marinho-100 flex items-center justify-center" :aria-label="`Remover o CID ${c.code}`" @click="removerCid(c.code)">
                 <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3" aria-hidden="true"><path stroke-linecap="round" d="M6 6l12 12M18 6L6 18" /></svg>
               </button>
             </span>
-            <form v-if="cidAberto" class="shrink-0 flex items-center gap-1.5" @submit.prevent="adicionarCid">
-              <input v-model="cidForm.code" v-focus v-mask="'cid'" type="text" placeholder="J11" aria-label="Código do CID-10" class="h-8 w-[72px] rounded-lg border border-slate-300 px-2 text-[13px] font-bold uppercase" />
-              <input v-model="cidForm.description" type="text" maxlength="160" placeholder="Descrição (opcional)" aria-label="Descrição do CID-10" class="h-8 w-44 rounded-lg border border-slate-300 px-2 text-[13px]" />
-              <button type="submit" class="h-8 px-2.5 rounded-lg bg-marinho-900 text-white text-[12.5px] font-bold">Adicionar</button>
-              <button type="button" class="h-8 px-2 rounded-lg text-[12.5px] font-bold text-slate-600 hover:bg-slate-100" @click="cidAberto = false">Fechar</button>
-            </form>
-            <button v-else type="button" class="chip chip-tracejado" @click="cidAberto = true">+ CID-10</button>
+            <button type="button" class="chip chip-tracejado" data-cid-adicionar @click="abrirCid">+ CID-10</button>
           </template>
 
           <template v-if="bloco.atalhos">
@@ -270,7 +293,7 @@ defineExpose({ focar: () => area.value?.focus(), inserir })
 
           <button v-for="f in frases" :key="f" type="button" class="chip max-w-[220px] truncate" :title="f" @click="inserir(f)">{{ f }}</button>
         </div>
-        <button v-if="!cidAberto" type="button" class="chip chip-tracejado" title="Guardar uma frase que você repete neste bloco" @click="novaFrase = ''">+ frase</button>
+        <button type="button" class="chip chip-tracejado" title="Guardar uma frase que você repete neste bloco" @click="novaFrase = ''">+ frase</button>
       </template>
     </div>
   </div>

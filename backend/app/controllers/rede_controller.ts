@@ -1,13 +1,12 @@
-import { DateTime } from 'luxon'
 import db from '@adonisjs/lucid/services/db'
 import type { HttpContext } from '@adonisjs/core/http'
 import {
   chaveValidator,
-  disponibilidadeValidator,
   entrarValidator,
   modalidadesValidator,
   areasValidator,
   pausaValidator,
+  recebimentoValidator,
   termosValidator,
 } from '#validators/rede'
 import { lerConfiguracao } from '#services/configuracoes'
@@ -16,6 +15,7 @@ import { comoAtor, RedeErro, responderErro } from '#services/rede/comum'
 import { estadoDoMedico, chavesDoMedico, pendenciasDoMedico } from '#services/rede/estado'
 import { hashToken, situacaoDoConvite, tokenComFormato } from '#services/rede/convites'
 import { TERMOS_VERSAO } from '#services/rede/termos'
+import { type Faixa, fusoValido, HorarioInvalido, normalizarFaixas } from '#services/rede/horarios'
 import {
   conferirValidacao,
   iniciarValidacao,
@@ -380,39 +380,52 @@ export default class RedeController {
     }
   }
 
-  /** POST /api/rede/disponibilidade { horas } */
-  async disponivel(ctx: HttpContext) {
+  /**
+   * PUT /api/rede/recebimento { ligado?, modo?, horarios?, fuso? }
+   * Liga e desliga o recebimento de pedidos e escolhe entre o dia todo e as
+   * faixas da semana. Vale em qualquer fase (dá para deixar pronto antes da
+   * aprovação); a oferta só sai com a participação ativa.
+   */
+  async recebimento(ctx: HttpContext) {
     const { auth, request } = ctx
     const user = auth.getUserOrFail()
-    const { horas } = await request.validateUsing(disponibilidadeValidator)
+    const d = await request.validateUsing(recebimentoValidator)
     try {
-      const config = await lerConfiguracao('tele.rede')
-      if (horas > config.disponibilidadeMaxHoras) {
-        throw new RedeErro(422, `O máximo é ${config.disponibilidadeMaxHoras} h por vez.`)
-      }
       await db.transaction(async (trx) => {
         const m = await this.medicoDe(user.id, trx, true)
-        if (m.status !== 'ativo') throw new RedeErro(409, 'Você só pode ficar disponível com a participação ativa.', 'NAO_ATIVO')
-        if (m.termos_versao !== TERMOS_VERSAO) {
-          throw new RedeErro(409, 'Os termos da rede mudaram. Leia e aceite de novo para receber pedidos.', 'TERMOS_DESATUALIZADOS')
+        if (m.status === 'removido') throw new RedeErro(409, 'Sua participação na rede foi encerrada.', 'REMOVIDO')
+        let faixas: Faixa[] | null = Array.isArray(m.recebe_horarios) && m.recebe_horarios.length ? m.recebe_horarios : null
+        if (d.horarios !== undefined) {
+          try {
+            const n = normalizarFaixas(d.horarios)
+            faixas = n.length ? n : null
+          } catch (e) {
+            if (e instanceof HorarioInvalido) throw new RedeErro(422, e.message, 'HORARIO_INVALIDO')
+            throw e
+          }
         }
-        await trx.rawQuery(`UPDATE tele_medicos SET disponivel_ate = ?, presenca_em = now() WHERE id = ?`, [
-          DateTime.now().plus({ hours: horas }).toSQL(),
-          m.id,
-        ])
+        const modo = d.modo ?? m.recebe_modo
+        if (modo === 'horarios' && !faixas) {
+          throw new RedeErro(422, 'Marque pelo menos um horário na semana.', 'SEM_HORARIOS')
+        }
+        let fuso = m.recebe_fuso
+        if (d.fuso !== undefined) {
+          if (!fusoValido(d.fuso)) throw new RedeErro(422, 'Fuso horário não aceito.', 'FUSO')
+          fuso = d.fuso
+        }
+        const ligado = d.ligado ?? !!m.recebe_ofertas
+        // Desligar grava quando e por quê; desligar o que já estava desligado
+        // mantém o motivo de antes (ex.: "não entrou no vídeo").
+        await trx.rawQuery(
+          `UPDATE tele_medicos
+              SET recebe_desligado_em = CASE WHEN ? THEN NULL WHEN recebe_ofertas THEN now() ELSE recebe_desligado_em END,
+                  recebe_desligado_motivo = CASE WHEN ? THEN NULL WHEN recebe_ofertas THEN 'medico' ELSE recebe_desligado_motivo END,
+                  recebe_ofertas = ?, recebe_modo = ?, recebe_horarios = ?::jsonb, recebe_fuso = ?,
+                  recebe_mudou_em = now(), presenca_em = now()
+            WHERE id = ?`,
+          [ligado, ligado, ligado, modo, faixas ? JSON.stringify(faixas) : null, fuso, m.id]
+        )
       })
-      return { data: await estadoDoMedico(user.id) }
-    } catch (e) {
-      return responderErro(ctx, e)
-    }
-  }
-
-  /** DELETE /api/rede/disponibilidade */
-  async indisponivel(ctx: HttpContext) {
-    const user = ctx.auth.getUserOrFail()
-    try {
-      const m = await this.medicoDe(user.id)
-      await db.rawQuery(`UPDATE tele_medicos SET disponivel_ate = NULL WHERE id = ?`, [m.id])
       return { data: await estadoDoMedico(user.id) }
     } catch (e) {
       return responderErro(ctx, e)

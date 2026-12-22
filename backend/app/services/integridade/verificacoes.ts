@@ -93,11 +93,32 @@ async function verArquivos(): Promise<Corpo> {
 }
 
 // -------------------------------------------------------------- whatsapp
-const MODELOS_WHATSAPP: { varNome: string; uso: string; padrao?: string }[] = [
+/** Botões de URL do modelo, na ordem (o código manda o sufixo do índice 0). */
+function botoesUrl(t: any): Array<{ text: string; url: string }> {
+  const b = (Array.isArray(t?.components) ? t.components : []).find((c: any) => String(c?.type).toUpperCase() === 'BUTTONS')
+  return (Array.isArray(b?.buttons) ? b.buttons : [])
+    .filter((x: any) => String(x?.type).toUpperCase() === 'URL')
+    .map((x: any) => ({ text: String(x?.text ?? ''), url: String(x?.url ?? '') }))
+}
+
+/**
+ * O modelo da oferta: o 1º botão abre o pedido (link com o token) e o 2º leva
+ * aos horários do médico (fixo). Devolve o problema ou null.
+ */
+export function conferirBotoesOferta(t: any): { nivel: 'erro' | 'aviso'; texto: string } | null {
+  const b = botoesUrl(t)
+  if (!b[0] || !b[0].url.includes('{{1}}')) return { nivel: 'erro', texto: 'o primeiro botão não é o link do pedido com {{1}}: a oferta não sai.' }
+  if (!b.some((x, i) => i > 0 && x.url.includes('/rede/horarios'))) {
+    return { nivel: 'aviso', texto: 'sem o botão "Definir meus horários".' }
+  }
+  return null
+}
+
+const MODELOS_WHATSAPP: { varNome: string; uso: string; padrao?: string; conferir?: (t: any) => { nivel: 'erro' | 'aviso'; texto: string } | null }[] = [
   { varNome: 'WHATSAPP_TEMPLATE_DOCUMENTO', uso: 'documento ao paciente', padrao: 'medbula_documento_paciente' },
   { varNome: 'WHATSAPP_TEMPLATE_CODIGO', uso: 'código de acesso do paciente', padrao: 'codigo_verificacao' },
   { varNome: 'WHATSAPP_TEMPLATE_SALA', uso: 'link da sala de vídeo' },
-  { varNome: 'WHATSAPP_TEMPLATE_OFERTA', uso: 'oferta de consulta ao médico' },
+  { varNome: 'WHATSAPP_TEMPLATE_OFERTA', uso: 'oferta de consulta ao médico', conferir: conferirBotoesOferta },
   { varNome: 'WHATSAPP_TEMPLATE_CONVITE', uso: 'convite à rede' },
 ]
 
@@ -123,7 +144,7 @@ async function verWhatsapp(): Promise<Corpo> {
   const waba = (env.get('WHATSAPP_WABA_ID') ?? '').trim() || '947989881000710'
   const idioma = (env.get('WHATSAPP_TEMPLATE_IDIOMA') ?? '').trim() || 'pt_BR'
   const lista: any[] = []
-  let url: string | null = `${c.base}/${c.versao}/${waba}/message_templates?fields=name,status,language,category&limit=200`
+  let url: string | null = `${c.base}/${c.versao}/${waba}/message_templates?fields=name,status,language,category,components&limit=200`
   for (let i = 0; url && i < 3; i++) {
     const t = await chamar(url, auth)
     if (t.status !== 200) {
@@ -147,18 +168,21 @@ async function verWhatsapp(): Promise<Corpo> {
     if (!achado) {
       faltando++
       detalhes.push(`${nome} (${m.uso}): não existe na conta em ${idioma}.`)
-    } else if (status === 'APPROVED') {
-      detalhes.push(`${nome} (${m.uso}): aprovado.`)
-    } else if (status === 'PENDING' || status === 'IN_APPEAL') {
-      pendentes++
-      detalhes.push(`${nome} (${m.uso}): em análise na Meta.`)
+    } else if (status === 'APPROVED' || status === 'PENDING' || status === 'IN_APPEAL') {
+      const aprovado = status === 'APPROVED'
+      const problema = m.conferir ? m.conferir(achado) : null
+      // Erro de estrutura conta como faltando; botão a menos ou análise, como pendente.
+      if (problema?.nivel === 'erro') faltando++
+      else if (problema || !aprovado) pendentes++
+      const situacao = aprovado ? 'aprovado' : 'em análise na Meta'
+      detalhes.push(`${nome} (${m.uso}): ${situacao}${problema ? `, mas ${problema.texto}` : '.'}`)
     } else {
       faltando++
       detalhes.push(`${nome} (${m.uso}): ${status.toLowerCase() || 'sem status'}.`)
     }
   }
-  if (faltando) return res('erro', `${faltando} modelo(s) em uso não estão aprovados.`, detalhes)
-  if (pendentes || estado === 'aviso') return res('aviso', pendentes ? `${pendentes} modelo(s) ainda em análise.` : 'Qualidade do número em vermelho na Meta.', detalhes)
+  if (faltando) return res('erro', `${faltando} modelo(s) em uso sem aprovação ou montado(s) errado.`, detalhes)
+  if (pendentes || estado === 'aviso') return res('aviso', pendentes ? `${pendentes} modelo(s) em análise ou incompleto(s).` : 'Qualidade do número em vermelho na Meta.', detalhes)
   return res('ok', 'Número e modelos em uso aprovados.', detalhes)
 }
 

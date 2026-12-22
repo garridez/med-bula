@@ -22,7 +22,7 @@ import {
 /**
  * "Pacientes do bula": a entrada do médico na rede que atende a demanda do
  * bula.com.br. Termos, como atende, chave Pix conferida por um Pix de
- * R$ 0,01, envio para análise e, depois de aprovado, a disponibilidade.
+ * R$ 0,01, envio para análise e, depois de aprovado, quando receber pedidos.
  */
 useHead({ title: 'Pacientes do bula · med.bula' })
 
@@ -286,14 +286,18 @@ async function enviarAnalise() {
   await agir('analise', () => rede.enviarAnalise(), 'Enviado para análise.')
 }
 
-// ------------------------------------------------------------ disponibilidade
-const opcoesHoras = computed(() => [1, 2, 4, 8, 12].filter((h) => h <= (estado.value?.regras.disponibilidadeMaxHoras ?? 4)))
-const disponivel = computed(() => !!medico.value?.disponivelAte)
-async function ficarDisponivel(horas: number) {
-  await agir('disponivel', () => rede.ficarDisponivel(horas))
-}
-async function sairDisponivel() {
-  await agir('disponivel', () => rede.sairDisponivel())
+// ------------------------------------------------------------ recebimento
+const disponivel = computed(() => !!medico.value?.recebimento.recebendoAgora)
+async function alterarRecebimento(body: { ligado?: boolean; modo?: 'sempre' | 'horarios' }) {
+  const ok =
+    body.ligado === true
+      ? 'Pronto: você voltou a receber pedidos.'
+      : body.ligado === false
+        ? 'Você não recebe mais pedidos até ligar de novo.'
+        : body.modo === 'sempre'
+          ? 'Agora você recebe pedidos o dia todo.'
+          : 'Agora você recebe pedidos nos seus horários.'
+  await agir('recebimento', () => rede.recebimento(body), ok)
 }
 async function pausar() {
   const ok = await confirmar({
@@ -308,7 +312,6 @@ async function retomar() {
   await agir('pausa', () => rede.retomar(), 'Você voltou para a rede.')
 }
 
-const horaAte = computed(() => (medico.value?.disponivelAte ? formatTimeBR(medico.value.disponivelAte) : ''))
 const precoVideo = computed(() => estado.value?.precos.video ?? null)
 const precoEscrita = computed(() => estado.value?.precos.escrita ?? null)
 const ROTULO_REPASSE: Record<string, string> = {
@@ -366,50 +369,27 @@ const ROTULO_REPASSE: Record<string, string> = {
             </p>
           </section>
 
-          <section v-else-if="status === 'em_analise'" class="card p-5 sm:p-6 space-y-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <h2 class="text-lg font-extrabold text-marinho-900">Cadastro em análise</h2>
-              <span class="badge bg-amber-50 text-amber-800">Em análise</span>
-            </div>
-            <p class="text-[14.5px] text-slate-600">
-              A equipe do med.bula confere o seu CRM e a chave Pix. Quando aprovar, a disponibilidade aparece aqui.
-            </p>
-          </section>
-
-          <section v-else-if="status === 'ativo'" class="card p-5 sm:p-6 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
+          <template v-else-if="status === 'em_analise'">
+            <section class="card p-5 sm:p-6 space-y-2">
               <div class="flex flex-wrap items-center gap-2">
-                <h2 class="text-lg font-extrabold text-marinho-900">{{ disponivel ? 'Você está disponível' : 'Você está indisponível' }}</h2>
-                <span class="badge" :class="disponivel ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'">
-                  {{ disponivel ? `até ${horaAte}` : 'sem receber pedidos' }}
-                </span>
+                <h2 class="text-lg font-extrabold text-marinho-900">Cadastro em análise</h2>
+                <span class="badge bg-amber-50 text-amber-800">Em análise</span>
               </div>
-              <button type="button" class="text-[13px] font-semibold text-slate-500 hover:text-slate-800" :disabled="!!ocupado" @click="pausar">
-                Pausar participação
-              </button>
-            </div>
-            <div v-if="disponivel" class="flex flex-wrap gap-2">
-              <button type="button" class="btn-secondary" :disabled="!!ocupado" @click="sairDisponivel">Ficar indisponível</button>
-            </div>
-            <div v-else class="space-y-2">
-              <p class="text-[14px] text-slate-600">Receber pedidos pelas próximas:</p>
-              <div class="flex flex-wrap gap-2">
-                <button
-                  v-for="h in opcoesHoras"
-                  :key="h"
-                  type="button"
-                  class="btn-secondary min-w-[88px]"
-                  :disabled="!!ocupado"
-                  @click="ficarDisponivel(h)"
-                >
-                  {{ h }} {{ h === 1 ? 'hora' : 'horas' }}
-                </button>
-              </div>
-            </div>
-            <p class="text-[13px] leading-relaxed text-slate-500">
-              Enquanto você estiver disponível, os pedidos chegam pelo WhatsApp e aparecem aqui, com um aviso sonoro. Quem aceitar primeiro atende.
-            </p>
-          </section>
+              <p class="text-[14.5px] text-slate-600">
+                A equipe do med.bula confere o seu CRM e a chave Pix. Quando aprovar, você já começa a receber pedidos, do jeito que deixar abaixo.
+              </p>
+            </section>
+            <RedeRecebimento :recebimento="medico.recebimento" :ocupado="!!ocupado" :ativo="false" @alterar="alterarRecebimento" />
+          </template>
+
+          <RedeRecebimento
+            v-else-if="status === 'ativo'"
+            :recebimento="medico.recebimento"
+            :ocupado="!!ocupado"
+            ativo
+            @alterar="alterarRecebimento"
+            @pausar="pausar"
+          />
 
           <section v-else-if="status === 'pausado'" class="card p-5 sm:p-6 space-y-3">
             <div class="flex flex-wrap items-center gap-2">
@@ -449,7 +429,7 @@ const ROTULO_REPASSE: Record<string, string> = {
               {{
                 disponivel
                   ? 'Nenhum pedido aberto agora. Quando chegar, toca um aviso nesta tela e a mensagem vai para o seu WhatsApp.'
-                  : 'Fique disponível para receber pedidos.'
+                  : 'Você não está recebendo pedidos agora. Veja acima o motivo.'
               }}
             </p>
             <div v-for="o in ofertasVivas" :key="o.ofertaId" class="rounded-xl border border-bula-200 bg-bula-50/60 p-4 space-y-3">
@@ -460,9 +440,12 @@ const ROTULO_REPASSE: Record<string, string> = {
                 </div>
                 <span class="badge bg-amber-50 text-amber-800 tabular-nums shrink-0">{{ restaAte(o.expiraEm) }}</span>
               </div>
-              <div class="flex gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <button type="button" class="btn-primary flex-1 sm:flex-none sm:min-w-[140px] h-10" :disabled="!!ocupado" @click="aceitarOferta(o)">Aceitar</button>
                 <button type="button" class="btn-secondary h-10" :disabled="!!ocupado" @click="recusarOferta(o)">Recusar</button>
+                <NuxtLink to="/rede/horarios" class="ml-auto text-[13px] font-semibold text-bula-700 hover:text-bula-800" data-oferta-horarios>
+                  Definir meus horários
+                </NuxtLink>
               </div>
             </div>
 

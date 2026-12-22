@@ -108,6 +108,15 @@ node ace tuss:importar || {
 }
 
 # ---------------------------------------------------------------------
+# 5c. CID-10 do DATASUS (database/dados/cid10_datasus_AAAA.csv, embutido
+#     na imagem). Pula se o arquivo for o da última carga.
+# ---------------------------------------------------------------------
+echo "🩺 Carregando a CID-10 (skip se o arquivo for o mesmo)..."
+node ace cid:importar || {
+  echo "⚠️  Carga da CID-10 falhou, seguindo com a tabela atual (a busca de CID pode ficar vazia)."
+}
+
+# ---------------------------------------------------------------------
 # 6. Arquivos no S3: grava, lê e apaga um objeto de teste. Só avisa.
 #    Se falhar aqui, upload de imagem/anexo vai falhar também, e o
 #    motivo (papel da instância, bucket, região) aparece neste log.

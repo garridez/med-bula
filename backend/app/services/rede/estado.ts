@@ -7,6 +7,7 @@ import { cpfValido } from '#utils/documentos'
 import { TERMOS_REDE, TERMOS_VERSAO } from '#services/rede/termos'
 import { iso, precosVigentes } from '#services/rede/comum'
 import { serializarValidacao, PENDENTES } from '#services/rede/validacao_chave'
+import { type Faixa, proximasMudancas } from '#services/rede/horarios'
 
 /**
  * Tudo o que a tela "Pacientes do bula" do médico precisa numa chamada:
@@ -81,6 +82,66 @@ export function pendenciasDoMedico(
   return p
 }
 
+/** Por que o médico não recebe pedido agora, na ordem em que ele resolve. */
+export type MotivoFora =
+  | 'nao_ativo'
+  | 'desligado'
+  | 'fora_do_horario'
+  | 'termos'
+  | 'sem_chave'
+  | 'sem_modalidade'
+  | 'modalidade_fechada'
+  | 'em_consulta'
+
+/**
+ * Quando recebe pedido (migration 0052) e se está recebendo agora. A conta do
+ * "agora" é a mesma da oferta (`tele_recebe_agora` e as travas de
+ * `elegiveisComArea`), para o painel nunca dizer "recebendo" à toa.
+ */
+export async function recebimentoDo(
+  m: any,
+  temChave: boolean,
+  regras: { videoAberto: boolean; escritaAberta: boolean },
+  usuarioAtivo = true
+) {
+  const r = (
+    await db.rawQuery(
+      `SELECT tele_recebe_agora(true, m.recebe_modo, m.recebe_horarios, m.recebe_fuso, now()) AS no_horario,
+              EXISTS (SELECT 1 FROM tele_pedidos p WHERE p.medico_id = m.id AND p.modalidade = 'video'
+                         AND p.status IN ('aceito', 'pago', 'em_atendimento')) AS em_video
+         FROM tele_medicos m WHERE m.id = ?`,
+      [m.id]
+    )
+  ).rows[0]
+  const faixas: Faixa[] = Array.isArray(m.recebe_horarios) ? m.recebe_horarios : []
+  const porHorario = m.recebe_modo === 'horarios'
+  const { abreEm, fechaEm } = porHorario ? proximasMudancas(faixas, m.recebe_fuso) : { abreEm: null, fechaEm: null }
+  const video = !!m.aceita_video && regras.videoAberto
+  const escrita = !!m.aceita_escrita && regras.escritaAberta
+  let motivo: MotivoFora | null = null
+  if (m.status !== 'ativo' || !usuarioAtivo) motivo = 'nao_ativo'
+  else if (!m.recebe_ofertas) motivo = 'desligado'
+  else if (porHorario && !r?.no_horario) motivo = 'fora_do_horario'
+  else if (m.termos_versao !== TERMOS_VERSAO) motivo = 'termos'
+  else if (!temChave) motivo = 'sem_chave'
+  else if (!(m.aceita_video || m.aceita_escrita)) motivo = 'sem_modalidade'
+  else if (!video && !escrita) motivo = 'modalidade_fechada'
+  else if (r?.em_video && !escrita) motivo = 'em_consulta'
+  return {
+    ligado: !!m.recebe_ofertas,
+    modo: m.recebe_modo as 'sempre' | 'horarios',
+    horarios: faixas,
+    fuso: m.recebe_fuso as string,
+    desligadoEm: iso(m.recebe_desligado_em),
+    desligadoMotivo: (m.recebe_desligado_motivo ?? null) as null | 'medico' | 'faltou_video' | 'admin',
+    recebendoAgora: motivo === null,
+    motivo,
+    /** Fechado agora por horário: quando abre. Aberto por horário: quando fecha. */
+    abreEm: abreEm ? abreEm.toISO() : null,
+    fechaEm: fechaEm ? fechaEm.toISO() : null,
+  }
+}
+
 export async function estadoDoMedico(userId: number) {
   const u = (
     await db.rawQuery(
@@ -123,7 +184,9 @@ export async function estadoDoMedico(userId: number) {
     else motivoNaoPode = 'No plano Clínica, a entrada na rede é combinada com o suporte do med.bula.'
   }
 
-  const disponivelAte = m?.disponivel_ate && new Date(m.disponivel_ate).getTime() > Date.now() ? iso(m.disponivel_ate) : null
+  const recebimento = m
+    ? await recebimentoDo(m, !!chaves.vigente, { videoAberto: config.videoAberto !== false, escritaAberta: config.escritaAberta === true })
+    : null
 
   return {
     podeEntrar,
@@ -155,7 +218,7 @@ export async function estadoDoMedico(userId: number) {
           termosVersao: m.termos_versao,
           termosAceitosEm: iso(m.termos_aceitos_em),
           termosAtuais: m.termos_versao === TERMOS_VERSAO,
-          disponivelAte,
+          recebimento,
           aprovadoEm: iso(m.aprovado_em),
           pausaOrigem: m.pausa_origem ?? null,
           pausaMotivo: m.pausa_motivo ?? null,
@@ -174,7 +237,6 @@ export async function estadoDoMedico(userId: number) {
       /** Modalidades abertas ao paciente agora (a fechada não gera pedido). */
       videoAberto: config.videoAberto !== false,
       escritaAberta: config.escritaAberta === true,
-      disponibilidadeMaxHoras: config.disponibilidadeMaxHoras,
       escritasAbertasMax: config.escritasAbertasMax,
       modoRepasse: config.modoRepassePadrao,
       conferenciaPixLigada: config.pixValidacaoAtiva && efiConfigurada(),

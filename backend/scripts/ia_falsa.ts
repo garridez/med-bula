@@ -26,6 +26,7 @@ const BLOCOS: Array<{ bloco: string; marca: RegExp; texto: string }> = [
 ]
 let fala = 0
 let ultimoDaTriagem = ''
+let ultimoDasSugestoes = ''
 const estado: Record<string, number> = {}
 
 function responder(res: http.ServerResponse, status: number, corpo: unknown) {
@@ -50,6 +51,7 @@ http
           : responder(res, 200, { id, object: 'model', owned_by: 'teste' })
       }
       if (req.method === 'GET' && url === '/_triagem') return responder(res, 200, { usuario: ultimoDaTriagem })
+      if (req.method === 'GET' && url === '/_sugestoes') return responder(res, 200, { usuario: ultimoDasSugestoes })
       if (req.method === 'POST' && url === '/_reiniciar') {
         fala = 0
         for (const k of Object.keys(estado)) delete estado[k]
@@ -96,6 +98,20 @@ http
           if (/DEMORA/.test(relato)) {
             setTimeout(() => responder(res, 200, { choices: [{ message: { content: JSON.stringify(dados) }, finish_reason: 'stop' }], usage: {}, model: 'falso' }), 11000)
             return
+          }
+        } else if (nome === 'sugestoes_para_o_registro') {
+          // Como o modelo que erra: sempre propõe J11 (gripe) e um código que
+          // não existe; G47.0 só se a lista de candidatos do contexto trouxer.
+          ultimoDasSugestoes = usuario
+          dados = {
+            sugestoes: [
+              { bloco: 'A', tipo: 'cid', titulo: 'CID da gripe', texto: 'Quadro gripal.', cid_codigo: 'J11', cid_descricao: 'Influenza' },
+              { bloco: 'A', tipo: 'cid', titulo: 'CID inventado', texto: 'x', cid_codigo: 'Z99.9X', cid_descricao: 'Inventado' },
+              { bloco: 'P', tipo: 'texto', titulo: 'Higiene do sono', texto: 'Orientada higiene do sono.' },
+              ...(/G47\.0 /.test(usuario)
+                ? [{ bloco: 'A', tipo: 'cid', titulo: 'CID da insônia', texto: 'Insônia na Avaliação.', cid_codigo: 'g470', cid_descricao: 'insonia (descrição da IA)' }]
+                : []),
+            ],
           }
         } else if (/resumo/.test(nome)) {
           dados = { resumo: 'Primeira consulta registrada no med.bula.', pontos: [] }

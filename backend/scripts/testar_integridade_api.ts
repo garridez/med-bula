@@ -204,7 +204,10 @@ async function main() {
     { name: 'medbula_documento_paciente', status: 'APPROVED', language: 'pt_BR' },
     { name: 'codigo_verificacao', status: 'APPROVED', language: 'pt_BR' },
     { name: 'medbula_link_teleconsulta', status: 'APPROVED', language: 'pt_BR' },
-    { name: 'medbula_oferta_pedido', status: 'PENDING', language: 'pt_BR' },
+    { name: 'medbula_oferta_pedido', status: 'PENDING', language: 'pt_BR', components: [{ type: 'BUTTONS', buttons: [
+      { type: 'URL', text: 'Ver o pedido', url: 'https://med.bula.com.br/rede/oferta/{{1}}' },
+      { type: 'URL', text: 'Definir meus horários', url: 'https://med.bula.com.br/rede/horarios' },
+    ] }] },
   ] })
   await fake(5597, '/_vidaas', { redirects: ['http://localhost:3333/api/signature/callback'] })
   await fake(5597, '/_turn', { turn: false })

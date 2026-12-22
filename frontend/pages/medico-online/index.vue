@@ -506,7 +506,8 @@ void contagem
         </form>
 
         <p v-if="umaSo && modalidade && disponiveis[modalidade] === 0" class="rounded-xl bg-slate-100 px-4 py-3 text-[13.5px] text-slate-700" data-sem-medico-agora>
-          Nenhum médico disponível neste momento. Tente de novo em alguns minutos. Em caso de urgência, ligue 192 ou vá ao pronto atendimento.
+          {{ precos[modalidade] ? 'Nenhum médico disponível neste momento. Tente de novo em alguns minutos.' : 'O atendimento ainda não está aberto.' }}
+          Em caso de urgência, ligue 192 ou vá ao pronto atendimento.
         </p>
         <button
           v-if="!novoDependente"

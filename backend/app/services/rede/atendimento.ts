@@ -206,7 +206,13 @@ export async function varrerMedicosAusentes() {
         await comoAtor(trx, 'sistema', null, 'Médico não entrou na sala no prazo')
         await trx.rawQuery(`UPDATE tele_pedidos SET status = 'nao_atendido' WHERE id = ?`, [id])
         await trx.rawQuery(`UPDATE appointments SET status = 'cancelled', updated_at = now() WHERE id = ? AND status NOT IN ('completed', 'cancelled')`, [p.appointment_id])
-        await trx.rawQuery(`UPDATE tele_medicos SET disponivel_ate = now() WHERE id = ? AND disponivel_ate > now()`, [p.medico_id])
+        // Aceitou, o paciente pagou e ele não entrou: para de receber até ligar de
+        // novo no painel (o painel mostra o motivo).
+        await trx.rawQuery(
+          `UPDATE tele_medicos SET recebe_ofertas = false, recebe_desligado_em = now(), recebe_desligado_motivo = 'faltou_video', recebe_mudou_em = now()
+            WHERE id = ? AND recebe_ofertas`,
+          [p.medico_id]
+        )
         return Number(p.appointment_id)
       })
       if (consulta) {

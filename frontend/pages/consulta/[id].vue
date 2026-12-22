@@ -1611,7 +1611,20 @@ definePageMeta({ layout: false })
                   </div>
                   <div>
                     <label class="label">CID-10 (opcional)</label>
-                    <input v-model="certificate.cid" v-mask="'cid'" type="text" placeholder="J11" class="input uppercase" />
+                    <input v-model="certificate.cid" v-mask="'cid'" type="text" placeholder="CID-10" class="input uppercase" />
+                    <div v-if="reg.cids.value.length" class="mt-1.5 flex flex-wrap gap-1.5" data-atestado-cids>
+                      <button
+                        v-for="c in reg.cids.value"
+                        :key="c.code"
+                        type="button"
+                        class="chip"
+                        :class="certificate.cid === c.code ? 'bg-marinho-900 text-white' : ''"
+                        :title="c.description"
+                        @click="certificate.cid = certificate.cid === c.code ? '' : c.code"
+                      >
+                        {{ certificate.cid === c.code ? `${c.code} no atestado` : `Usar ${c.code} da avaliação` }}
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div>
