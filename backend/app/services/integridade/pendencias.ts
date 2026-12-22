@@ -1,4 +1,6 @@
 import db from '@adonisjs/lucid/services/db'
+import app from '@adonisjs/core/services/app'
+import { videosDaPastaNaoPublicados } from '#services/ajuda/videos'
 import { limparMensagem } from '#services/integridade/falhas'
 import { lerConfiguracao } from '#services/configuracoes'
 import { envioAutomaticoEsperandoSaldo } from '#services/dinheiro/pagamentos'
@@ -272,7 +274,13 @@ export async function listarPendencias(): Promise<Pendencia[]> {
   add({ id: 'ajuda:sem_artigos', area: 'ajuda', nivel: 'erro', titulo: 'Central de ajuda sem nenhum artigo: o chat de ajuda não tem o que responder',
     quantidade: aj.artigos === 0 ? 1 : 0, detalhe: 'Roda no boot: node ace ajuda:importar. Veja o log do deploy.' })
   add({ id: 'ajuda:sem_video', area: 'ajuda', nivel: 'aviso', titulo: 'Artigos com roteiro de vídeo e sem o vídeo enviado', quantidade: Number(aj.sem_video ?? 0),
-    detalhe: 'Envie o .mp4 e a legenda .vtt de cada um em Central de ajuda, aba Artigos e vídeos.', link: '/admin/ajuda?aba=artigos' })
+    detalhe: 'O vídeo vem no deploy (database/dados/ajuda/videos/<slug>.mp4 e .vtt, publicados no boot) ou pelo envio em Central de ajuda, aba Artigos e vídeos.',
+    link: '/admin/ajuda?aba=artigos' })
+  const naoPublicados = await videosDaPastaNaoPublicados(app.makePath('database', 'dados', 'ajuda', 'videos')).catch(() => [] as string[])
+  add({ id: 'ajuda:videos_repo', area: 'ajuda', nivel: 'aviso', titulo: 'Vídeos que vieram no deploy e não foram publicados', quantidade: naoPublicados.length,
+    detalhe: naoPublicados.length
+      ? `${naoPublicados.slice(0, 6).join(', ')}${naoPublicados.length > 6 ? '…' : ''}. O motivo está no log do boot (node ace ajuda:importar): artigo inexistente, arquivo que não é MP4, acima de 20 MB ou falha no S3.`
+      : undefined })
   add({ id: 'ajuda:lacunas', area: 'ajuda', nivel: Number(aj.lacunas_velhas ?? 0) > 0 ? 'aviso' : 'info',
     titulo: 'Perguntas da ajuda sem resposta, que não resolveram ou foram ao suporte', quantidade: Number(aj.lacunas ?? 0),
     detalhe: Number(aj.lacunas_velhas ?? 0) > 0 ? `${aj.lacunas_velhas} esperam há mais de 7 dias. Cada uma vira artigo ou vídeo novo.` : 'Cada uma vira artigo ou vídeo novo.',

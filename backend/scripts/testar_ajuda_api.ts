@@ -6,6 +6,9 @@
  *
  *   rodar_exames.sh <banco> testar_ajuda_api.ts   (IA falsa em 5596)
  *
+ * Carrega os artigos com --sem-videos: os vídeos que vêm com o deploy têm teste
+ * próprio (testar_ajuda_videos_pasta.ts); aqui o vídeo entra pelo admin.
+ *
  * SÓ EM BANCO DESCARTÁVEL.
  */
 import pg from 'pg'
@@ -90,7 +93,7 @@ const BUILD = '/home/claude/medbula/backend/build'
 const PASTA = join(BUILD, 'database/dados/ajuda')
 const ace = (...args: string[]) => {
   try {
-    return { ok: true, saida: execFileSync('node', ['ace', 'ajuda:importar', ...args], { cwd: BUILD, env: process.env, encoding: 'utf8' }) }
+    return { ok: true, saida: execFileSync('node', ['ace', 'ajuda:importar', '--sem-videos', ...args], { cwd: BUILD, env: process.env, encoding: 'utf8' }) }
   } catch (e: any) {
     return { ok: false, saida: String(e.stdout ?? '') + String(e.stderr ?? '') }
   }
@@ -98,7 +101,8 @@ const ace = (...args: string[]) => {
 const ia = (c: string) => fetch(`http://127.0.0.1:5596${c}`).then((r) => r.json())
 function pastaCom(extra: Record<string, string>, tirar: string[] = []) {
   const d = mkdtempSync(join(tmpdir(), 'ajuda-'))
-  for (const nome of readdirSync(PASTA)) if (!tirar.includes(nome)) copyFileSync(join(PASTA, nome), join(d, nome))
+  // Só os artigos: a pasta videos/ (vídeos do deploy) tem teste próprio, testar_ajuda_videos_pasta.ts.
+  for (const nome of readdirSync(PASTA).filter((n) => n.endsWith('.md'))) if (!tirar.includes(nome)) copyFileSync(join(PASTA, nome), join(d, nome))
   for (const [nome, conteudo] of Object.entries(extra)) writeFileSync(join(d, nome), conteudo)
   return d
 }

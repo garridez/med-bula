@@ -13,7 +13,12 @@ import path from 'node:path'
  * - Qualquer arquivo inválido (cabeçalho, link para artigo que não existe,
  *   travessão) faz a carga inteira parar sem mudar nada.
  *
- *   node ace ajuda:importar [--pasta=caminho]
+ * Depois dos artigos, publica os vídeos de database/dados/ajuda/videos
+ * (<slug>.mp4 + <slug>.vtt) no storage, como o envio do admin. Vídeo igual ao
+ * que está no ar não sobe de novo, e vídeo trocado ou tirado no admin fica
+ * como o admin deixou. Erro num vídeo não muda o código de saída.
+ *
+ *   node ace ajuda:importar [--pasta=caminho] [--sem-videos]
  */
 export default class AjudaImportar extends BaseCommand {
   static commandName = 'ajuda:importar'
@@ -22,6 +27,9 @@ export default class AjudaImportar extends BaseCommand {
 
   @flags.string({ description: 'Pasta dos artigos (padrão: database/dados/ajuda)' })
   declare pasta: string | undefined
+
+  @flags.boolean({ description: 'Só os artigos, sem publicar os vídeos da pasta videos/' })
+  declare semVideos: boolean | undefined
 
   async run() {
     const db = (await import('@adonisjs/lucid/services/db')).default
@@ -90,10 +98,18 @@ export default class AjudaImportar extends BaseCommand {
       ).rowCount
       return { novos, alterados, desativados: desativados ?? 0 }
     })
-    if (r.novos + r.alterados + r.desativados === 0) {
-      this.logger.info(`Central de ajuda: ${artigos.length} artigos, nada mudou.`)
-      return
-    }
-    this.logger.success(`Central de ajuda: ${artigos.length} artigos (${r.novos} novos, ${r.alterados} alterados, ${r.desativados} retirados).`)
+    if (r.novos + r.alterados + r.desativados === 0) this.logger.info(`Central de ajuda: ${artigos.length} artigos, nada mudou.`)
+    else this.logger.success(`Central de ajuda: ${artigos.length} artigos (${r.novos} novos, ${r.alterados} alterados, ${r.desativados} retirados).`)
+
+    if (this.semVideos) return
+    const { publicarVideosDaPasta } = await import('#services/ajuda/videos')
+    const v = await publicarVideosDaPasta(path.join(pasta, 'videos'))
+    const total = v.publicados.length + v.legendas.length + v.iguais + v.doAdmin.length + v.erros.length
+    if (!total) return
+    if (v.publicados.length) this.logger.success(`Vídeos publicados (${v.publicados.length}): ${v.publicados.join(', ')}.`)
+    if (v.legendas.length) this.logger.success(`Legendas atualizadas (${v.legendas.length}): ${v.legendas.join(', ')}.`)
+    if (v.iguais) this.logger.info(`${v.iguais} vídeo(s) já publicados, sem mudança.`)
+    if (v.doAdmin.length) this.logger.info(`Mantido o vídeo trocado ou retirado no admin: ${v.doAdmin.join(', ')}.`)
+    for (const e of v.erros) this.logger.warning(`Vídeo ${e.arquivo} não publicado: ${e.motivo}`)
   }
 }

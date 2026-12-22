@@ -1,4 +1,6 @@
 import { randomUUID, createHmac, timingSafeEqual, createHash } from 'node:crypto'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import db from '@adonisjs/lucid/services/db'
 import env from '#start/env'
 import { storage } from '#services/storage_service'
@@ -60,7 +62,8 @@ export function limparVtt(bruto: string | null | undefined): string | null {
   return t + '\n'
 }
 
-export async function enviarVideo(slug: string, video: Buffer, legenda: string | null, userId: number) {
+/** `userId` null = publicado pelo sistema (vídeo que veio com o deploy, em database/dados/ajuda/videos). */
+export async function enviarVideo(slug: string, video: Buffer, legenda: string | null, userId: number | null) {
   const artigo = (await db.rawQuery(`SELECT slug FROM ajuda_artigos WHERE slug = ?`, [slug])).rows[0]
   if (!artigo) throw new VideoInvalido(404, `Não existe artigo "${slug}".`, 'ARTIGO')
   if (!pareceMp4(video)) throw new VideoInvalido(422, 'O arquivo não é um MP4.', 'VIDEO_FORMATO')
@@ -81,6 +84,97 @@ export async function enviarVideo(slug: string, video: Buffer, legenda: string |
     )
   })
   return { slug, bytes: salvo.size, duracao, legenda: !!vtt }
+}
+
+export type ResultadoPasta = {
+  publicados: string[]
+  legendas: string[]
+  iguais: number
+  doAdmin: string[]
+  erros: Array<{ arquivo: string; motivo: string }>
+}
+
+/**
+ * Publica os vídeos que vêm com o repositório (`<slug>.mp4` e, se houver, `<slug>.vtt`),
+ * pelo mesmo caminho do envio do admin. Roda no boot, depois dos artigos.
+ *
+ * - Mesmo conteúdo (sha256) do vídeo ativo: nada a fazer (só a legenda, se mudou no repositório).
+ * - Conteúdo que nunca foi publicado para o artigo: publica e substitui o ativo.
+ * - Conteúdo que já foi publicado antes (ex.: o vídeo voltou a uma versão anterior no git):
+ *   publica de novo só se o ativo também veio do repositório. Se alguém trocou ou tirou o
+ *   vídeo no admin, a escolha do admin fica (volta em `doAdmin`).
+ * - Erro num vídeo (artigo inexistente, não é MP4, grande demais, S3 fora) não para os outros
+ *   nem a carga dos artigos; volta em `erros` para o log, e a integridade mostra o que faltou.
+ */
+export async function publicarVideosDaPasta(pasta: string): Promise<ResultadoPasta> {
+  const r: ResultadoPasta = { publicados: [], legendas: [], iguais: 0, doAdmin: [], erros: [] }
+  const nomes = (await fs.readdir(pasta).catch(() => [] as string[])).filter((n) => n.endsWith('.mp4')).sort()
+  for (const nome of nomes) {
+    const slug = nome.slice(0, -4)
+    try {
+      if (!/^[a-z0-9-]+$/.test(slug)) throw new VideoInvalido(422, 'Nome do arquivo precisa ser <slug>.mp4.', 'NOME')
+      const video = await fs.readFile(path.join(pasta, nome))
+      const bruta = await fs.readFile(path.join(pasta, `${slug}.vtt`), 'utf8').catch(() => null)
+      const legenda = limparVtt(bruta)
+      const sha = createHash('sha256').update(video).digest('hex')
+      const ativo = (
+        await db.rawQuery(`SELECT id, sha256, enviado_por, legenda_vtt FROM ajuda_videos WHERE artigo_slug = ? AND ativo`, [slug])
+      ).rows[0]
+      if (ativo && ativo.sha256 === sha) {
+        if (legenda && legenda !== ativo.legenda_vtt) {
+          await db.rawQuery(`UPDATE ajuda_videos SET legenda_vtt = ? WHERE id = ?`, [legenda, ativo.id])
+          r.legendas.push(slug)
+        } else r.iguais++
+        continue
+      }
+      const jaVisto = (await db.rawQuery(`SELECT 1 FROM ajuda_videos WHERE artigo_slug = ? AND sha256 = ? LIMIT 1`, [slug, sha])).rows[0]
+      if (jaVisto && !(ativo && ativo.enviado_por === null)) {
+        r.doAdmin.push(slug)
+        continue
+      }
+      await enviarVideo(slug, video, legenda, null)
+      r.publicados.push(slug)
+    } catch (e: any) {
+      r.erros.push({ arquivo: nome, motivo: e instanceof VideoInvalido ? e.message : String(e?.message ?? e) })
+    }
+  }
+  return r
+}
+
+const shaDaPasta = new Map<string, { chave: string; sha: string }>()
+
+/**
+ * Vídeos da pasta do repositório que deviam estar no ar e não estão (para a integridade):
+ * o ativo do artigo não é o arquivo do repositório e não foi o admin que trocou ou tirou.
+ * Guarda o sha256 por nome+tamanho+data, para não reler 80 MB a cada varredura.
+ */
+export async function videosDaPastaNaoPublicados(pasta: string): Promise<string[]> {
+  const nomes = (await fs.readdir(pasta).catch(() => [] as string[])).filter((n) => n.endsWith('.mp4')).sort()
+  const faltam: string[] = []
+  for (const nome of nomes) {
+    const slug = nome.slice(0, -4)
+    const arq = path.join(pasta, nome)
+    const st = await fs.stat(arq).catch(() => null)
+    if (!st) continue
+    const chave = `${st.size}:${st.mtimeMs}`
+    let c = shaDaPasta.get(arq)
+    if (!c || c.chave !== chave) {
+      c = { chave, sha: createHash('sha256').update(await fs.readFile(arq)).digest('hex') }
+      shaDaPasta.set(arq, c)
+    }
+    const v = (
+      await db.rawQuery(
+        `SELECT bool_or(ativo AND sha256 = ?) AS no_ar, bool_or(sha256 = ?) AS visto,
+                bool_or(ativo AND enviado_por IS NULL) AS ativo_do_repo
+           FROM ajuda_videos WHERE artigo_slug = ?`,
+        [c.sha, c.sha, slug]
+      )
+    ).rows[0]
+    if (v?.no_ar) continue
+    if (v?.visto && !v?.ativo_do_repo) continue // decisão do admin
+    faltam.push(slug)
+  }
+  return faltam
 }
 
 /** Tira o vídeo do artigo (o arquivo continua no bucket, que tem versões). */
