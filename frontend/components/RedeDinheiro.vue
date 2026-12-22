@@ -233,7 +233,7 @@ async function salvarRegras() {
   if (f.envioAutomatico && !resumo.value?.config.envioAutomatico) {
     const ok = await confirmar({
       titulo: 'Ligar o envio automático?',
-      mensagem: 'O honorário passa a sair sozinho, dentro dos tetos, enquanto a conferência do dia fechar.',
+      mensagem: 'O honorário passa a sair sozinho, dentro dos tetos, enquanto a conferência do dia fechar. Sem saldo na Efí, ele não tenta e espera 10 min. Envio recusado tira o médico do automático até você enviar à mão.',
       confirmar: 'Ligar',
     })
     if (!ok) return
@@ -636,7 +636,7 @@ async function creditoTeste() {
         <span>
           <span class="block text-[14.5px] font-bold text-slate-900">Envio automático do honorário</span>
           <span class="block text-[13px] text-slate-600 mt-0.5">
-            Sai sozinho conforme o repasse de cada médico, dentro dos tetos, só enquanto a conferência do dia fechar. Desligado, o admin envia à mão.
+            Sai sozinho conforme o repasse de cada médico, dentro dos tetos, só enquanto a conferência do dia fechar. Antes de cada envio lê o saldo da Efí: sem saldo, não tenta e espera 10 min. Envio recusado tira o médico do automático até um envio à mão dar certo. Desligado, o admin envia à mão.
           </span>
         </span>
       </label>

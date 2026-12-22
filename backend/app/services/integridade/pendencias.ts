@@ -1,5 +1,7 @@
 import db from '@adonisjs/lucid/services/db'
 import { limparMensagem } from '#services/integridade/falhas'
+import { lerConfiguracao } from '#services/configuracoes'
+import { envioAutomaticoEsperandoSaldo } from '#services/dinheiro/pagamentos'
 
 /**
  * O que está parado AGORA por causa de uma comunicação (tela /admin/integridade).
@@ -94,6 +96,37 @@ export async function listarPendencias(): Promise<Pendencia[]> {
   add({ id: 'efi:pag_incerto', area: 'efi', nivel: 'erro', titulo: 'Envio de honorário sem confirmação da Efí', quantidade: Number(pag.incertos ?? 0),
     detalhe: 'Não se sabe se o Pix saiu. Não mande de novo: confira pelo identificador do envio no Dinheiro.', link: '/admin/rede?aba=dinheiro' })
   add({ id: 'efi:pag_recusado', area: 'efi', nivel: 'aviso', titulo: 'Envios de honorário recusados nos últimos 7 dias', quantidade: Number(pag.recusados ?? 0), link: '/admin/rede?aba=dinheiro' })
+
+  // Honorário: liberado e parado. Só conta quem é "imediato": semanal e mensal
+  // esperam o dia de propósito.
+  const [cfgDinheiro, cfgRede] = await Promise.all([lerConfiguracao('tele.dinheiro'), lerConfiguracao('tele.rede')])
+  const hon = await contar(
+    `SELECT count(DISTINCT r.medico_id)::int AS medicos, coalesce(sum(r.valor_centavos), 0)::bigint AS centavos
+       FROM tele_repasses r JOIN tele_medicos m ON m.id = r.medico_id
+      WHERE r.status = 'liberado' AND r.liberado_em < now() - interval '2 hours'
+        AND coalesce(m.modo_repasse, ?) = 'imediato'`,
+    [cfgRede.modoRepassePadrao]
+  )
+  const esperandoSaldo = envioAutomaticoEsperandoSaldo()
+  const reaisDe = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  add({ id: 'efi:honorario_parado', area: 'efi', nivel: 'aviso', titulo: 'Honorários liberados há mais de 2 horas sem envio', quantidade: Number(hon.medicos ?? 0),
+    detalhe: `${reaisDe(Number(hon.centavos ?? 0))} para ${Number(hon.medicos ?? 0)} médico(s). ${
+      !cfgDinheiro.envioAutomatico
+        ? 'O envio automático está desligado: envie pelo Dinheiro.'
+        : esperandoSaldo
+          ? `Faltou saldo na Efí; o automático tenta de novo às ${new Date(esperandoSaldo).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}.`
+          : 'O envio automático está ligado: veja abaixo se algum médico ficou de fora por recusa.'
+    }`,
+    link: '/admin/rede?aba=dinheiro' })
+  const fora = await contar(
+    `SELECT count(*)::int AS n FROM tele_medicos m
+      WHERE EXISTS (SELECT 1 FROM tele_repasses r WHERE r.medico_id = m.id AND r.status = 'liberado')
+        AND (SELECT p.status FROM tele_pagamentos p WHERE p.medico_id = m.id ORDER BY p.criado_em DESC, p.id DESC LIMIT 1)
+            IN ('recusado', 'nao_realizado')`
+  )
+  add({ id: 'efi:auto_parado', area: 'efi', nivel: 'aviso', titulo: 'Médicos fora do envio automático depois de uma recusa', quantidade: Number(fora.n ?? 0),
+    detalhe: 'O último envio a eles foi recusado ou não realizado. Confira a chave Pix e envie pelo Dinheiro: um envio que dá certo devolve o médico ao automático.',
+    link: '/admin/rede?aba=dinheiro' })
 
   const dev = await contar(
     `SELECT count(*) FILTER (WHERE status = 'incerto'

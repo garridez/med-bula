@@ -157,6 +157,7 @@ export const CATALOGO: Variavel[] = [
   V('ALLOW_DEMO_SEED', 'interna', 'texto', 'Usuários de demonstração com senha fixa.'),
   V('INTEGRIDADE_AUTO_MIN', 'interna', 'texto', 'Intervalo da verificação automática. Padrão: 30 em produção.'),
   V('DINHEIRO_VARREDOR_MS', 'interna', 'texto', 'Intervalo do varredor do dinheiro (teste).', '20000'),
+  V('DINHEIRO_SEM_SALDO_ESPERA_MS', 'interna', 'texto', 'Espera do envio automático depois de faltar saldo (teste).', '600000'),
 ]
 
 export type Origem = 'segredo' | 'painel' | 'ambiente' | 'padrao' | 'vazia'

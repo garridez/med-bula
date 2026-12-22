@@ -1,10 +1,11 @@
 import db from '@adonisjs/lucid/services/db'
 import logger from '@adonisjs/core/services/logger'
+import { anotarFalha } from '#services/integridade/falhas'
 import { EfiErro, efiChavePagadora, efiConfigurada, efiPix } from '#services/efi/cliente'
 import { mascararCpf, nomesConferem } from '#services/efi/chave_pix'
 import { lerConfiguracao } from '#services/configuracoes'
 import { iso, RedeErro } from '#services/rede/comum'
-import { agoraBrasilia, efeitoDoErro, idNosso, mensagemEfi, reais, resumo, valorEfi } from '#services/dinheiro/comum'
+import { agoraBrasilia, centavosDe, efeitoDoErro, idNosso, mensagemEfi, reais, resumo, valorEfi } from '#services/dinheiro/comum'
 import { cpfValido, somenteDigitos } from '#utils/documentos'
 
 /**
@@ -87,7 +88,14 @@ async function somaDoDia(trx: any, medicoId: number | null) {
  */
 export async function montarEnvio(
   medicoId: number,
-  opcoes: { origem: 'automatico' | 'admin'; adminId?: number; motivo?: string; soAjustesDeTeste?: boolean }
+  opcoes: {
+    origem: 'automatico' | 'admin'
+    adminId?: number
+    motivo?: string
+    soAjustesDeTeste?: boolean
+    /** Saldo lido na Efí nesta rodada (envio automático). Sem saldo, o envio nem é montado. */
+    saldo?: { centavos: number }
+  }
 ): Promise<Pagamento | null> {
   if (!efiConfigurada()) throw new RedeErro(503, 'A Efí não está configurada neste servidor.', 'EFI_NAO_CONFIGURADA')
   const cfg = await lerConfiguracao('tele.dinheiro')
@@ -161,6 +169,9 @@ export async function montarEnvio(
     if (doDia + total > cfg.tetoDiaCentavos) {
       throw new RedeErro(409, `Passa do teto total por dia (${reais(cfg.tetoDiaCentavos)}).`, 'TETO_DIA')
     }
+    if (opcoes.saldo && total > opcoes.saldo.centavos) {
+      throw new RedeErro(409, `Sem saldo na Efí para o envio de ${reais(total)}.`, 'SEM_SALDO')
+    }
 
     const pg = (
       await trx.rawQuery(
@@ -186,6 +197,8 @@ export async function montarEnvio(
     if (ajusteIds.length) {
       await trx.rawQuery(`UPDATE tele_ajustes SET status = 'em_pagamento', pagamento_id = ? WHERE id = ANY(?)`, [pg.id, ajusteIds])
     }
+    // O mesmo saldo serve aos outros médicos da rodada.
+    if (opcoes.saldo) opcoes.saldo.centavos -= total
     return pg
   })
   if (!criado) return null
@@ -234,6 +247,16 @@ export async function enviarPagamento(pagamentoId: number): Promise<Pagamento> {
       ]
     )
     logger.warn({ pagamento: p.id, http: (e as EfiErro)?.status }, `[dinheiro] envio ao médico ${efeito}`)
+    if (efeito === 'recusado') {
+      anotarFalha({
+        servico: 'efi',
+        operacao: 'envio do honorário',
+        httpStatus: e instanceof EfiErro ? e.status : null,
+        codigo: e instanceof EfiErro ? (e.corpo?.nome ?? null) : null,
+        mensagem: `A Efí recusou o envio do honorário: ${mensagemEfi(e)}`,
+        ref: `pagamento:${p.id}`,
+      })
+    }
     return serializarPagamento(at.rows[0] ?? p)
   }
 }
@@ -299,6 +322,13 @@ export async function conferirPagamento(pagamentoId: number): Promise<Pagamento>
       [e2e, `O banco não completou o envio${motivo ? `: ${String(motivo).slice(0, 300)}` : '.'}`, resumo(r), p.id]
     )
     logger.error({ pagamento: p.id }, '[dinheiro] envio ao médico NÃO realizado: os créditos voltam a esperar')
+    anotarFalha({
+      servico: 'efi',
+      operacao: 'envio do honorário',
+      codigo: 'nao_realizado',
+      mensagem: `O banco não completou o envio do honorário${motivo ? `: ${String(motivo).slice(0, 200)}` : '.'}`,
+      ref: `pagamento:${p.id}`,
+    })
     return serializarPagamento(at.rows[0] ?? p)
   }
   const at = await db.rawQuery(
@@ -310,14 +340,32 @@ export async function conferirPagamento(pagamentoId: number): Promise<Pagamento>
   return serializarPagamento(at.rows[0] ?? p)
 }
 
+/** Depois de faltar saldo, quanto o envio automático espera para tentar de novo. */
+const ESPERA_SEM_SALDO_MS =
+  Number(process.env.DINHEIRO_SEM_SALDO_ESPERA_MS) >= 1000 ? Number(process.env.DINHEIRO_SEM_SALDO_ESPERA_MS) : 10 * 60_000
+let semSaldoAte = 0
+
+/** Até quando o envio automático está esperando saldo (tela de integridade). */
+export function envioAutomaticoEsperandoSaldo(): string | null {
+  return semSaldoAte > Date.now() ? new Date(semSaldoAte).toISOString() : null
+}
+
 /**
  * Monta os envios automáticos que estão na hora: chave geral ligada,
  * conferência recente fechando e o modo do médico (imediato; semanal no dia
  * e hora; mensal no dia e hora).
+ *
+ * Travas (decisão do Diego, 21/12/2026: "se não tiver saldo, eu vou na mão"):
+ *  - Antes de montar, lê o saldo da Efí. Sem saldo para o médico, o envio nem é
+ *    criado (nenhum Pix tentado), e o automático espera 10 min para ler de novo.
+ *  - Médico cujo último envio terminou recusado ou não realizado fica fora do
+ *    automático até um envio dar certo (o admin envia à mão). Nada de tentar
+ *    a mesma chave a cada 20 s.
  */
 export async function montarEnviosAutomaticos(): Promise<number> {
   const cfg = await lerConfiguracao('tele.dinheiro')
   if (!cfg.envioAutomatico || !efiConfigurada()) return 0
+  if (Date.now() < semSaldoAte) return 0
   const ultima = (
     await db.rawQuery(`SELECT ok, rodada_em FROM tele_conciliacoes ORDER BY rodada_em DESC, id DESC LIMIT 1`)
   ).rows[0]
@@ -331,22 +379,49 @@ export async function montarEnviosAutomaticos(): Promise<number> {
                         AND (p.criado_em AT TIME ZONE 'America/Sao_Paulo')::date = (now() AT TIME ZONE 'America/Sao_Paulo')::date) AS ja_hoje
          FROM tele_medicos m
         WHERE EXISTS (SELECT 1 FROM tele_repasses r WHERE r.medico_id = m.id AND r.status = 'liberado')
-          AND NOT EXISTS (SELECT 1 FROM tele_pagamentos p WHERE p.medico_id = m.id AND p.status = ANY(?))`,
+          AND NOT EXISTS (SELECT 1 FROM tele_pagamentos p WHERE p.medico_id = m.id AND p.status = ANY(?))
+          AND coalesce((SELECT p.status FROM tele_pagamentos p WHERE p.medico_id = m.id
+                         ORDER BY p.criado_em DESC, p.id DESC LIMIT 1), '') NOT IN ('recusado', 'nao_realizado')`,
       [rede.modoRepassePadrao, PAGAMENTO_VIVO as any]
     )
   ).rows
-  let n = 0
-  for (const c of candidatos) {
-    const naHora =
+  const naHora = candidatos.filter(
+    (c: any) =>
       c.modo === 'imediato' ||
       (c.modo === 'semanal' && agora.diaSemana === cfg.diaSemana && agora.hora >= cfg.horaEnvio && !c.ja_hoje) ||
       (c.modo === 'mensal' && agora.diaMes === cfg.diaMes && agora.hora >= cfg.horaEnvio && !c.ja_hoje)
-    if (!naHora) continue
+  )
+  if (!naHora.length) return 0
+  let saldo: { centavos: number }
+  try {
+    const centavos = centavosDe((await efiPix('get', '/v2/gn/saldo')).saldo)
+    if (centavos == null) throw new Error('saldo ilegível')
+    saldo = { centavos }
+  } catch (e: any) {
+    // Sem ler o saldo, não manda: a falha da Efí já foi para o registro.
+    logger.warn({ erro: e?.message }, '[dinheiro] envio automático: saldo da Efí indisponível')
+    return 0
+  }
+  let n = 0
+  let semSaldo = 0
+  for (const c of naHora) {
     try {
-      if (await montarEnvio(Number(c.id), { origem: 'automatico' })) n++
+      if (await montarEnvio(Number(c.id), { origem: 'automatico', saldo })) n++
     } catch (e: any) {
-      logger.warn({ medico: c.id, code: e?.code, erro: e?.message }, '[dinheiro] envio automático não montado')
+      if (e?.code === 'SEM_SALDO') semSaldo++
+      else logger.warn({ medico: c.id, code: e?.code, erro: e?.message }, '[dinheiro] envio automático não montado')
     }
+  }
+  if (semSaldo) {
+    semSaldoAte = Date.now() + ESPERA_SEM_SALDO_MS
+    const min = Math.round(ESPERA_SEM_SALDO_MS / 60_000)
+    anotarFalha({
+      servico: 'efi',
+      operacao: 'envio automático do honorário',
+      codigo: 'sem_saldo',
+      mensagem: `Sem saldo na Efí para ${semSaldo} envio(s) de honorário. O automático tenta de novo em ${min || 1} min; ou envie pelo Dinheiro.`,
+    })
+    logger.warn({ semSaldo }, '[dinheiro] envio automático sem saldo na Efí')
   }
   return n
 }
