@@ -456,9 +456,19 @@ const ROTULO_REPASSE: Record<string, string> = {
                   <p class="font-semibold text-slate-900">{{ ROTULO_MODALIDADE_REDE[p.modalidade] }} · {{ reais(p.honorarioCentavos) }}</p>
                   <p class="text-[12.5px] text-slate-500">{{ quemDaOferta(p) }} · aceito {{ formatTimeBR(p.aceitoEm) }}</p>
                 </div>
-                <span class="badge shrink-0" :class="COR_PEDIDO_MEDICO[p.status] ?? 'bg-slate-100 text-slate-600'">
-                  {{ ROTULO_PEDIDO_MEDICO[p.status] ?? p.status }}<template v-if="p.status === 'aceito'"> · {{ restaAte(p.pagamentoExpiraEm) }}</template>
-                </span>
+                <div class="shrink-0 flex items-center gap-2">
+                  <span class="badge" :class="COR_PEDIDO_MEDICO[p.status] ?? 'bg-slate-100 text-slate-600'">
+                    {{ ROTULO_PEDIDO_MEDICO[p.status] ?? p.status }}<template v-if="p.status === 'aceito'"> · {{ restaAte(p.pagamentoExpiraEm) }}</template>
+                  </span>
+                  <NuxtLink
+                    v-if="p.consultaId && (p.status === 'pago' || p.status === 'em_atendimento')"
+                    :to="`/consulta/${p.consultaId}`"
+                    class="btn-primary !h-9 !px-3 !text-[13px]"
+                    data-pedido-atender
+                  >
+                    Atender
+                  </NuxtLink>
+                </div>
               </div>
             </div>
           </section>

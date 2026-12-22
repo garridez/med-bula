@@ -39,6 +39,8 @@ const RedeOfertaController = () => import('#controllers/rede_oferta_controller')
 const RedeAtendimentoController = () => import('#controllers/rede_atendimento_controller')
 const AdminPedidosController = () => import('#controllers/admin_pedidos_controller')
 const AdminIntegridadeController = () => import('#controllers/admin_integridade_controller')
+const AjudaController = () => import('#controllers/ajuda_controller')
+const AdminAjudaController = () => import('#controllers/admin_ajuda_controller')
 const SalaController = () => import('#controllers/sala_controller')
 
 router.get('/', async () => ({ ok: true, app: 'med-bula', version: '0.5.0a' }))
@@ -100,6 +102,9 @@ router.get('/api/public/salas/:token/sinais', [SalaController, 'sinaisPaciente']
 // O Worker `medbula-turn` (Cloudflare) confere o tíquete antes de entregar o TURN.
 router.post('/api/public/turn/conferir', [SalaController, 'conferirTiquete'])
 
+// Vídeo da central de ajuda quando não há S3 (dev): link com validade e assinatura.
+router.get('/api/public/ajuda/videos/:id', [AjudaController, 'arquivo']).where('id', router.matchers.number())
+
 // Lista de especialidades do CFM (dado público): a tela do convite usa antes do login.
 router.get('/api/public/especialidades', [ProfileController, 'especialidades'])
 
@@ -126,6 +131,16 @@ router
         router.post('/profile/password', [ProfileController, 'changePassword'])
         // Lista de especialidades do CFM (tela de perfil do médico)
         router.get('/especialidades', [ProfileController, 'especialidades'])
+
+        // ---- Central de ajuda (qualquer papel; nada de paciente) ----
+        const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
+        router.get('/ajuda/artigos', [AjudaController, 'artigos'])
+        router.get('/ajuda/artigos/:slug', [AjudaController, 'artigo']).where('slug', SLUG)
+        router.get('/ajuda/artigos/:slug/video', [AjudaController, 'video']).where('slug', SLUG)
+        router.post('/ajuda/artigos/:slug/avaliar', [AjudaController, 'avaliarArtigo']).where('slug', SLUG)
+        router.post('/ajuda/perguntar', [AjudaController, 'perguntar'])
+        router.post('/ajuda/perguntas/:id/avaliar', [AjudaController, 'avaliarPergunta']).where('id', router.matchers.number())
+        router.post('/ajuda/perguntas/:id/suporte', [AjudaController, 'suporte']).where('id', router.matchers.number())
 
         // ---- Clínica ----
         router.get('/clinics/doctors', [ClinicsController, 'doctors'])
@@ -238,6 +253,13 @@ router
             router.get('/admin/integridade', [AdminIntegridadeController, 'show'])
             router.post('/admin/integridade/verificar', [AdminIntegridadeController, 'verificar'])
             router.get('/admin/integridade/falhas', [AdminIntegridadeController, 'falhas'])
+            router.get('/admin/ajuda', [AdminAjudaController, 'resumo'])
+            router.get('/admin/ajuda/lacunas', [AdminAjudaController, 'lacunas'])
+            router.post('/admin/ajuda/lacunas/:id/tratar', [AdminAjudaController, 'tratar']).where('id', router.matchers.number())
+            router.delete('/admin/ajuda/lacunas/:id/tratar', [AdminAjudaController, 'reabrir']).where('id', router.matchers.number())
+            router.post('/admin/ajuda/videos/:slug', [AdminAjudaController, 'enviarVideo']).where('slug', /^[a-z0-9]+(-[a-z0-9]+)*$/)
+            router.delete('/admin/ajuda/videos/:slug', [AdminAjudaController, 'retirarVideo']).where('slug', /^[a-z0-9]+(-[a-z0-9]+)*$/)
+            router.get('/admin/ajuda/videos/:slug', [AdminAjudaController, 'verVideo']).where('slug', /^[a-z0-9]+(-[a-z0-9]+)*$/)
             router.get('/admin/leads', [LeadsController, 'index'])
             router.patch('/admin/leads/:id', [LeadsController, 'update'])
             router.delete('/admin/leads/:id', [LeadsController, 'destroy'])

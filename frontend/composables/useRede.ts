@@ -252,6 +252,7 @@ export interface PedidoDoMedico {
   aceitoEm: string | null
   pagoEm: string | null
   pagamentoExpiraEm: string | null
+  consultaId: number | null
 }
 export const ROTULO_MODALIDADE_REDE: Record<string, string> = { video: 'Vídeo agora', escrita: 'Por escrito' }
 export const ROTULO_PEDIDO_MEDICO: Record<string, string> = {

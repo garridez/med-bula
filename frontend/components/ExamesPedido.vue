@@ -212,7 +212,7 @@ async function apagar(m: ModeloExames) {
             :class="i === marcado ? 'bg-slate-100' : 'hover:bg-slate-50'"
             data-exames-resultado
             @mousedown.prevent="escolher(r)"
-            @mouseenter="marcado = i"
+            @mousemove="marcado = i"
           >
             <span class="shrink-0 mt-0.5 font-mono text-[11.5px] font-bold text-slate-500 tabular-nums">{{ formatarTuss(r.codigo) }}</span>
             <span class="text-[13.5px] leading-snug text-slate-900">{{ r.termo }}</span>

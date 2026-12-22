@@ -4,6 +4,7 @@ import {
   type HistoryAppointment,
 } from '~/composables/usePatientHistory'
 import { useDocuments } from '~/composables/useDocuments'
+import { useAuthStore } from '~/stores/auth'
 
 const props = defineProps<{
   patientId: number
@@ -13,6 +14,7 @@ const props = defineProps<{
   somentePassadas?: boolean
 }>()
 
+const auth = useAuthStore()
 const historyApi = usePatientHistory()
 const docsApi = useDocuments()
 
@@ -184,6 +186,15 @@ async function openDoc(doc: { id: string }) {
             class="px-3 py-2 border-t border-slate-100 bg-slate-50 text-xs space-y-2"
           >
             <ProntuarioSoapCorrido :registro="a.record" :adendos="a.record?.adendos" compacto />
+            <!-- Prontuário finalizado só muda por adendo, que se escreve na própria consulta. -->
+            <NuxtLink
+              v-if="auth.isDoctor && a.status === 'completed' && a.doctor?.id === auth.user?.id"
+              :to="`/consulta/${a.id}`"
+              class="inline-flex items-center h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-[12.5px] font-bold text-slate-800 hover:bg-slate-100"
+              data-historico-abrir
+            >
+              Abrir a consulta (adendo)
+            </NuxtLink>
 
             <div v-if="a.documents.length > 0" class="pt-2 border-t border-slate-200">
               <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">

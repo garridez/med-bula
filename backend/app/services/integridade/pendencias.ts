@@ -15,7 +15,7 @@ import { TERMOS_VERSAO } from '#services/rede/termos'
  * Só contagens e ids internos: nada de nome, telefone ou conteúdo clínico.
  */
 
-export type Area = 'whatsapp' | 'bula' | 'efi' | 'sncr' | 'vidaas' | 'ia' | 'rede' | 'tabelas'
+export type Area = 'whatsapp' | 'bula' | 'efi' | 'sncr' | 'vidaas' | 'ia' | 'rede' | 'tabelas' | 'ajuda'
 
 export interface Pendencia {
   id: string
@@ -256,6 +256,29 @@ export async function listarPendencias(): Promise<Pendencia[]> {
     quantidade: tabelas.cid === 0 ? 1 : 0, detalhe: 'Roda no boot: node ace cid:importar. Veja o log do deploy.' })
   add({ id: 'tabelas:tuss', area: 'tabelas', nivel: 'erro', titulo: 'Tabela TUSS não carregada: a busca de exames fica vazia',
     quantidade: tabelas.tuss === 0 ? 1 : 0, detalhe: 'Roda no boot: node ace tuss:importar. Veja o log do deploy.' })
+
+  // ------------------------------------------------- central de ajuda
+  const aj = await contar(
+    `SELECT (SELECT count(*) FROM ajuda_artigos WHERE ativo)::int AS artigos,
+            (SELECT count(*) FROM ajuda_artigos a WHERE a.ativo AND a.narracao IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM ajuda_videos v WHERE v.artigo_slug = a.slug AND v.ativo))::int AS sem_video,
+            (SELECT count(*) FROM ajuda_perguntas p
+              WHERE (p.situacao = 'sem_resposta' OR p.util = false OR p.escalada_em IS NOT NULL) AND p.tratada_em IS NULL)::int AS lacunas,
+            (SELECT count(*) FROM ajuda_perguntas p
+              WHERE (p.situacao = 'sem_resposta' OR p.util = false OR p.escalada_em IS NOT NULL) AND p.tratada_em IS NULL
+                AND p.criado_em < now() - interval '7 days')::int AS lacunas_velhas,
+            (SELECT count(*) FROM ajuda_perguntas WHERE situacao = 'falhou' AND criado_em > now() - interval '7 days')::int AS falhas`
+  )
+  add({ id: 'ajuda:sem_artigos', area: 'ajuda', nivel: 'erro', titulo: 'Central de ajuda sem nenhum artigo: o chat de ajuda não tem o que responder',
+    quantidade: aj.artigos === 0 ? 1 : 0, detalhe: 'Roda no boot: node ace ajuda:importar. Veja o log do deploy.' })
+  add({ id: 'ajuda:sem_video', area: 'ajuda', nivel: 'aviso', titulo: 'Artigos com roteiro de vídeo e sem o vídeo enviado', quantidade: Number(aj.sem_video ?? 0),
+    detalhe: 'Envie o .mp4 e a legenda .vtt de cada um em Central de ajuda, aba Artigos e vídeos.', link: '/admin/ajuda?aba=artigos' })
+  add({ id: 'ajuda:lacunas', area: 'ajuda', nivel: Number(aj.lacunas_velhas ?? 0) > 0 ? 'aviso' : 'info',
+    titulo: 'Perguntas da ajuda sem resposta, que não resolveram ou foram ao suporte', quantidade: Number(aj.lacunas ?? 0),
+    detalhe: Number(aj.lacunas_velhas ?? 0) > 0 ? `${aj.lacunas_velhas} esperam há mais de 7 dias. Cada uma vira artigo ou vídeo novo.` : 'Cada uma vira artigo ou vídeo novo.',
+    link: '/admin/ajuda' })
+  add({ id: 'ajuda:falhas', area: 'ajuda', nivel: 'info', titulo: 'Perguntas da ajuda que a IA não respondeu (7 dias): a pessoa viu só a busca',
+    quantidade: Number(aj.falhas ?? 0) })
 
   const ordem = { erro: 0, aviso: 1, info: 2 }
   return p.sort((a, b) => ordem[a.nivel] - ordem[b.nivel])

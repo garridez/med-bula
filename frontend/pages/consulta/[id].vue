@@ -531,7 +531,13 @@ async function organizarEscuta(): Promise<number> {
           : `A IA anotou ${res.data.ganchos} assuntos para retomar a conversa. Veja na aba Paciente.`
       )
     }
-    if (!res.data.novas) aviso.info('A IA não encontrou conteúdo clínico no que foi ouvido.')
+    // Com o SOAP se formando durante a escuta, o fim costuma não trazer nada novo: não é "nada encontrado".
+    if (!res.data.novas)
+      aviso.info(
+        soapAtualizadoEm.value
+          ? 'Nada novo para acrescentar: o SOAP já tinha o que foi ouvido.'
+          : 'A IA não encontrou conteúdo clínico no que foi ouvido.'
+      )
     return res.data.novas + escritas
   } catch (e: any) {
     aviso.erro(mensagemErro(e, 'A IA não conseguiu organizar o que foi ouvido. O texto continua na aba IA: tente de novo.'))
@@ -1165,7 +1171,7 @@ async function pacienteAusente() {
   atendimento.limparRascunho(appointment.value.id)
   aviso.info('Falta registrada. O bula vai falar com o paciente.')
 }
-async function aposFinalizar() {
+async function aposFinalizar(mensagem = 'Atendimento finalizado.') {
   if (!appointment.value) return
   appointment.value.status = 'completed'
   // A consulta acabou: a sala de vídeo fecha junto (o link para de valer).
@@ -1177,7 +1183,7 @@ async function aposFinalizar() {
   } catch {
     /* segue */
   }
-  aviso.sucesso('Atendimento finalizado.')
+  aviso.sucesso(mensagem)
   await navigateTo('/inicio')
 }
 
@@ -1215,7 +1221,8 @@ async function finish() {
     saving.value = true
     try {
       await pedidoBula.value.concluir(desfecho)
-      await aposFinalizar()
+      // Concluir o pedido libera o honorário no servidor (o envio do Pix segue sozinho).
+      await aposFinalizar('Atendimento finalizado. O honorário foi liberado.')
     } catch (e: any) {
       aviso.erro(mensagemErro(e, 'Não foi possível finalizar o atendimento.'))
       saving.value = false
@@ -1370,10 +1377,15 @@ definePageMeta({ layout: false })
       </div>
 
       <div class="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
-        <span v-if="saving || reg.salvando.value" class="text-[13px] text-slate-600">Salvando…</span>
-        <span v-else-if="travado" class="text-[13px] font-semibold text-slate-700">Prontuário finalizado</span>
-        <span v-else-if="recordSaved && record" class="text-[13px] font-semibold text-emerald-700">Prontuário salvo</span>
+        <!-- Largura fixa: o aviso troca ao sair do campo (Salvando… / Prontuário salvo) e,
+             se mudasse de tamanho, empurraria os botões no meio do clique e o toque se perdia. -->
+        <span class="inline-flex justify-end shrink-0 min-w-[9.5rem] text-[13px] whitespace-nowrap" aria-live="polite" data-estado-registro>
+          <span v-if="saving || reg.salvando.value" class="text-slate-600">Salvando…</span>
+          <span v-else-if="travado" class="font-semibold text-slate-700">Prontuário finalizado</span>
+          <span v-else-if="recordSaved && record" class="font-semibold text-emerald-700">Prontuário salvo</span>
+        </span>
         <AssinaturaAtiva />
+        <AjudaBotao />
         <button
           v-if="auth.isDoctor && !encerrada"
           type="button"
@@ -1806,6 +1818,7 @@ definePageMeta({ layout: false })
     <SalaVideo
       v-if="videoAberto && appointment && !encerrada"
       :consulta-id="appointment.id"
+      :do-bula="!!pedidoBula?.pedido"
       @fonte="aoMudarFonte($event)"
       @fechar="videoAberto = false"
     />

@@ -30,6 +30,7 @@ const I = {
   integridade: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM7 12h2.5l1.5-3 2 6 1.5-3H17',
   sncr: 'M9 3h6a1 1 0 0 1 1 1v2H8V4a1 1 0 0 1 1-1zM8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 13l2 2 4-4',
   contatos: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6',
+  ajuda: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01',
   config: 'M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15.1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.2V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
 }
 
@@ -64,6 +65,7 @@ const plataforma = computed<NavItem[]>(() => [
   { label: 'Métricas', path: '/admin/metricas', icon: I.metricas, show: () => auth.isSuperAdmin },
   { label: 'IA', path: '/admin/ia', icon: I.ia, show: () => auth.isSuperAdmin },
   { label: 'Integridade', path: '/admin/integridade', icon: I.integridade, show: () => auth.isSuperAdmin },
+  { label: 'Central de ajuda', path: '/admin/ajuda', icon: I.ajuda, show: () => auth.isSuperAdmin },
 ])
 
 const grupos = computed(() =>
@@ -258,6 +260,19 @@ const linkClass = (path: string) => [
 
       <div class="flex flex-col gap-2.5">
         <NuxtLink
+          v-if="!auth.isSuperAdmin"
+          to="/ajuda"
+          :class="linkClass('/ajuda')"
+          :title="compacto ? 'Central de ajuda' : undefined"
+          :aria-label="compacto ? 'Central de ajuda' : undefined"
+          :aria-current="isActive('/ajuda') ? 'page' : undefined"
+        >
+          <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path :d="I.ajuda" />
+          </svg>
+          <span v-if="!compacto">Central de ajuda</span>
+        </NuxtLink>
+        <NuxtLink
           to="/configuracoes"
           :class="linkClass('/configuracoes')"
           :title="compacto ? 'Configurações' : undefined"
@@ -360,6 +375,7 @@ const linkClass = (path: string) => [
 
         <div class="ml-auto flex items-center gap-2 sm:gap-2.5">
           <AssinaturaAtiva v-if="auth.isDoctor" />
+          <AjudaBotao v-if="!auth.isSuperAdmin" />
           <button
             v-if="!auth.isSuperAdmin"
             type="button"

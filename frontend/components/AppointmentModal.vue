@@ -19,6 +19,15 @@ import {
 } from '~/utils/mascaras'
 import { mensagemErro } from '~/utils/erros'
 
+/** Próximo horário redondo de 15 em 15 minutos (o próprio, se já for redondo). */
+function proximoQuartoDeHora(agora = new Date()): Date {
+  const d = new Date(agora)
+  d.setSeconds(0, 0)
+  const resto = d.getMinutes() % 15
+  if (resto) d.setMinutes(d.getMinutes() + 15 - resto)
+  return d
+}
+
 const confirmar = useConfirmar()
 
 const props = defineProps<{
@@ -172,9 +181,10 @@ watch(
       form.patientName = props.initialPatient?.fullName ?? ''
       patientQuery.value = form.patientName
       form.insuranceId = 0
+      // Sem horário escolhido na agenda: o próximo quarto de hora (14:37 vira 14:45), não o minuto exato de agora.
       const slot = props.initialSlot?.date
         ? new Date(props.initialSlot.date)
-        : new Date()
+        : proximoQuartoDeHora()
       form.date = dataLocalISO(slot)
       form.time = horaLocal(slot)
       form.durationMinutes = 30
@@ -841,6 +851,16 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
         Continuar atendimento
       </button>
       <button
+        v-else-if="isEdit && appointment?.status === 'completed' && canContinue"
+        type="button"
+        class="btn-secondary"
+        :disabled="loading"
+        data-ver-consulta
+        @click="openConsultation"
+      >
+        Ver a consulta
+      </button>
+      <button
         v-else-if="isEdit && canStart"
         type="button"
         @click="startConsultation"
@@ -856,9 +876,9 @@ const statusOptions: { value: AppointmentStatus; label: string }[] = [
       <button
         type="button"
         @click="submit"
-        class="btn-secondary"
-        :class="{ 'btn-primary': !isEdit }"
+        :class="isEdit ? 'btn-secondary' : 'btn-primary'"
         :disabled="loading"
+        data-agendar
       >
         {{ loading ? 'Salvando…' : isEdit ? 'Salvar alterações' : 'Agendar' }}
       </button>

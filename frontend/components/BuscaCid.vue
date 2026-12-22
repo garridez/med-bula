@@ -172,7 +172,7 @@ defineExpose({ focar: () => campo.value?.focus() })
             :class="[i === marcado ? 'bg-bula-50' : 'hover:bg-slate-50', jaTem.includes(r.codigo) ? 'opacity-50 cursor-default' : '']"
             :data-cid-opcao="r.codigo"
             @mousedown.prevent="escolher(r)"
-            @mouseenter="marcado = i"
+            @mousemove="marcado = i"
           >
             <span class="shrink-0 w-12 font-extrabold text-marinho-900 tabular-nums">{{ r.codigo }}</span>
             <span class="min-w-0 text-slate-800 leading-snug">

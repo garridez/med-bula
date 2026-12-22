@@ -57,7 +57,8 @@ export default defineConfig({
       pattern: 'resources/sncr/**',
       reloadServer: false,
     },
-    // TUSS 22 da ANS e CID-10 do DATASUS (tuss:importar e cid:importar carregam no boot).
+    // TUSS 22 da ANS, CID-10 do DATASUS e artigos da central de ajuda
+    // (tuss:importar, cid:importar e ajuda:importar carregam no boot).
     {
       pattern: 'database/dados/**',
       reloadServer: false,

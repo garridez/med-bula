@@ -242,6 +242,30 @@ defineExpose({ focar: () => area.value?.focus(), inserir })
       </span>
     </div>
 
+    <!-- CIDs da consulta: linha própria que quebra, sempre à vista (clicar troca, o × tira) -->
+    <div v-if="!travado && bloco.cid && cids?.length" class="shrink-0 border-t border-slate-100 px-2.5 pt-2 flex flex-wrap gap-1.5" data-cid-linha>
+      <span
+        v-for="c in cids ?? []"
+        :key="c.code"
+        class="inline-flex max-w-full items-center rounded-full text-[12.5px] font-bold h-8"
+        :class="trocando === c.code ? 'bg-bula-100 text-bula-800 ring-1 ring-bula-400' : 'bg-marinho-50 text-marinho-900'"
+        :data-cid-chip="c.code"
+      >
+        <button
+          type="button"
+          class="min-w-0 inline-flex items-center gap-1 pl-2.5 pr-1 h-8 rounded-l-full hover:underline"
+          :title="`${c.code} ${c.description}. Clique para trocar.`"
+          :aria-label="`Trocar o CID ${c.code}`"
+          @click="trocarCid(c.code)"
+        >
+          {{ c.code }}<span v-if="c.description" class="font-semibold truncate">{{ c.description }}</span>
+        </button>
+        <button type="button" class="shrink-0 w-7 h-7 mr-0.5 rounded-full hover:bg-marinho-100 flex items-center justify-center" :aria-label="`Remover o CID ${c.code}`" @click="removerCid(c.code)">
+          <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3" aria-hidden="true"><path stroke-linecap="round" d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </span>
+    </div>
+
     <!-- Rodapé: CID-10, atalhos e frases (rolam de lado); "+ frase" fica sempre à vista -->
     <div v-if="!travado" class="shrink-0 border-t border-slate-100 pl-2.5 pr-2 py-2 flex items-center gap-1.5">
       <form v-if="novaFrase !== null" class="flex-1 min-w-0 flex items-center gap-1.5" @submit.prevent="salvarFrase">
@@ -258,26 +282,6 @@ defineExpose({ focar: () => area.value?.focus(), inserir })
       <template v-else>
         <div class="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto rodape">
           <template v-if="bloco.cid">
-            <span
-              v-for="c in cids ?? []"
-              :key="c.code"
-              class="shrink-0 inline-flex items-center rounded-full text-[12.5px] font-bold h-8"
-              :class="trocando === c.code ? 'bg-bula-100 text-bula-800 ring-1 ring-bula-400' : 'bg-marinho-50 text-marinho-900'"
-              :data-cid-chip="c.code"
-            >
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 pl-2.5 pr-1 h-8 rounded-l-full hover:underline"
-                :title="`${c.code} ${c.description}. Clique para trocar.`"
-                :aria-label="`Trocar o CID ${c.code}`"
-                @click="trocarCid(c.code)"
-              >
-                {{ c.code }}<span v-if="c.description" class="font-semibold max-w-[180px] truncate">{{ c.description }}</span>
-              </button>
-              <button type="button" class="w-7 h-7 mr-0.5 rounded-full hover:bg-marinho-100 flex items-center justify-center" :aria-label="`Remover o CID ${c.code}`" @click="removerCid(c.code)">
-                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3" aria-hidden="true"><path stroke-linecap="round" d="M6 6l12 12M18 6L6 18" /></svg>
-              </button>
-            </span>
             <button type="button" class="chip chip-tracejado" data-cid-adicionar @click="abrirCid">+ CID-10</button>
           </template>
 

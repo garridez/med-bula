@@ -71,7 +71,8 @@ export const campoUf = () =>
     .string()
     .trim()
     .use(regraUf())
-    .transform((v) => v.trim().toUpperCase() || null)
+    // UF vazia chega como null (o bodyparser troca "" por null) e o transform roda mesmo assim.
+    .transform((v) => (typeof v === 'string' ? v.trim().toUpperCase() : '') || null)
     .optional()
     .nullable()
 

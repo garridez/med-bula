@@ -27,6 +27,7 @@ const BLOCOS: Array<{ bloco: string; marca: RegExp; texto: string }> = [
 let fala = 0
 let ultimoDaTriagem = ''
 let ultimoDasSugestoes = ''
+let ultimoDaAjuda = ''
 const estado: Record<string, number> = {}
 
 function responder(res: http.ServerResponse, status: number, corpo: unknown) {
@@ -52,6 +53,7 @@ http
       }
       if (req.method === 'GET' && url === '/_triagem') return responder(res, 200, { usuario: ultimoDaTriagem })
       if (req.method === 'GET' && url === '/_sugestoes') return responder(res, 200, { usuario: ultimoDasSugestoes })
+      if (req.method === 'GET' && url === '/_ajuda') return responder(res, 200, { usuario: ultimoDaAjuda })
       if (req.method === 'POST' && url === '/_reiniciar') {
         fala = 0
         for (const k of Object.keys(estado)) delete estado[k]
@@ -112,6 +114,26 @@ http
                 ? [{ bloco: 'A', tipo: 'cid', titulo: 'CID da insônia', texto: 'Insônia na Avaliação.', cid_codigo: 'g470', cid_descricao: 'insonia (descrição da IA)' }]
                 : []),
             ],
+          }
+        } else if (nome === 'ajuda_med_bula') {
+          // Chat de ajuda: responde com os artigos que recebeu; sem artigo = sem_resposta;
+          // dúvida clínica = fora_do_escopo; "FALHA" derruba; "INVENTA" devolve slug que não existe.
+          ultimoDaAjuda = usuario
+          const pergunta = usuario.split('## PERGUNTA')[1] ?? ''
+          const proximos = (usuario.split('## ARTIGOS MAIS PRÓXIMOS DA PERGUNTA')[1] ?? '').split('## PERGUNTA')[0]
+          const slugs = [...proximos.matchAll(/\(slug: ([a-z0-9-]+)\)/g)].map((m) => m[1])
+          if (/FALHA/.test(pergunta)) return responder(res, 500, { error: { code: 'server_error' } })
+          if (/dose|amoxicilina/i.test(pergunta)) {
+            dados = { situacao: 'fora_do_escopo', resposta: 'Esta ajuda é só sobre o uso do sistema.', artigos: [], sugerirSuporte: false }
+          } else if (!slugs.length || /SEMRESPOSTA/.test(pergunta)) {
+            dados = { situacao: 'sem_resposta', resposta: 'Ainda não há instrução sobre isso. Registrei a dúvida.', artigos: [], sugerirSuporte: false }
+          } else {
+            dados = {
+              situacao: 'respondida',
+              resposta: 'Toque no código — e escolha o novo na lista.',
+              artigos: /INVENTA/.test(pergunta) ? ['slug-que-nao-existe', ...slugs] : slugs,
+              sugerirSuporte: false,
+            }
           }
         } else if (/resumo/.test(nome)) {
           dados = { resumo: 'Primeira consulta registrada no med.bula.', pontos: [] }

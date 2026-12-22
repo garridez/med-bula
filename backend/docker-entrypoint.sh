@@ -117,6 +117,15 @@ node ace cid:importar || {
 }
 
 # ---------------------------------------------------------------------
+# 5d. Artigos da central de ajuda (database/dados/ajuda/*.md). Só muda o
+#     artigo cujo arquivo mudou; arquivo inválido não muda nada.
+# ---------------------------------------------------------------------
+echo "❓ Carregando os artigos da central de ajuda..."
+node ace ajuda:importar || {
+  echo "⚠️  Carga da central de ajuda falhou, seguindo com os artigos atuais."
+}
+
+# ---------------------------------------------------------------------
 # 6. Arquivos no S3: grava, lê e apaga um objeto de teste. Só avisa.
 #    Se falhar aqui, upload de imagem/anexo vai falhar também, e o
 #    motivo (papel da instância, bucket, região) aparece neste log.

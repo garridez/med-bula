@@ -7,6 +7,7 @@
       <DialogosGlobais />
       <AtendimentoVigia />
       <OfertasVigia />
+      <AjudaPainel />
     </ClientOnly>
   </div>
 </template>

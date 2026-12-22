@@ -11,7 +11,8 @@ import { corEnvio, envioFalhou, rotuloEnvio } from '~/utils/envioWhatsapp'
  * da consulta (o prontuário continua ao lado). O paciente entra pelo link.
  * Com a chamada de pé, a escuta da consulta passa a ouvir os dois lados.
  */
-const props = defineProps<{ consultaId: number }>()
+/** `doBula`: consulta de um pedido do bula. O paciente entra pela página do pedido (o link fica lá). */
+const props = defineProps<{ consultaId: number; doBula?: boolean }>()
 const emit = defineEmits<{ fonte: [FonteDeAudio | null]; fechar: [] }>()
 
 const auth = useAuthStore()
@@ -372,6 +373,7 @@ const tempo = computed(() => {
             <p v-if="envio?.linkTrocado" class="text-[12px] text-amber-800">O link mudou depois desse envio. Envie de novo.</p>
           </template>
           <a v-if="linkWhatsapp" :href="linkWhatsapp" target="_blank" rel="noopener" class="block text-[13px] font-bold text-emerald-700 hover:text-emerald-800">{{ podeEnviarPeloBula ? 'Ou mande pelo seu WhatsApp' : 'Mandar o link no WhatsApp do paciente' }}</a>
+          <p v-else-if="props.doBula" class="text-[12px] text-slate-500" data-sala-link-bula>O paciente entra pela página do pedido no bula. Não precisa mandar o link.</p>
           <p v-else class="text-[12px] text-slate-500">Sem celular no cadastro: copie o link e mande ao paciente.</p>
         </div>
         <div class="flex items-center justify-between gap-3 text-[12px] font-semibold">

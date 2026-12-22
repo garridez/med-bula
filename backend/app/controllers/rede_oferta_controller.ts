@@ -113,7 +113,7 @@ export default class RedeOfertaController {
     try {
       const m = await this.medicoDe(ctx.auth.getUserOrFail().id)
       const r = await db.rawQuery(
-        `SELECT p.codigo, p.status, p.modalidade, p.honorario_centavos, p.aceito_em, p.pago_em, p.pagamento_expira_em, pe.nascimento, pe.sexo
+        `SELECT p.codigo, p.status, p.modalidade, p.honorario_centavos, p.aceito_em, p.pago_em, p.pagamento_expira_em, p.appointment_id, pe.nascimento, pe.sexo
            FROM tele_pedidos p JOIN plat_pessoas pe ON pe.id = p.pessoa_id
           WHERE p.medico_id = ? AND (p.status IN ('aceito', 'pago', 'em_atendimento', 'paciente_ausente')
                                   OR (p.encerrado_em > now() - interval '7 days'))
@@ -132,6 +132,8 @@ export default class RedeOfertaController {
           aceitoEm: iso(p.aceito_em),
           pagoEm: iso(p.pago_em),
           pagamentoExpiraEm: iso(p.pagamento_expira_em),
+          // Pago: a consulta já existe na agenda do médico, e o painel leva direto a ela.
+          consultaId: p.appointment_id ? Number(p.appointment_id) : null,
         })),
       }
     } catch (e) {
