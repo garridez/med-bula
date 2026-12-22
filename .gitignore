@@ -12,3 +12,7 @@ build/
 .output/
 .nuxt/
 tmp/
+# Certificado e chave privada (Efí e outros): nunca no repositório.
+*.p12
+*.pfx
+*.key

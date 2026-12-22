@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { anotarFalha } from '#services/integridade/falhas'
 import env from '#start/env'
 
 /**
@@ -154,11 +155,18 @@ export async function consultarCfm(crm: string, uf: string): Promise<ResultadoCf
       validateStatus: () => true,
     })
     if (res.status !== 200) {
+      anotarFalha({ servico: 'cfm', operacao: 'Consultar', httpStatus: res.status, mensagem: `O CFM respondeu HTTP ${res.status}.` })
       return { ok: false, codigo: `HTTP_${res.status}`, mensagem: `O CFM respondeu HTTP ${res.status}.`, transitorio: true }
     }
-    return interpretarResposta(String(res.data ?? ''))
+    const resultado = interpretarResposta(String(res.data ?? ''))
+    // Chave recusada (3010) e indisponibilidade (2xxx) são falha de comunicação; "não encontrado" não é.
+    if (!resultado.ok && (resultado.codigo === '3010' || resultado.codigo.startsWith('2'))) {
+      anotarFalha({ servico: 'cfm', operacao: 'Consultar', codigo: resultado.codigo, mensagem: resultado.mensagem })
+    }
+    return resultado
   } catch (err: any) {
     // Só o código do erro: o objeto do axios carrega o corpo, com a chave.
+    anotarFalha({ servico: 'cfm', operacao: 'Consultar', codigo: err?.code ?? 'REDE', mensagem: 'Sem resposta do web service do CFM.' })
     return {
       ok: false,
       codigo: err?.code ?? 'REDE',

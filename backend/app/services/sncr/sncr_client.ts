@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { anotarFalha, limparOperacao } from '#services/integridade/falhas'
 import env from '#start/env'
 import type { AmbienteSncr, TipoBranca, TipoNr } from '#services/sncr/tipos'
 
@@ -68,8 +69,12 @@ async function post(caminho: string, token: string, corpo: Record<string, unknow
         'Origin': origemFrontend(),
       },
     })
+    if (r.status >= 500) {
+      anotarFalha({ servico: 'sncr', operacao: limparOperacao(`POST ${caminho}`), httpStatus: r.status, mensagem: `A API do SNCR respondeu ${r.status}.` })
+    }
     return { status: r.status, corpo: r.data === '' || r.data === undefined ? null : r.data }
   } catch (e: any) {
+    anotarFalha({ servico: 'sncr', operacao: limparOperacao(`POST ${caminho}`), codigo: e?.code ?? null, mensagem: 'Sem resposta da API do SNCR.' })
     throw new FalhaDeRede(String(e?.message ?? 'falha de rede').slice(0, 300), e?.code ?? null)
   }
 }

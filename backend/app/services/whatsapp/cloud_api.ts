@@ -1,4 +1,5 @@
 import env from '#start/env'
+import { anotarFalha } from '#services/integridade/falhas'
 
 /**
  * Cliente mínimo da WhatsApp Cloud API (Meta) para mandar TEMPLATE.
@@ -37,6 +38,27 @@ export interface TemplateMeta {
 }
 
 const TEMPO_LIMITE_MS = 15_000
+
+/** 'medbula:oferta:12' -> 'oferta:12'; documento (uuid) -> 'documento:<uuid>'. */
+function refDoCallback(callback: string): string {
+  const c = String(callback ?? '').replace(/^medbula:/, '')
+  if (/^[a-z_]{1,30}:[0-9a-f-]{1,40}$/i.test(c)) return c.toLowerCase()
+  if (/^[0-9a-f-]{36}$/i.test(c)) return `documento:${c.toLowerCase()}`
+  return 'envio'
+}
+
+/** Toda falha de envio vai para o registro da tela de integridade. */
+function falhou(msg: TemplateMeta, r: Extract<ResultadoMeta, { ok: false }>, httpStatus: number | null): ResultadoMeta {
+  anotarFalha({
+    servico: 'whatsapp',
+    operacao: `envio ${msg.template}`,
+    httpStatus,
+    codigo: r.codigo ?? (r.incerto ? 'incerto' : null),
+    mensagem: r.titulo,
+    ref: refDoCallback(msg.callback),
+  })
+  return r
+}
 
 export function configMeta() {
   const token = (env.get('WHATSAPP_TOKEN') ?? '').trim()
@@ -115,12 +137,12 @@ export async function enviarTemplate(msg: TemplateMeta): Promise<ResultadoMeta> 
     })
   } catch (e: any) {
     const tempo = e?.name === 'AbortError'
-    return {
+    return falhou(msg, {
       ok: false,
       incerto: true,
       codigo: null,
       titulo: tempo ? 'A Meta não respondeu a tempo' : 'Falha de rede ao chamar a Meta',
-    }
+    }, null)
   } finally {
     clearTimeout(relogio)
   }
@@ -143,16 +165,16 @@ export async function enviarTemplate(msg: TemplateMeta): Promise<ResultadoMeta> 
     const titulo = String(
       erro.error_user_title || erro.error_data?.details || erro.message || 'Erro da Meta'
     ).slice(0, 290)
-    return { ok: false, incerto: false, codigo, titulo }
+    return falhou(msg, { ok: false, incerto: false, codigo, titulo }, resposta.status)
   }
 
   // Sem corpo de erro: 5xx é incerto; 2xx sem wamid ou 4xx mudo, erro.
-  return {
+  return falhou(msg, {
     ok: false,
     incerto: resposta.status >= 500,
     codigo: null,
     titulo: `Resposta inesperada da Meta (HTTP ${resposta.status})`,
-  }
+  }, resposta.status)
 }
 
 /** Mensagem para a tela, a partir do código de erro da Meta. */

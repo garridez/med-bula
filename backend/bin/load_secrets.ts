@@ -24,6 +24,8 @@
 |  - Item obrigatório que falha derruba o boot (exit 1): melhor não subir
 |    do que subir sem a senha do banco.
 |  - Credencial: papel (IAM role) da instância EC2. Sem chave de acesso.
+|  - Exporta também SECRETS_ORIGEM ("VAR:painel,VAR:segredo,VAR:ausente:motivo"),
+|    só com nomes, para a tela /admin/integridade dizer de onde veio cada valor.
 |--------------------------------------------------------------------------
 */
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
@@ -86,12 +88,19 @@ async function main() {
 
   const lines: string[] = []
   const falhas: string[] = []
+  // Só nomes e motivo curto: nenhum valor.
+  const origens: string[] = []
+  const motivoCurto = (e: any) =>
+    String(e?.name && e.name !== 'Error' ? e.name : /ausente ou vazia/.test(String(e?.message)) ? 'chave' : 'erro')
+      .replace(/[^A-Za-z0-9_.-]/g, '')
+      .slice(0, 40) || 'erro'
 
   for (const item of items) {
     const origem = item.jsonKey ? `${item.secretId}#${item.jsonKey}` : item.secretId
 
     if (process.env[item.envVar]) {
       console.error(`   = ${item.envVar}: já definido no ambiente, mantido`)
+      origens.push(`${item.envVar}:painel`)
       continue
     }
 
@@ -108,10 +117,12 @@ async function main() {
       if (/[\r\n\0]/.test(text)) throw new Error('valor com quebra de linha')
 
       lines.push(`export ${item.envVar}=${shellQuote(text)}`)
+      origens.push(`${item.envVar}:segredo`)
       console.error(`   ✓ ${item.envVar} <- ${origem}`)
     } catch (error: any) {
       const motivo = `${error?.name ?? 'Erro'}: ${error?.message ?? error}`
       if (item.optional) {
+        origens.push(`${item.envVar}:ausente:${motivoCurto(error)}`)
         console.error(`   - ${item.envVar}: opcional, não carregado (${motivo})`)
       } else {
         falhas.push(`${item.envVar} <- ${origem} (${motivo})`)
@@ -127,7 +138,8 @@ async function main() {
     )
   }
 
-  process.stdout.write(lines.join('\n') + (lines.length ? '\n' : ''))
+  lines.push(`export SECRETS_ORIGEM=${shellQuote(origens.join(','))}`)
+  process.stdout.write(lines.join('\n') + '\n')
 }
 
 main().catch((error) => {

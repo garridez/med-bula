@@ -1,0 +1,170 @@
+import db from '@adonisjs/lucid/services/db'
+import { limparMensagem } from '#services/integridade/falhas'
+
+/**
+ * O que está parado AGORA por causa de uma comunicação (tela /admin/integridade).
+ *
+ * Diferente do registro de falhas (o que deu erro), aqui é estado: mensagem
+ * aceita pela Meta que nunca teve retorno, Pix sem confirmação, aviso da Efí
+ * que chegou e não foi processado, pedido de números do SNCR incerto.
+ * Só contagens e ids internos: nada de nome, telefone ou conteúdo clínico.
+ */
+
+export type Area = 'whatsapp' | 'bula' | 'efi' | 'sncr' | 'vidaas' | 'ia'
+
+export interface Pendencia {
+  id: string
+  area: Area
+  nivel: 'erro' | 'aviso' | 'info'
+  titulo: string
+  quantidade: number
+  detalhe?: string
+  link?: string
+}
+
+const ENVIOS: { tabela: string; nome: string; link?: string }[] = [
+  { tabela: 'document_envios', nome: 'Documento ao paciente' },
+  { tabela: 'tele_sala_envios', nome: 'Link da sala de vídeo' },
+  { tabela: 'tele_convite_envios', nome: 'Convite à rede', link: '/admin/rede?aba=convites' },
+]
+
+async function contar(sql: string, params: unknown[] = []): Promise<any> {
+  try {
+    return (await db.rawQuery(sql, params)).rows[0] ?? {}
+  } catch (e: any) {
+    if (e?.code === '42P01' || e?.code === '42703') return {}
+    throw e
+  }
+}
+
+export async function listarPendencias(): Promise<Pendencia[]> {
+  const p: Pendencia[] = []
+  const add = (x: Pendencia) => {
+    if (x.quantidade > 0) p.push(x)
+  }
+
+  // ------------------------------------------------------------ WhatsApp
+  let semRetornoTotal = 0
+  for (const e of ENVIOS) {
+    // O nome da tabela vem da lista fixa acima, nunca de fora.
+    const r = await contar(
+      `SELECT count(*) FILTER (WHERE status IN ('criado', 'incerto') AND criado_em < now() - interval '10 minutes')::int AS sem_confirmacao,
+              count(*) FILTER (WHERE status = 'aceito' AND coalesce(aceito_em, criado_em) < now() - interval '30 minutes')::int AS sem_retorno,
+              count(*) FILTER (WHERE status IN ('erro_envio', 'falhou'))::int AS falhas,
+              count(*)::int AS total
+         FROM ${e.tabela} WHERE criado_em > now() - interval '7 days'`
+    )
+    semRetornoTotal += Number(r.sem_retorno ?? 0)
+    add({ id: `${e.tabela}:incerto`, area: 'whatsapp', nivel: 'aviso', titulo: `${e.nome}: saída não confirmada pela Meta`, quantidade: Number(r.sem_confirmacao ?? 0),
+      detalhe: 'O pedido foi feito e a resposta da Meta não chegou (rede ou tempo esgotado). Pode ter saído ou não.', link: e.link })
+    add({ id: `${e.tabela}:falhas`, area: 'whatsapp', nivel: 'info', titulo: `${e.nome}: não entregues nos últimos 7 dias`, quantidade: Number(r.falhas ?? 0),
+      detalhe: `De ${Number(r.total ?? 0)} enviados. O motivo de cada um está no registro de falhas abaixo.`, link: e.link })
+  }
+  const of = await contar(
+    `SELECT count(*) FILTER (WHERE envio_status IN ('criado', 'incerto') AND criada_em < now() - interval '10 minutes')::int AS sem_confirmacao,
+            count(*) FILTER (WHERE envio_status = 'aceito' AND criada_em < now() - interval '30 minutes')::int AS sem_retorno,
+            count(*) FILTER (WHERE envio_status IN ('erro_envio', 'falhou'))::int AS falhas,
+            count(*) FILTER (WHERE envio_status IS NOT NULL)::int AS total
+       FROM tele_ofertas WHERE criada_em > now() - interval '7 days'`
+  )
+  semRetornoTotal += Number(of.sem_retorno ?? 0)
+  add({ id: 'tele_ofertas:falhas', area: 'whatsapp', nivel: 'info', titulo: 'Oferta ao médico: não entregues nos últimos 7 dias', quantidade: Number(of.falhas ?? 0),
+    detalhe: `De ${Number(of.total ?? 0)} enviadas. A oferta continua no painel /rede do médico.`, link: '/admin/rede?aba=pedidos' })
+
+  // Aceito pela Meta e nenhum retorno depois: quem traz o retorno é o bula.
+  add({ id: 'bula:repasse', area: 'bula', nivel: 'aviso', titulo: 'Mensagens aceitas pela Meta há mais de 30 min sem nenhum retorno', quantidade: semRetornoTotal,
+    detalhe: '"Aceito" não é entrega. Os status (enviado, entregue, lido, falhou) chegam pelo repasse do bula. Se todas estão assim, o repasse parou: confira o WHATSAPP_TOKEN, que precisa ser o mesmo nos dois sistemas.' })
+
+  // ------------------------------------------------------------------ Efí
+  const cob = await contar(
+    `SELECT count(*) FILTER (WHERE status = 'criando' AND criada_em < now() - interval '10 minutes')::int AS presas,
+            count(*) FILTER (WHERE status = 'falhou' AND criada_em > now() - interval '7 days')::int AS falhas
+       FROM tele_cobrancas`
+  )
+  add({ id: 'efi:cob_presa', area: 'efi', nivel: 'erro', titulo: 'Cobrança Pix parada em "criando"', quantidade: Number(cob.presas ?? 0),
+    detalhe: 'O pedido de cobrança à Efí não teve resposta. O varredor consulta de novo; se continuar, veja a cobrança no Dinheiro.', link: '/admin/rede?aba=dinheiro' })
+  add({ id: 'efi:cob_falhou', area: 'efi', nivel: 'info', titulo: 'Cobranças que a Efí recusou nos últimos 7 dias', quantidade: Number(cob.falhas ?? 0), link: '/admin/rede?aba=dinheiro' })
+
+  const pag = await contar(
+    `SELECT count(*) FILTER (WHERE status IN ('incerto', 'nao_encontrado')
+                              OR (status IN ('criado', 'enviando', 'em_processamento') AND criado_em < now() - interval '30 minutes'))::int AS incertos,
+            count(*) FILTER (WHERE status IN ('recusado', 'nao_realizado') AND criado_em > now() - interval '7 days')::int AS recusados
+       FROM tele_pagamentos`
+  )
+  add({ id: 'efi:pag_incerto', area: 'efi', nivel: 'erro', titulo: 'Envio de honorário sem confirmação da Efí', quantidade: Number(pag.incertos ?? 0),
+    detalhe: 'Não se sabe se o Pix saiu. Não mande de novo: confira pelo identificador do envio no Dinheiro.', link: '/admin/rede?aba=dinheiro' })
+  add({ id: 'efi:pag_recusado', area: 'efi', nivel: 'aviso', titulo: 'Envios de honorário recusados nos últimos 7 dias', quantidade: Number(pag.recusados ?? 0), link: '/admin/rede?aba=dinheiro' })
+
+  const dev = await contar(
+    `SELECT count(*) FILTER (WHERE status = 'incerto'
+                              OR (status IN ('pendente', 'enviando', 'em_processamento') AND criada_em < now() - interval '30 minutes'))::int AS incertas
+       FROM tele_devolucoes`
+  )
+  add({ id: 'efi:dev_incerta', area: 'efi', nivel: 'erro', titulo: 'Devolução ao paciente sem confirmação', quantidade: Number(dev.incertas ?? 0), link: '/admin/rede?aba=dinheiro' })
+
+  const val = await contar(
+    `SELECT count(*) FILTER (WHERE status = 'incerto'
+                              OR (status IN ('enviando', 'em_processamento') AND criado_em < now() - interval '30 minutes'))::int AS incertas
+       FROM tele_chave_validacoes`
+  )
+  add({ id: 'efi:chave_incerta', area: 'efi', nivel: 'aviso', titulo: 'Conferência da chave Pix de médico sem resposta', quantidade: Number(val.incertas ?? 0), link: '/admin/rede?aba=medicos' })
+
+  const ev = await contar(
+    `SELECT count(*)::int AS n, (array_agg(erro ORDER BY recebido_em DESC) FILTER (WHERE erro IS NOT NULL))[1] AS erro
+       FROM efi_eventos WHERE processado_em IS NULL AND recebido_em < now() - interval '10 minutes'`
+  )
+  add({ id: 'efi:webhook', area: 'efi', nivel: 'erro', titulo: 'Avisos de Pix da Efí recebidos e não processados', quantidade: Number(ev.n ?? 0),
+    detalhe: ev.erro ? `Último erro: ${limparMensagem(ev.erro, 160)}` : undefined, link: '/admin/rede?aba=dinheiro' })
+
+  const conc = await contar(
+    `SELECT ok, rodada_em, (SELECT count(*) FROM tele_cobrancas WHERE status = 'paga' AND paga_em > now() - interval '30 days')::int AS pagas
+       FROM tele_conciliacoes ORDER BY rodada_em DESC LIMIT 1`
+  )
+  if (conc.ok === false) {
+    add({ id: 'efi:conferencia', area: 'efi', nivel: 'erro', titulo: 'A última conferência do dinheiro não fechou', quantidade: 1,
+      detalhe: `Rodada em ${new Date(conc.rodada_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}. O envio automático fica suspenso.`, link: '/admin/rede?aba=dinheiro' })
+  } else if (conc.rodada_em && Number(conc.pagas ?? 0) > 0 && Date.now() - new Date(conc.rodada_em).getTime() > 26 * 3600_000) {
+    add({ id: 'efi:conferencia_velha', area: 'efi', nivel: 'aviso', titulo: 'A conferência do dinheiro não roda há mais de 26 horas', quantidade: 1, link: '/admin/rede?aba=dinheiro' })
+  }
+
+  // ----------------------------------------------------------------- SNCR
+  const sn = await contar(
+    `SELECT count(*) FILTER (WHERE status = 'incerto')::int AS incertos,
+            count(*) FILTER (WHERE status = 'enviado' AND coalesce(enviado_em, created_at) < now() - interval '10 minutes')::int AS parados,
+            count(*) FILTER (WHERE status = 'erro' AND created_at > now() - interval '7 days')::int AS erros
+       FROM sncr_lotes`
+  )
+  add({ id: 'sncr:incerto', area: 'sncr', nivel: 'erro', titulo: 'Pedido de números do SNCR com resultado incerto', quantidade: Number(sn.incertos ?? 0),
+    detalhe: 'A Anvisa pode ter reservado números que o med.bula não gravou. Conferir no SNCR antes de pedir de novo.' })
+  add({ id: 'sncr:parado', area: 'sncr', nivel: 'aviso', titulo: 'Pedido de números do SNCR enviado e sem resposta', quantidade: Number(sn.parados ?? 0) })
+  add({ id: 'sncr:erro', area: 'sncr', nivel: 'info', titulo: 'Pedidos de números recusados pelo SNCR nos últimos 7 dias', quantidade: Number(sn.erros ?? 0) })
+
+  // --------------------------------------------------------------- VIDaaS
+  const sig = await contar(
+    `SELECT count(*)::int AS n, (array_agg(error ORDER BY updated_at DESC))[1] AS erro
+       FROM signature_sessions WHERE status = 'failed' AND updated_at > now() - interval '7 days'`
+  )
+  add({ id: 'vidaas:falhas', area: 'vidaas', nivel: 'aviso', titulo: 'Assinaturas que falharam nos últimos 7 dias', quantidade: Number(sig.n ?? 0),
+    detalhe: sig.erro ? `Última: ${limparMensagem(sig.erro, 160)}` : undefined })
+
+  // ------------------------------------------------------------------- IA
+  const ia = await contar(
+    `SELECT count(*)::int AS total, count(*) FILTER (WHERE ok = false)::int AS falhas
+       FROM ia_interacoes WHERE created_at > now() - interval '24 hours'`
+  )
+  const totalIa = Number(ia.total ?? 0)
+  const falhasIa = Number(ia.falhas ?? 0)
+  if (falhasIa > 0) {
+    add({ id: 'ia:falhas', area: 'ia', nivel: falhasIa >= 3 && falhasIa / Math.max(1, totalIa) >= 0.2 ? 'aviso' : 'info',
+      titulo: 'Pedidos à IA que falharam nas últimas 24 horas', quantidade: falhasIa, detalhe: `De ${totalIa} pedidos.`, link: '/admin/ia' })
+  }
+  const esc = await contar(
+    `SELECT coalesce(sum(falhas), 0)::int AS falhas, count(*) FILTER (WHERE falhas > 0)::int AS escutas
+       FROM ia_escutas WHERE iniciada_em > now() - interval '7 days'`
+  )
+  add({ id: 'ia:escuta', area: 'ia', nivel: 'info', titulo: 'Trechos da escuta que não foram transcritos (7 dias)', quantidade: Number(esc.falhas ?? 0),
+    detalhe: `Em ${Number(esc.escutas ?? 0)} consulta(s).`, link: '/admin/ia' })
+
+  const ordem = { erro: 0, aviso: 1, info: 2 }
+  return p.sort((a, b) => ordem[a.nivel] - ordem[b.nivel])
+}

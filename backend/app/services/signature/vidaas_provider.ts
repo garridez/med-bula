@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { anotarFalha } from '#services/integridade/falhas'
 import crypto from 'node:crypto'
 import env from '#start/env'
 import { makePkce } from '#utils/pkce'
@@ -111,13 +112,19 @@ export default class VidaasProvider implements SignatureProvider {
     body.set('client_secret', this.clientSecret!)
     body.set('code_verifier', codeVerifier)
 
-    const res = await axios.post(`${this.baseUrl}/v0/oauth/token`, body.toString(), {
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Accept': 'application/json',
-      },
-      timeout: 20000,
-    })
+    let res
+    try {
+      res = await axios.post(`${this.baseUrl}/v0/oauth/token`, body.toString(), {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Accept': 'application/json',
+        },
+        timeout: 20000,
+      })
+    } catch (e: any) {
+      anotarVidaas('troca do código', e, (st, cod) => !(st === 400 && cod === 'invalid_grant'))
+      throw e
+    }
 
     return {
       accessToken: res.data.access_token as string,
@@ -146,14 +153,21 @@ export default class VidaasProvider implements SignatureProvider {
       ],
     }
 
-    const res = await axios.post(`${this.baseUrl}/v0/oauth/signature`, payload, {
-      headers: {
-        'Content-Type': 'application/json;charset=UTF-8',
-        'Accept': 'application/json',
-        'Authorization': `Bearer ${params.accessToken}`,
-      },
-      timeout: 30000,
-    })
+    let res
+    try {
+      res = await axios.post(`${this.baseUrl}/v0/oauth/signature`, payload, {
+        headers: {
+          'Content-Type': 'application/json;charset=UTF-8',
+          'Accept': 'application/json',
+          'Authorization': `Bearer ${params.accessToken}`,
+        },
+        timeout: 30000,
+      })
+    } catch (e: any) {
+      // Token do médico vencido (401/403) é o fluxo normal de pedir de novo.
+      anotarVidaas('assinatura', e, (st) => st !== 401 && st !== 403)
+      throw e
+    }
 
     const signed = res.data?.signatures?.[0]?.file_base64_signed
     if (!signed) {
@@ -176,6 +190,23 @@ export default class VidaasProvider implements SignatureProvider {
     const codigo = String(erro?.response?.data?.error ?? '')
     return ['invalid_token', 'invalid_grant', 'access_denied'].includes(codigo)
   }
+}
+
+/**
+ * Falha de comunicação com o VIDaaS vai para a tela de integridade. Só status,
+ * código do erro e nome da operação: o corpo pode trazer dado do documento.
+ */
+function anotarVidaas(operacao: string, e: any, conta: (status: number | null, codigo: string | null) => boolean) {
+  const status = Number(e?.response?.status) || null
+  const codigo = e?.response?.data?.error ? String(e.response.data.error).slice(0, 60) : (e?.code ?? null)
+  if (!conta(status, codigo)) return
+  anotarFalha({
+    servico: 'vidaas',
+    operacao,
+    httpStatus: status,
+    codigo,
+    mensagem: status ? `O VIDaaS respondeu ${status} na ${operacao}.` : `Sem resposta do VIDaaS na ${operacao}.`,
+  })
 }
 
 /**

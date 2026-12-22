@@ -1,4 +1,5 @@
 import env from '#start/env'
+import { anotarFalha } from '#services/integridade/falhas'
 import logger from '@adonisjs/core/services/logger'
 
 /**
@@ -156,6 +157,7 @@ export async function pedirJson<T = unknown>(pedido: PedidoJson): Promise<Respos
   } catch (e: any) {
     const tempo = e?.name === 'TimeoutError' || e?.name === 'AbortError'
     logger.warn({ erro: e?.name }, 'IA: sem resposta do provedor')
+    anotarFalha({ servico: 'ia', operacao: 'texto', codigo: e?.name ?? null, mensagem: `Sem resposta da IA (${cfg.modelo}).` })
     throw new IaErro(
       tempo ? 'tempo' : 'falha',
       tempo ? 'A IA demorou demais para responder. Tente de novo.' : 'Não foi possível falar com a IA agora.',
@@ -172,6 +174,7 @@ export async function pedirJson<T = unknown>(pedido: PedidoJson): Promise<Respos
       /* corpo sem JSON */
     }
     logger.warn({ status: res.status, tipo, modelo: cfg.modelo }, 'IA: o provedor recusou o pedido')
+    anotarFalha({ servico: 'ia', operacao: 'texto', httpStatus: res.status, codigo: tipo ?? null, mensagem: `A IA recusou o pedido (${cfg.modelo}).` })
     if (res.status === 401 || res.status === 403) {
       throw new IaErro('nao_configurada', 'A chave da IA foi recusada pelo provedor. Avise o suporte.', 503)
     }
@@ -263,6 +266,7 @@ export async function transcreverAudio(
   } catch (e: any) {
     const tempo = e?.name === 'TimeoutError' || e?.name === 'AbortError'
     logger.warn({ erro: e?.name }, 'IA: transcrição sem resposta do provedor')
+    anotarFalha({ servico: 'ia', operacao: 'transcrição', codigo: e?.name ?? null, mensagem: `Sem resposta da transcrição (${cfg.modeloTranscricao}).` })
     throw new IaErro(tempo ? 'tempo' : 'falha', 'Não foi possível transcrever este trecho agora.', 504)
   }
   if (!res.ok) {
@@ -274,6 +278,7 @@ export async function transcreverAudio(
       /* corpo sem JSON */
     }
     logger.warn({ status: res.status, tipo: codigo, modelo: cfg.modeloTranscricao }, 'IA: o provedor recusou a transcrição')
+    anotarFalha({ servico: 'ia', operacao: 'transcrição', httpStatus: res.status, codigo: codigo ?? null, mensagem: `A IA recusou a transcrição (${cfg.modeloTranscricao}).` })
     if (res.status === 401 || res.status === 403) {
       throw new IaErro('nao_configurada', 'A chave da IA foi recusada pelo provedor. Avise o suporte.', 503)
     }

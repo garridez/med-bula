@@ -28,7 +28,6 @@ const aviso = useAviso()
 const confirmar = useConfirmar()
 
 type Aba = 'medicos' | 'convites' | 'precos' | 'regras' | 'pedidos' | 'dinheiro'
-const aba = ref<Aba>('medicos')
 const ABAS: Array<{ id: Aba; rotulo: string }> = [
   { id: 'medicos', rotulo: 'Médicos' },
   { id: 'convites', rotulo: 'Convites' },
@@ -37,6 +36,9 @@ const ABAS: Array<{ id: Aba; rotulo: string }> = [
   { id: 'pedidos', rotulo: 'Pedidos' },
   { id: 'dinheiro', rotulo: 'Dinheiro' },
 ]
+// ?aba=dinheiro abre direto na aba (links da tela de integridade).
+const abaDaUrl = String(useRoute().query.aba ?? '')
+const aba = ref<Aba>(ABAS.some((a) => a.id === abaDaUrl) ? (abaDaUrl as Aba) : 'medicos')
 
 const resumo = ref<ResumoRede | null>(null)
 const erro = ref('')

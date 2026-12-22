@@ -40,6 +40,15 @@ http
     req.on('end', () => {
       const url = req.url ?? ''
       if (req.method === 'GET' && url === '/_estado') return responder(res, 200, { ...estado, fala })
+      // Cadastro do modelo (tela de integridade): "inexistente" no nome = 404.
+      const modelo = /^\/v1\/models\/([^/?]+)$/.exec(url)
+      if (req.method === 'GET' && modelo) {
+        if (!/bearer \S+/i.test(String(req.headers.authorization ?? ''))) return responder(res, 401, { error: { code: 'invalid_api_key' } })
+        const id = decodeURIComponent(modelo[1])
+        return id.includes('inexistente')
+          ? responder(res, 404, { error: { code: 'model_not_found' } })
+          : responder(res, 200, { id, object: 'model', owned_by: 'teste' })
+      }
       if (req.method === 'GET' && url === '/_triagem') return responder(res, 200, { usuario: ultimoDaTriagem })
       if (req.method === 'POST' && url === '/_reiniciar') {
         fala = 0

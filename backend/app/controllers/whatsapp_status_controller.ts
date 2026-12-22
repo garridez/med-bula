@@ -3,6 +3,7 @@ import logger from '@adonisjs/core/services/logger'
 import { configMeta } from '#services/whatsapp/cloud_api'
 import { aplicarStatus, assinaturaValida } from '#services/whatsapp/status_repasse'
 import type { StatusRepassado } from '#services/whatsapp/status_repasse'
+import { anotarFalha } from '#services/integridade/falhas'
 
 /**
  * POST /api/webhooks/whatsapp/status  (público, assinado pelo bula)
@@ -17,12 +18,23 @@ export default class WhatsappStatusController {
   async receber({ request, response }: HttpContext) {
     const { token } = configMeta()
     if (!token) {
+      anotarFalha({ servico: 'bula', operacao: 'repasse de status', httpStatus: 503, mensagem: 'O bula repassou status, mas este servidor está sem WHATSAPP_TOKEN.' })
       return response.serviceUnavailable({ error: 'WhatsApp não configurado' })
     }
 
     const corpo = request.raw() ?? ''
-    if (!assinaturaValida(request.header('x-medbula-assinatura'), corpo, token)) {
+    const cabecalho = request.header('x-medbula-assinatura')
+    if (!assinaturaValida(cabecalho, corpo, token)) {
       logger.warn({ ip: request.ip() }, '[whatsapp] repasse de status com assinatura inválida')
+      // Só com o cabeçalho presente: chamada solta de robô não vira alarme.
+      if (cabecalho) {
+        anotarFalha({
+          servico: 'bula',
+          operacao: 'repasse de status',
+          httpStatus: 401,
+          mensagem: 'Assinatura do repasse inválida: o WHATSAPP_TOKEN deste servidor não é o mesmo do bula (ou o relógio está fora).',
+        })
+      }
       return response.unauthorized({ error: 'Assinatura inválida' })
     }
 

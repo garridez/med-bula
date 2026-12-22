@@ -1,6 +1,7 @@
 import https from 'node:https'
 import axios, { type AxiosInstance } from 'axios'
 import env from '#start/env'
+import { anotarFalha, limparOperacao } from '#services/integridade/falhas'
 
 /**
  * Cliente da API Pix da Efí (envio e consulta de Pix), sem SDK.
@@ -148,6 +149,13 @@ async function obterToken(c: Config, novo = false): Promise<string> {
     { auth: { username: c.clientId, password: c.clientSecret } }
   )
   if (r.status < 200 || r.status >= 300 || !r.data?.access_token) {
+    anotarFalha({
+      servico: 'efi',
+      operacao: 'POST /oauth/token',
+      httpStatus: r.status,
+      codigo: typeof r.data === 'object' ? (r.data?.error ?? r.data?.nome ?? null) : null,
+      mensagem: `A Efí não autenticou a aplicação (${r.status}). Credencial, certificado ou ambiente errados.`,
+    })
     throw new EfiErro(`Não foi possível autenticar na Efí (${r.status}).`, r.status, typeof r.data === 'object' ? r.data : {})
   }
   const validade = Math.max(60, Number(r.data.expires_in ?? 3600) - 60)
@@ -217,11 +225,26 @@ export async function efiPix(
       },
     })
   }
-  let r = await enviar(false)
-  // Token revogado ou vencido antes da hora: um novo, uma vez.
-  if (r.status === 401) r = await enviar(true)
+  const operacao = limparOperacao(`${metodo.toUpperCase()} ${caminho}`)
+  let r
+  try {
+    r = await enviar(false)
+    // Token revogado ou vencido antes da hora: um novo, uma vez.
+    if (r.status === 401) r = await enviar(true)
+  } catch (e: any) {
+    // Erro de autenticação já foi anotado em obterToken.
+    if (!(e instanceof EfiErro)) {
+      anotarFalha({ servico: 'efi', operacao, codigo: e?.code ?? null, mensagem: `Sem resposta da Efí: ${e?.message ?? e}` })
+    }
+    throw e
+  }
   if (r.status >= 200 && r.status < 300) return (r.data ?? {}) as Record<string, any>
   const d = typeof r.data === 'object' && r.data ? r.data : {}
   const det = detalheErro(d)
+  // 4xx de regra (cobrança inválida, envio não encontrado) é resposta do negócio
+  // e quem chamou trata; vai para o registro o que é falha de comunicação.
+  if (r.status >= 500 || r.status === 401 || r.status === 403 || r.status === 429) {
+    anotarFalha({ servico: 'efi', operacao, httpStatus: r.status, codigo: d?.nome ?? null, mensagem: `Efí respondeu ${r.status}${det ? `: ${det}` : '.'}` })
+  }
   throw new EfiErro(`Efí recusou (${r.status})${det ? `: ${det}` : '.'}`, r.status, d)
 }

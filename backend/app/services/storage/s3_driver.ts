@@ -14,6 +14,7 @@ import {
   type StorageDriver,
   type StoredObject,
 } from '#services/storage/storage_driver'
+import { anotarFalha } from '#services/integridade/falhas'
 
 /**
  * Amazon S3.
@@ -35,12 +36,31 @@ export class S3Driver implements StorageDriver {
     this.#client = new S3Client({ region: options.region })
   }
 
+  /** Chamada ao S3; a falha (menos "não existe") vai para a tela de integridade. */
+  async #enviar<T>(operacao: string, envio: () => Promise<T>): Promise<T> {
+    try {
+      return await envio()
+    } catch (error: any) {
+      const status = Number(error?.$metadata?.httpStatusCode) || null
+      if (!(error?.name === 'NotFound' || status === 404)) {
+        anotarFalha({
+          servico: 'armazenamento',
+          operacao,
+          httpStatus: status,
+          codigo: error?.name ?? null,
+          mensagem: `O S3 recusou ${operacao}${error?.name ? ` (${error.name})` : ''}.`,
+        })
+      }
+      throw error
+    }
+  }
+
   async put(key: string, body: Buffer, options: PutOptions): Promise<StoredObject> {
     assertValidKey(key)
     const digest = createHash('sha256').update(body)
     const sha256Base64 = digest.copy().digest('base64')
 
-    await this.#client.send(
+    await this.#enviar('gravar arquivo', () => this.#client.send(
       new PutObjectCommand({
         Bucket: this.#bucket,
         Key: key,
@@ -49,14 +69,14 @@ export class S3Driver implements StorageDriver {
         // O S3 recalcula e recusa o upload se o conteúdo chegar corrompido.
         ChecksumSHA256: sha256Base64,
       })
-    )
+    ))
 
     return { key, size: body.length, sha256: digest.digest('hex') }
   }
 
   async get(key: string): Promise<Buffer> {
     assertValidKey(key)
-    const res = await this.#client.send(new GetObjectCommand({ Bucket: this.#bucket, Key: key }))
+    const res = await this.#enviar('ler arquivo', () => this.#client.send(new GetObjectCommand({ Bucket: this.#bucket, Key: key })))
     if (!res.Body) throw new Error(`Objeto sem conteúdo: ${key}`)
     return Buffer.from(await res.Body.transformToByteArray())
   }
@@ -64,7 +84,7 @@ export class S3Driver implements StorageDriver {
   async exists(key: string): Promise<boolean> {
     assertValidKey(key)
     try {
-      await this.#client.send(new HeadObjectCommand({ Bucket: this.#bucket, Key: key }))
+      await this.#enviar('conferir arquivo', () => this.#client.send(new HeadObjectCommand({ Bucket: this.#bucket, Key: key })))
       return true
     } catch (error: any) {
       if (error?.name === 'NotFound' || error?.$metadata?.httpStatusCode === 404) return false
@@ -74,7 +94,7 @@ export class S3Driver implements StorageDriver {
 
   async delete(key: string): Promise<void> {
     assertValidKey(key)
-    await this.#client.send(new DeleteObjectCommand({ Bucket: this.#bucket, Key: key }))
+    await this.#enviar('apagar arquivo', () => this.#client.send(new DeleteObjectCommand({ Bucket: this.#bucket, Key: key })))
   }
 
   async signedUrl(key: string, options: SignedUrlOptions = {}): Promise<string | null> {

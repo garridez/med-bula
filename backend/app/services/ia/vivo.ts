@@ -1,4 +1,5 @@
 import logger from '@adonisjs/core/services/logger'
+import { anotarFalha } from '#services/integridade/falhas'
 import db from '@adonisjs/lucid/services/db'
 import { iaConfig, IaErro } from '#services/ia/cliente'
 
@@ -89,6 +90,7 @@ function aoReceber(s: Sessao, ev: any, aberta: () => void, recusada: (motivo: st
     const codigo = String(ev?.error?.code ?? ev?.error?.type ?? 'erro')
     // Só o código vai para o log; a mensagem pode trazer conteúdo.
     logger.warn({ escuta: s.escutaId, codigo }, 'IA ao vivo: o provedor devolveu erro')
+    anotarFalha({ servico: 'ia', operacao: 'escuta ao vivo', codigo, mensagem: 'O provedor devolveu erro na escuta ao vivo.', ref: `ia_escuta:${s.escutaId}` })
     s.falhas++
     if (s.estado === 'abrindo') recusada(codigo)
     return
@@ -240,11 +242,15 @@ export async function abrirVivo(opcoes: {
           )
       )
     })
-    ws.addEventListener('error', () => fim(new IaErro('falha', 'A transcrição ao vivo não abriu.', 502)))
+    ws.addEventListener('error', () => {
+      if (s.estado === 'abrindo') anotarFalha({ servico: 'ia', operacao: 'escuta ao vivo', mensagem: 'A conexão da escuta ao vivo não abriu.', ref: `ia_escuta:${s.escutaId}` })
+      fim(new IaErro('falha', 'A transcrição ao vivo não abriu.', 502))
+    })
     ws.addEventListener('close', () => {
       if (s.estado === 'abrindo') fim(new IaErro('falha', 'A transcrição ao vivo não abriu.', 502))
       else if (s.estado === 'aberta') {
         logger.warn({ escuta: s.escutaId }, 'IA ao vivo: a conexão com o provedor caiu')
+        anotarFalha({ servico: 'ia', operacao: 'escuta ao vivo', mensagem: 'A conexão da escuta ao vivo caiu no meio da consulta.', ref: `ia_escuta:${s.escutaId}` })
         derrubar(s)
       }
     })

@@ -14,10 +14,16 @@ import { varrerDinheiro } from '#services/dinheiro/varredor'
 import { varrerPedidos } from '#services/paciente/pedidos'
 import { limparSalas } from '#services/sala/sala'
 import { limparSugestoesVelhas } from '#services/ganchos'
+import { limparFalhasVelhas } from '#services/integridade/falhas'
+import { intervaloAutomatico, rodarVerificacoes } from '#services/integridade/verificacoes'
 
 const INTERVALO_MS = Number(process.env.DINHEIRO_VARREDOR_MS) >= 500 ? Number(process.env.DINHEIRO_VARREDOR_MS) : 20_000
 let rodando = false
 let ultimaLimpezaSalas = 0
+// Verificação automática das conexões (tela /admin/integridade): a primeira
+// 2 min depois do boot, depois a cada INTEGRIDADE_AUTO_MIN (30 em produção).
+const bootEm = Date.now()
+let ultimaVerificacao = 0
 
 const laco = setInterval(async () => {
   if (rodando) return
@@ -35,6 +41,18 @@ const laco = setInterval(async () => {
       })
       await limparSugestoesVelhas().catch((e: any) => {
         if (e?.code !== '42P01') logger.warn({ erro: e?.message }, '[ganchos] limpeza falhou')
+      })
+      await limparFalhasVelhas().catch((e: any) => {
+        if (e?.code !== '42P01') logger.warn({ erro: e?.message }, '[integridade] limpeza falhou')
+      })
+    }
+    const minutos = intervaloAutomatico()
+    const primeira = ultimaVerificacao === 0 && Date.now() - bootEm > Math.min(2, minutos) * 60_000
+    if (minutos > 0 && (primeira || (ultimaVerificacao > 0 && Date.now() - ultimaVerificacao > minutos * 60_000))) {
+      ultimaVerificacao = Date.now()
+      // Sem await: as chamadas de fora não atrasam o varredor do dinheiro.
+      void rodarVerificacoes('automatica').catch((e: any) => {
+        if (e?.code !== '42P01') logger.warn({ erro: e?.message }, '[integridade] verificação automática falhou')
       })
     }
     await varrerDinheiro()

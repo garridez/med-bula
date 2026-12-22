@@ -4,6 +4,7 @@ import logger from '@adonisjs/core/services/logger'
 import env from '#start/env'
 import { ipDe } from '#services/rede/comum'
 import { processarEvento, registrarEvento } from '#services/dinheiro/webhook'
+import { anotarFalha } from '#services/integridade/falhas'
 
 /**
  * POST /api/webhooks/efi/:segredo e /api/webhooks/efi/:segredo/pix
@@ -36,13 +37,24 @@ export default class EfiWebhookController {
     const ip = ipDe(request)
     if (!ipConfere(ip)) {
       logger.warn({ ip }, '[dinheiro] webhook da Efí de IP fora da lista')
+      // Com o segredo certo: ou a Efí mudou de IP, ou o IP real não está chegando.
+      anotarFalha({
+        servico: 'efi',
+        operacao: 'webhook recebido',
+        httpStatus: 403,
+        codigo: String(ip || 'sem ip').slice(0, 45),
+        mensagem: 'Aviso de Pix com o segredo certo, de um IP fora de EFI_WEBHOOK_IPS. Recusado.',
+      })
       return response.forbidden({ error: 'Origem não autorizada.' })
     }
     const payload = request.body() ?? {}
     const { id, repetido } = await registrarEvento(payload, ip)
     if (id) {
       setImmediate(() => {
-        processarEvento(id).catch((e) => logger.warn({ evento: id, erro: e?.message }, '[dinheiro] processamento do webhook falhou'))
+        processarEvento(id).catch((e) => {
+          logger.warn({ evento: id, erro: e?.message }, '[dinheiro] processamento do webhook falhou')
+          anotarFalha({ servico: 'efi', operacao: 'processar webhook', mensagem: String(e?.message ?? e), ref: `efi_evento:${id}` })
+        })
       })
     }
     return response.ok({ ok: true, repetido })

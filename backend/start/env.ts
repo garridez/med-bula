@@ -69,6 +69,9 @@ export default await Env.create(new URL('../', import.meta.url), {
   TURN_WORKER_URL: Env.schema.string.optional(),
   // Teto de envios por clínica em 24 h (o número também manda o OTP do bula).
   WHATSAPP_LIMITE_CLINICA_DIA: Env.schema.number.optional(),
+  // Conta do WhatsApp Business (WABA), só para a tela de integridade conferir os
+  // modelos aprovados. Vazio = 947989881000710, a do bula.
+  WHATSAPP_WABA_ID: Env.schema.string.optional(),
   // Só para teste (servidor falso da Graph API). Em produção, vazio.
   WHATSAPP_GRAPH_URL: Env.schema.string.optional(),
 
@@ -130,4 +133,8 @@ export default await Env.create(new URL('../', import.meta.url), {
   SUPER_ADMIN_EMAIL: Env.schema.string.optional(),
   SUPER_ADMIN_PASSWORD: Env.schema.string.optional(),
   SUPER_ADMIN_NAME: Env.schema.string.optional(),
+
+  // Verificação automática das conexões (tela /admin/integridade), em minutos.
+  // Vazio = 30 em produção e desligada fora dela; 0 desliga.
+  INTEGRIDADE_AUTO_MIN: Env.schema.number.optional(),
 })

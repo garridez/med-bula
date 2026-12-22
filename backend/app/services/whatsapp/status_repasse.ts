@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import db from '@adonisjs/lucid/services/db'
 import logger from '@adonisjs/core/services/logger'
+import { anotarFalha } from '#services/integridade/falhas'
 
 /**
  * Status de entrega repassados pelo bula.
@@ -86,6 +87,18 @@ export async function aplicarStatus(s: StatusRepassado): Promise<ResultadoStatus
   const envio = String(s.envio ?? '').replace(/^medbula:/, '')
   const regra = MAPA[String(s.status ?? '')]
   if (!regra) return 'ignorado'
+  if (regra.status === 'falhou') {
+    // Falha de entrega (depois do "aceito"): também vai para a tela de integridade.
+    const tipo = /^([a-z_]{1,30}):(\d{1,12})$/.exec(envio)
+    const erro = (s.erros ?? [])[0] ?? null
+    anotarFalha({
+      servico: 'whatsapp',
+      operacao: `entrega ${tipo ? tipo[1] : UUID.test(envio) ? 'documento' : 'mensagem'}`,
+      codigo: erro?.code ?? null,
+      mensagem: String(erro?.title || 'Falha na entrega informada pela Meta'),
+      ref: tipo ? `${tipo[1]}:${tipo[2]}` : UUID.test(envio) ? `documento:${envio.toLowerCase()}` : null,
+    })
+  }
   // Oferta de consulta ao médico (etapa 4): 'oferta:<id>'.
   const oferta = /^oferta:(\d{1,12})$/.exec(envio)
   if (oferta) return aplicarStatusOferta(Number(oferta[1]), s, regra.status)
