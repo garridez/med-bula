@@ -4,6 +4,9 @@ const regrasDeRota: Record<string, any> = {
   '/**': { ssr: false, headers: { 'X-Robots-Tag': 'noindex, nofollow' } },
   '/': { ssr: true, headers: { 'X-Robots-Tag': 'index, follow' } },
   '/r/**': { ssr: true, headers: { 'X-Robots-Tag': 'noindex, nofollow, noarchive' } },
+  // Política de privacidade e termos: saem do servidor (leitura sem depender do JS).
+  '/privacidade': { ssr: true },
+  '/termos': { ssr: true },
   // Imagens da landing (inclusive a de compartilhamento) podem aparecer na busca.
   '/landing/**': { headers: { 'X-Robots-Tag': 'index, follow' } },
 }
@@ -38,6 +41,18 @@ export default defineNuxtConfig({
       /** Mostra as contas de demonstração no login. Só o compose de dev liga
        *  (NUXT_PUBLIC_SHOW_TEST_ACCOUNTS=true); em produção fica desligado. */
       showTestAccounts: false,
+      /**
+       * Quem responde pelos dados (política de privacidade e termos). Troca sem
+       * rebuild: NUXT_PUBLIC_LEGAL_CONTROLADOR_NOME, ..._CNPJ, ..._CIDADE,
+       * NUXT_PUBLIC_LEGAL_ENCARREGADO_NOME e NUXT_PUBLIC_LEGAL_ENCARREGADO_EMAIL.
+       */
+      legal: {
+        controladorNome: '7 MOBILE LTDA',
+        controladorCnpj: '23.681.861/0001-88',
+        controladorCidade: 'Conselheiro Lafaiete/MG',
+        encarregadoNome: 'Diego Garrido',
+        encarregadoEmail: 'contato@bula.com.br',
+      },
     },
   },
   app: {

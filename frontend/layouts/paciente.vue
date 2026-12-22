@@ -34,6 +34,10 @@ const ano = new Date().getFullYear()
           Emergência? Ligue 192 (SAMU) ou vá ao pronto-socorro mais próximo.
         </p>
         <p>Atendimento por médicos com CRM ativo, pela Resolução CFM 2.314/2022. © {{ ano }} bula</p>
+        <p class="flex flex-wrap gap-x-4">
+          <a href="/privacidade" target="_blank" rel="noopener" class="font-semibold text-slate-600 hover:text-slate-800 underline underline-offset-2">Política de privacidade</a>
+          <a href="/termos" target="_blank" rel="noopener" class="font-semibold text-slate-600 hover:text-slate-800 underline underline-offset-2">Termos de uso</a>
+        </p>
       </div>
     </footer>
   </div>

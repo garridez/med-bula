@@ -334,6 +334,12 @@ const medicoLinha = computed(() => {
                 </span>
               </label>
             </section>
+            <p class="text-[12.5px] text-slate-500">
+              Como tratamos os seus dados:
+              <a href="/privacidade" target="_blank" rel="noopener" class="font-semibold text-slate-600 underline underline-offset-2">Política de privacidade</a>
+              ·
+              <a href="/termos" target="_blank" rel="noopener" class="font-semibold text-slate-600 underline underline-offset-2">Termos de uso</a>
+            </p>
 
             <p v-if="erro" class="text-sm text-red-700" role="alert">{{ erro }}</p>
             <button type="button" class="btn-primary h-12 w-full" :disabled="!podeEntrar || conexao.estado.value === 'abrindo'" @click="entrar">

@@ -762,7 +762,7 @@ useVidroLiquido(raizLanding)
             </nav>
           </div>
           <div class="mb-footer-bottom">
-            <span>© {{ ano }} med.bula</span>
+            <span>© {{ ano }} med.bula · <NuxtLink to="/privacidade" style="color: inherit; text-decoration: underline; text-underline-offset: 2px">Política de privacidade</NuxtLink> · <NuxtLink to="/termos" style="color: inherit; text-decoration: underline; text-underline-offset: 2px">Termos de uso</NuxtLink></span>
             <span>Responsável técnico: Dr. Gustavo Felipe de Matos Neto · CRM/MG 49967</span>
           </div>
         </div>

@@ -30,6 +30,8 @@ const agendaExemplo = [
           <svg class="w-4 h-4 text-emerald-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
           Dados de saúde protegidos (LGPD)
         </span>
+        <NuxtLink to="/privacidade" class="hover:text-slate-800 underline underline-offset-2">Privacidade</NuxtLink>
+        <NuxtLink to="/termos" class="hover:text-slate-800 underline underline-offset-2">Termos</NuxtLink>
         <span class="ml-auto">© {{ ano }} bula</span>
       </div>
     </div>

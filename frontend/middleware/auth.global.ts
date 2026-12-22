@@ -6,7 +6,8 @@ import { useAuthStore } from '~/stores/auth'
 // '/rede/oferta': o link da oferta de pedido no WhatsApp (o token é a chave).
 // '/medico-online': área do paciente da consulta avulsa (sessão própria).
 // '/sala': sala de vídeo da teleconsulta, pelo link que o médico mandou.
-const PUBLIC_ROUTE_PREFIXES = ['/', '/login', '/r', '/rede/convite', '/rede/sair', '/rede/oferta', '/medico-online', '/sala']
+// '/privacidade' e '/termos': textos legais, abertos a qualquer um.
+const PUBLIC_ROUTE_PREFIXES = ['/', '/login', '/r', '/rede/convite', '/rede/sair', '/rede/oferta', '/medico-online', '/sala', '/privacidade', '/termos']
 
 type AuthStore = ReturnType<typeof useAuthStore>
 
