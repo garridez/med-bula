@@ -42,7 +42,8 @@ const ONLINE_MS = 8000
 const MAX_SINAIS = 1500
 const JANELA_SINAIS = '10 minutes'
 const hash = (t: string) => createHash('sha256').update(t).digest('hex')
-const base = () => String(env.get('FRONTEND_URL') ?? '').replace(/\/+$/, '')
+// FRONTEND_URL aceita lista (CORS); o link usa o primeiro endereço.
+const base = () => String(env.get('FRONTEND_URL') ?? '').split(',')[0].trim().replace(/\/+$/, '')
 
 export type Quem = 'medico' | 'paciente'
 

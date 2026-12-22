@@ -26,3 +26,6 @@ Toque na secretária na lista:
 **Mostrar inativas** lista também as desativadas.
 
 > No plano Clínica, quem cadastra a equipe é o administrador da clínica. No Consultório, o próprio médico.
+
+## Roteiro do vídeo
+Para cadastrar uma secretária, abra Secretárias no menu e toque em Nova secretária. Preencha o nome, o e-mail e a senha inicial, e salve. Passe o e-mail e a senha para ela. A secretária cuida da agenda e do cadastro dos pacientes. Ela não abre o prontuário nem emite documentos. Tocando na secretária, você redefine a senha ou desativa o acesso, sem apagar os registros.

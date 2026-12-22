@@ -69,6 +69,10 @@ export default class Appointment extends BaseModel {
   @column()
   declare pixTxid: string | null
 
+  /** 'bula' quando a consulta veio de um pedido do bula.com.br (paga por Pix na plataforma). */
+  @column()
+  declare origin: string | null
+
   @column()
   declare reminderSent: boolean
 

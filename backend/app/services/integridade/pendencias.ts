@@ -264,6 +264,8 @@ export async function listarPendencias(): Promise<Pendencia[]> {
     `SELECT (SELECT count(*) FROM ajuda_artigos WHERE ativo)::int AS artigos,
             (SELECT count(*) FROM ajuda_artigos a WHERE a.ativo AND a.narracao IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM ajuda_videos v WHERE v.artigo_slug = a.slug AND v.ativo))::int AS sem_video,
+            (SELECT count(*) FROM ajuda_videos v JOIN ajuda_artigos a ON a.slug = v.artigo_slug
+              WHERE v.ativo AND a.ativo AND v.legenda_vtt IS NULL)::int AS sem_legenda,
             (SELECT count(*) FROM ajuda_perguntas p
               WHERE (p.situacao = 'sem_resposta' OR p.util = false OR p.escalada_em IS NOT NULL) AND p.tratada_em IS NULL)::int AS lacunas,
             (SELECT count(*) FROM ajuda_perguntas p
@@ -275,6 +277,10 @@ export async function listarPendencias(): Promise<Pendencia[]> {
     quantidade: aj.artigos === 0 ? 1 : 0, detalhe: 'Roda no boot: node ace ajuda:importar. Veja o log do deploy.' })
   add({ id: 'ajuda:sem_video', area: 'ajuda', nivel: 'aviso', titulo: 'Artigos com roteiro de vídeo e sem o vídeo enviado', quantidade: Number(aj.sem_video ?? 0),
     detalhe: 'O vídeo vem no deploy (database/dados/ajuda/videos/<slug>.mp4 e .vtt, publicados no boot) ou pelo envio em Central de ajuda, aba Artigos e vídeos.',
+    link: '/admin/ajuda?aba=artigos' })
+  add({ id: 'ajuda:sem_legenda', area: 'ajuda', nivel: 'aviso', titulo: 'Vídeos da ajuda sem legenda: o suporte mostra o vídeo do começo, sem achar o passo',
+    quantidade: Number(aj.sem_legenda ?? 0),
+    detalhe: 'O chat usa a legenda (.vtt) para saber em que segundo cada passo aparece e para a transcrição clicável. Envie o vídeo de novo com a legenda.',
     link: '/admin/ajuda?aba=artigos' })
   const naoPublicados = await videosDaPastaNaoPublicados(app.makePath('database', 'dados', 'ajuda', 'videos')).catch(() => [] as string[])
   add({ id: 'ajuda:videos_repo', area: 'ajuda', nivel: 'aviso', titulo: 'Vídeos que vieram no deploy e não foram publicados', quantidade: naoPublicados.length,

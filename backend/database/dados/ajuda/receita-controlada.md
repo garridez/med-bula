@@ -32,3 +32,6 @@ A tela mostra quantas numerações você tem no med.bula e o saldo na vigilânci
 > O CRM precisa estar cadastrado em **Configurações** e verificado pelo med.bula. Sem isso, o pedido de números e a receita controlada ficam bloqueados.
 
 Notificação de receita sempre pede a aprovação no aplicativo do VIDaaS, mesmo com a [assinatura do dia](/ajuda/assinatura-digital) ativa.
+
+## Roteiro do vídeo
+Quando o medicamento é controlado, o med.bula identifica o tipo de receita e avisa no próprio item. O aviso amarelo diz o que falta, como CPF, endereço, idade ou sexo do paciente. Aviso vermelho quer dizer: use o receituário físico. Na receita controlada, a quantidade é obrigatória e sai por extenso. A notificação azul e amarela usa numerações do SNCR. Para pedir mais, abra Controlados, escolha quantas e entre com o gov.br.

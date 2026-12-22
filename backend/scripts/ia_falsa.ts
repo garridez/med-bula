@@ -14,6 +14,9 @@
 import http from 'node:http'
 
 const porta = Number(process.argv[2] || 5596)
+let demo = false
+// Data da consulta anterior do cenário de demonstração (14 dias atrás).
+const DEMO_FONTE = `consulta de ${new Date(Date.now() - 14 * 86400000).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`
 const FALAS = [
   'Bom dia, o que trouxe a senhora aqui hoje? Doutor, estou com dor de cabeça forte há três dias, latejante, do lado direito.',
   'Piora com a luz e tenho enjoo. Já tomei paracetamol e não melhorou. Vou medir a pressão: deu cento e trinta por oitenta.',
@@ -54,7 +57,14 @@ http
       if (req.method === 'GET' && url === '/_triagem') return responder(res, 200, { usuario: ultimoDaTriagem })
       if (req.method === 'GET' && url === '/_sugestoes') return responder(res, 200, { usuario: ultimoDasSugestoes })
       if (req.method === 'GET' && url === '/_ajuda') return responder(res, 200, { usuario: ultimoDaAjuda })
+      // Modo de demonstração (gravação dos tutoriais): respostas com cara de consulta real
+      // para o resumo, as sugestões e a pergunta. Os testes nunca ligam; /_reiniciar desliga.
+      if (req.method === 'POST' && url === '/_demo') {
+        demo = !!JSON.parse(Buffer.concat(partes).toString('utf8') || '{}').ativo
+        return responder(res, 200, { ok: true, demo })
+      }
       if (req.method === 'POST' && url === '/_reiniciar') {
+        demo = false
         fala = 0
         for (const k of Object.keys(estado)) delete estado[k]
         return responder(res, 200, { ok: true })
@@ -74,7 +84,26 @@ http
         estado[nome] = (estado[nome] ?? 0) + 1
         const usuario = String(corpo?.messages?.find((m: any) => m.role === 'user')?.content ?? '')
         let dados: any = {}
-        if (nome === 'organizar_consulta_em_soap') {
+        if (demo && nome === 'resumo_antes_de_comecar') {
+          dados = {
+            resumo: 'Retorno por enxaqueca sem aura. Na última consulta foi iniciado propranolol 40 mg de 12 em 12 horas e pedido hemograma. Alergia a dipirona na ficha.',
+            pontos: [
+              { texto: 'Enxaqueca sem aura, 3 crises por semana antes do tratamento', fonte: DEMO_FONTE },
+              { texto: 'Propranolol 40 mg de 12 em 12 horas iniciado', fonte: DEMO_FONTE },
+              { texto: 'Hemograma pedido, sem registro de resultado', fonte: DEMO_FONTE },
+              { texto: 'Alergia a dipirona', fonte: 'ficha do paciente' },
+            ],
+          }
+        } else if (demo && nome === 'sugestoes_para_o_registro') {
+          dados = {
+            sugestoes: [
+              { bloco: 'A', tipo: 'cid', titulo: 'CID da enxaqueca', texto: 'Enxaqueca sem aura, em melhora.', cid_codigo: 'G43.0', cid_descricao: 'Enxaqueca sem aura' },
+              { bloco: 'P', tipo: 'texto', titulo: 'Diário da dor', texto: 'Orientado manter o diário da dor até o retorno.' },
+            ],
+          }
+        } else if (demo && nome === 'responder_ao_medico') {
+          dados = { resposta: `O último hemograma foi pedido na ${DEMO_FONTE}, junto com a glicemia de jejum. Não há resultado registrado.`, fontes: [DEMO_FONTE] }
+        } else if (nome === 'organizar_consulta_em_soap') {
           const [contexto, conversa = ''] = usuario.split('## Texto da consulta')
           const blocos = BLOCOS.filter((b) => b.marca.test(conversa) && !contexto.includes(b.texto)).map(({ bloco, texto }) => ({ bloco, texto }))
           dados = { blocos, duvidas: [] }
@@ -128,11 +157,21 @@ http
           } else if (!slugs.length || /SEMRESPOSTA/.test(pergunta)) {
             dados = { situacao: 'sem_resposta', resposta: 'Ainda não há instrução sobre isso. Registrei a dúvida.', artigos: [], sugerirSuporte: false }
           } else {
+            // Vídeo: o primeiro da lista e o segundo trecho dele, 0,3 s depois do começo
+            // (o servidor encosta no começo da frase). SEMVIDEO, VIDEOINVENTA e INICIOFORA testam as travas.
+            const blocos = (usuario.split('## VÍDEOS')[1] ?? '').split('## PERGUNTA')[0]
+            const vid = /### Vídeo de ([a-z0-9-]+)\n([^#]*)/.exec(blocos)
+            const tempos = vid ? [...vid[2].matchAll(/^\[([0-9.]+)s,/gm)].map((m) => Number(m[1])) : []
+            let video: any = null
+            if (vid && !/SEMVIDEO/.test(pergunta)) {
+              video = { slug: /VIDEOINVENTA/.test(pergunta) ? 'video-que-nao-existe' : vid[1], inicio: /INICIOFORA/.test(pergunta) ? 9999 : (tempos[1] ?? tempos[0] ?? 0) + 0.3 }
+            }
             dados = {
               situacao: 'respondida',
               resposta: 'Toque no código — e escolha o novo na lista.',
               artigos: /INVENTA/.test(pergunta) ? ['slug-que-nao-existe', ...slugs] : slugs,
               sugerirSuporte: false,
+              video,
             }
           }
         } else if (/resumo/.test(nome)) {

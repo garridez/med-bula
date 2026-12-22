@@ -220,7 +220,7 @@ async function resetPassword() {
     :title="
       isEdit
         ? `Editar ${role === 'doctor' ? 'médico' : 'secretária'}`
-        : `Novo ${role === 'doctor' ? 'médico' : 'secretária'}`
+        : role === 'doctor' ? 'Novo médico' : 'Nova secretária'
     "
     size="lg"
     @close="emit('close')"

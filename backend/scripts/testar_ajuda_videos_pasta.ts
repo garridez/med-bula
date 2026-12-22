@@ -181,7 +181,9 @@ async function main() {
   writeFileSync(join(vids, 'receita.mp4'), readFileSync(join(SAIDA, 'horarios-da-rede.mp4')))
   r = importar(pasta, '--sem-videos')
   ck('--sem-videos não mexe nos vídeos', !/Vídeo/.test(r.saida) && (await ativo('receita'))?.sha256 === shaRec)
-  writeFileSync(join(pasta, 'atestado.md'), readFileSync(join(pasta, 'atestado.md'), 'utf8') + '\nVeja [nada](/ajuda/artigo-fantasma).\n')
+  // O link quebrado vai no corpo (antes da primeira seção): o fim do arquivo é o roteiro do vídeo.
+  const atestado = readFileSync(join(pasta, 'atestado.md'), 'utf8')
+  writeFileSync(join(pasta, 'atestado.md'), atestado.replace('\n## ', '\nVeja [nada](/ajuda/artigo-fantasma).\n\n## '))
   r = importar(pasta)
   ck('artigo inválido para a carga (código 1)', r.codigo === 1)
   ck('e nenhum vídeo sobe nessa carga', (await ativo('receita'))?.sha256 === shaRec)

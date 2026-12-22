@@ -375,7 +375,6 @@ const linkClass = (path: string) => [
 
         <div class="ml-auto flex items-center gap-2 sm:gap-2.5">
           <AssinaturaAtiva v-if="auth.isDoctor" />
-          <AjudaBotao v-if="!auth.isSuperAdmin" />
           <button
             v-if="!auth.isSuperAdmin"
             type="button"
@@ -401,7 +400,8 @@ const linkClass = (path: string) => [
         </div>
       </header>
 
-      <main class="flex-1 min-w-0">
+      <!-- Folga no pé: o fim da página rola para cima do botão "Suporte" do canto. -->
+      <main class="flex-1 min-w-0 pb-24">
         <slot />
       </main>
     </div>

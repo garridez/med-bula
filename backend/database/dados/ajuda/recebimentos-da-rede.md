@@ -30,3 +30,6 @@ Ao finalizar o atendimento do pedido do bula. O texto do quadro diz quando o Pix
 Em **Chave Pix para o honorário**, toque em **Trocar chave**. A chave nova vale 24 horas depois; até lá, o honorário cai na chave atual.
 
 > Um Pix que demora ou foi recusado pelo banco aparece na lista. Se ficar parado, escreva ao suporte em contato@bula.com.br.
+
+## Roteiro do vídeo
+Em Pacientes do bula, o quadro Recebimentos mostra o que você tem a receber, o que está retido e o que já caiu no mês. O honorário é liberado quando você finaliza o atendimento, e o Pix vai para a sua chave. Fica retido enquanto o paciente não foi atendido, ou se você marcou que ele não apareceu. Para trocar a chave Pix, toque em Trocar chave. A nova vale vinte e quatro horas depois, para proteger o seu dinheiro.

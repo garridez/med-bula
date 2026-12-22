@@ -27,3 +27,6 @@ Receita, pedido de exame ou atestado sem consulta. Veja [Atestado médico](/ajud
 ## Para retomar a conversa
 
 O médico vê também os assuntos que o paciente contou (time, lazer, família, trabalho), para puxar conversa na próxima consulta. Só o médico vê, não entra no prontuário, e saúde, religião, política e dinheiro não são aceitos ali.
+
+## Roteiro do vídeo
+Para abrir a ficha, vá em Pacientes e toque no nome. No topo ficam as ações: iniciar atendimento, teleconsulta, agendar consulta e editar o cadastro. No resumo, antecedentes, alergias e medicamentos em uso se editam com um toque, e aparecem na consulta. Na aba Histórico estão todas as consultas, e em Documentos, as receitas, os exames e os atestados.

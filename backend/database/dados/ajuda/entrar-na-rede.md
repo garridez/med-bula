@@ -38,3 +38,6 @@ A equipe do med.bula confere o seu CRM e libera os pedidos. Enquanto isso, a tel
 Você começa recebendo pedidos o dia todo. Para escolher horários, veja [Quando receber pedidos](/ajuda/horarios-da-rede).
 
 **Pausar participação** para tudo até você voltar.
+
+## Roteiro do vídeo
+O Pacientes do bula leva até você pacientes do site do bula que pedem consulta por vídeo agora. Abra Pacientes do bula no menu e complete o cadastro: leia e aceite os termos da rede e escolha atender por vídeo. Cadastre a chave Pix do honorário e confirme as áreas em que você recebe pedidos. Toque em Enviar para análise. A equipe confere o seu CRM e libera os pedidos.

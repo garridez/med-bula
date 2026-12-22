@@ -29,3 +29,6 @@ Ele fica em **Aguardando assinatura**. Assine depois:
 - em **Documentos**, toque em **Assinar** ao lado de cada um, ou em **Assinar N pendentes** para todos de uma vez.
 
 > Sem assinatura, o paciente não consegue abrir o documento pelo link.
+
+## Roteiro do vídeo
+Todo documento do med.bula sai assinado com o seu certificado ICP-Brasil, pelo aplicativo VIDaaS. Ao emitir, abre a janela de assinatura. Deixe marcado Manter a assinatura ativa hoje, para não aprovar a cada documento. Toque em Assinar agora, escaneie o QR code com o VIDaaS e aprove no celular. A assinatura termina sozinha. Com a assinatura do dia ativa, os próximos documentos saem assinados direto, e o topo mostra Assinatura ativa.

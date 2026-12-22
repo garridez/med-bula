@@ -7,18 +7,22 @@ import {
   LIMITE_HORA,
   DIAS_TEXTO,
   buscarArtigos,
-  contextoDaConta,
+  contaDoUsuario,
+  itemDaResposta,
   lerArtigoPublicado,
   limparPergunta,
   limparTela,
   listarArtigos,
   papelDe,
   registrarPergunta,
+  trechosDosVideos,
   usoDoUsuario,
+  type ItemConta,
 } from '#services/ajuda/servico'
+import { trechoEm, trechosDaLegenda } from '#services/ajuda/legenda'
 import { responderAjuda } from '#services/ajuda/ia'
 import { arquivoDoVideo, conferirAssinatura, videoDoArtigo } from '#services/ajuda/videos'
-import { avaliarAjudaValidator, buscaAjudaValidator, perguntarAjudaValidator } from '#validators/ajuda'
+import { avaliarAjudaValidator, buscaAjudaValidator, perguntarAjudaValidator, suporteAjudaValidator } from '#validators/ajuda'
 
 const EMAIL_SUPORTE = 'contato@bula.com.br'
 
@@ -79,7 +83,14 @@ export default class AjudaController {
     if (!a) return ctx.response.notFound({ error: 'Artigo não encontrado.' })
     const v = await videoDoArtigo(a.slug)
     if (!v) return ctx.response.notFound({ error: 'Este artigo ainda não tem vídeo.', code: 'SEM_VIDEO' })
-    return { data: v }
+    return { data: { ...v, trechos: trechosDaLegenda(v.legenda) } }
+  }
+
+  /** GET /api/ajuda/conta : a situação da conta para a aba Início do suporte (sem paciente, sem chave). */
+  async conta(ctx: HttpContext) {
+    const user = ctx.auth.getUserOrFail()
+    const { itens } = await contaDoUsuario(user, (ctx.auth.user as any)?.currentAccessToken)
+    return { data: { itens: itens.map(({ chave, rotulo, valor, tom }) => ({ chave, rotulo, valor, tom })) } }
   }
 
   /** GET /api/public/ajuda/videos/:id?ate=&ass= : o arquivo, quando não há S3 (dev). Responde com Range. */
@@ -168,6 +179,9 @@ export default class AjudaController {
     let sugerirSuporte: boolean
     let modelo: string | null = null
     let tokens: { entrada: number | null; saida: number | null } = { entrada: null, saida: null }
+    let pedidoVideo: { slug: string; inicio: number } | null = null
+    const conta = await contaDoUsuario(user, (ctx.auth.user as any)?.currentAccessToken)
+    const videos = await trechosDosVideos(achados.filter((a) => a.temVideo).map((a) => a.slug))
 
     if (!iaConfig().ativa) {
       situacao = achados.length ? 'respondida' : 'sem_resposta'
@@ -185,14 +199,16 @@ export default class AjudaController {
           pergunta,
           artigos: textos,
           indice: indice.map((a) => ({ slug: a.slug, titulo: a.titulo })),
-          conta: await contextoDaConta(user, (ctx.auth.user as any)?.currentAccessToken),
+          conta: conta.linhas.join('\n'),
           tela,
           historico: (d.historico ?? []).map((h) => ({ pergunta: limparPergunta(h.pergunta), resposta: h.resposta.slice(0, 1500) })),
+          videos: [...videos].map(([slug, v]) => ({ slug, trechos: v.trechos })),
         })
         situacao = r.dados.situacao
         resposta = r.dados.resposta
         artigos = r.dados.artigos
         sugerirSuporte = r.dados.sugerirSuporte
+        pedidoVideo = r.dados.video
         modelo = r.modelo
         tokens = { entrada: r.tokensEntrada, saida: r.tokensSaida }
       } catch (e) {
@@ -217,12 +233,37 @@ export default class AjudaController {
       tokensEntrada: tokens.entrada,
       tokensSaida: tokens.saida,
     })
+    const situacaoFinal = situacao === 'falhou' ? (artigos.length ? 'respondida' : 'sem_resposta') : situacao
+    // O vídeo da resposta: o que a IA escolheu (já conferido) ou, sem escolha,
+    // o do primeiro artigo citado que tem vídeo, do começo.
+    let video: { slug: string; titulo: string; inicio: number; duracao: number | null; trecho: string | null } | null = null
+    if (situacaoFinal === 'respondida') {
+      const escolhido = pedidoVideo && videos.has(pedidoVideo.slug) ? pedidoVideo : null
+      const slug = escolhido?.slug ?? artigos.find((s) => videos.has(s)) ?? null
+      const v = slug ? videos.get(slug) : undefined
+      if (slug && v) {
+        const inicio = escolhido?.inicio ?? 0
+        video = {
+          slug,
+          titulo: porSlug.get(slug)?.titulo ?? slug,
+          inicio,
+          duracao: v.duracao,
+          trecho: trechoEm(v.trechos, inicio)?.texto ?? null,
+        }
+      }
+    }
+    // Só o assunto principal (o vídeo ou o artigo mais útil): um fato ligado a
+    // um artigo citado de passagem mais confunde do que ajuda.
+    const principal = video?.slug ?? artigos[0]
+    const item: ItemConta | null = situacaoFinal === 'respondida' && principal ? itemDaResposta(conta.itens, [principal]) : null
     return {
       data: {
         id,
-        situacao: situacao === 'falhou' ? (artigos.length ? 'respondida' : 'sem_resposta') : situacao,
+        situacao: situacaoFinal,
         resposta,
         artigos: artigos.map((s) => porSlug.get(s)).filter(Boolean),
+        video,
+        conta: item ? { chave: item.chave, rotulo: item.rotulo, valor: item.valor, tom: item.tom } : null,
         sugerirSuporte,
         // Só faz sentido perguntar "ajudou?" quando houve resposta de verdade.
         podeAvaliar: situacao === 'respondida',
@@ -252,6 +293,7 @@ export default class AjudaController {
    */
   async suporte(ctx: HttpContext) {
     const user = ctx.auth.getUserOrFail()
+    const d = await ctx.request.validateUsing(suporteAjudaValidator)
     await user.load('clinic')
     const r = await db.rawQuery(
       `UPDATE ajuda_perguntas SET escalada_em = coalesce(escalada_em, now())
@@ -261,13 +303,17 @@ export default class AjudaController {
     )
     const p = r.rows[0]
     if (!p) return ctx.response.notFound({ error: 'Pergunta não encontrada.' })
+    const relato = d.relato ? limparPergunta(d.relato) : ''
+    const { itens } = await contaDoUsuario(user, (ctx.auth.user as any)?.currentAccessToken)
     const corpo = [
       'Olá, equipe do med.bula.',
       '',
+      ...(relato ? [`O que aconteceu: ${relato}`, ''] : []),
       `Minha dúvida: ${p.pergunta}`,
       '',
       `A ajuda respondeu: ${p.resposta ?? '(sem resposta)'}`,
       '',
+      ...(itens.length ? ['Situação da conta:', ...itens.map((i) => `- ${i.rotulo}: ${i.valor}`), ''] : []),
       '---',
       `Nome: ${user.fullName}`,
       `E-mail da conta: ${user.email}`,

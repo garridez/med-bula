@@ -80,7 +80,7 @@ function tirar() {
         :key="c.code"
         type="button"
         class="chip"
-        :class="modelValue === c.code ? 'bg-marinho-900 text-white' : ''"
+        :class="modelValue === c.code ? 'chip-ativo' : ''"
         :title="c.description"
         @click="modelValue === c.code ? tirar() : emit('update:modelValue', c.code)"
       >
@@ -89,3 +89,13 @@ function tirar() {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* O chip do CID sugerido (mesmo desenho dos chips do bloco do prontuário). */
+.chip {
+  @apply inline-flex items-center h-8 px-3 rounded-full bg-slate-100 text-slate-700 text-[12.5px] font-semibold hover:bg-slate-200 transition-colors;
+}
+.chip-ativo {
+  @apply bg-marinho-900 text-white hover:bg-marinho-800;
+}
+</style>

@@ -45,3 +45,10 @@ export const listarLacunasValidator = vine.compile(
     pagina: vine.number().min(1).max(1000).optional(),
   })
 )
+
+export const suporteAjudaValidator = vine.compile(
+  vine.object({
+    /** O que a pessoa escreveu no "Falar com a equipe". Só vai para o e-mail; não fica guardado. */
+    relato: vine.string().trim().maxLength(1200).optional(),
+  })
+)

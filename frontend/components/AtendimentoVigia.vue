@@ -2,6 +2,7 @@
 import { useAuthStore } from '~/stores/auth'
 import { useAtendimento, tempoDecorrido, horaOuDia } from '~/composables/useAtendimento'
 import type { AtendimentoAberto } from '~/composables/useAtendimento'
+import { ocuparCantoDireito } from '~/composables/useCantoDireito'
 
 /**
  * Fica em app.vue, fora das páginas:
@@ -87,6 +88,10 @@ async function finalizar(a: AtendimentoAberto) {
   }
 }
 
+// O botão do suporte sobe para não cobrir a consulta minimizada.
+const cantoEl = ref<HTMLElement | null>(null)
+ocuparCantoDireito('consulta-minimizada', cantoEl)
+
 function depois(a: AtendimentoAberto) {
   atendimento.adiar(a.id)
 }
@@ -97,6 +102,7 @@ function depois(a: AtendimentoAberto) {
     <!-- Consulta minimizada -->
     <div
       v-if="minimizadas.length"
+      ref="cantoEl"
       class="fixed z-[60] left-3 right-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:left-auto sm:right-5 sm:bottom-5 flex flex-col items-stretch sm:items-end gap-2 sm:max-w-[calc(100vw-2.5rem)] print:hidden"
       aria-label="Consultas em andamento"
     >

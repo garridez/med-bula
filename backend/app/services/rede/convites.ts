@@ -20,7 +20,8 @@ export function tokenComFormato(token: unknown): token is string {
 }
 
 export function linkDoConvite(token: string): string {
-  const base = String(env.get('FRONTEND_URL') ?? '').replace(/\/+$/, '')
+  // FRONTEND_URL aceita lista (CORS); o link usa o primeiro endereço.
+  const base = String(env.get('FRONTEND_URL') ?? '').split(',')[0].trim().replace(/\/+$/, '')
   return `${base}/rede/convite/${token}`
 }
 

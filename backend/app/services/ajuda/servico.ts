@@ -4,6 +4,7 @@ import type User from '#models/user'
 import { limparMensagem } from '#services/integridade/texto'
 import { mdParaTexto } from '#services/ajuda/markdown'
 import { CATEGORIAS, type Papel } from '#services/ajuda/catalogo'
+import { trechosDaLegenda, type Trecho } from '#services/ajuda/legenda'
 
 /**
  * Busca, contexto da conta e registro de perguntas da central de ajuda.
@@ -28,6 +29,8 @@ export interface ArtigoResumo {
   categoria: string
   ordem: number
   temVideo: boolean
+  /** Segundos do vídeo ativo (null sem vídeo ou sem duração). */
+  videoDuracao: number | null
 }
 
 function papelDe(user: User): Papel {
@@ -63,11 +66,13 @@ function linhaArtigo(r: any): ArtigoResumo {
     categoria: r.categoria,
     ordem: Number(r.ordem),
     temVideo: !!r.tem_video,
+    videoDuracao: r.video_duracao == null ? null : Number(r.video_duracao),
   }
 }
 
 const SELECT_ARTIGO = `a.slug, a.titulo, a.resumo, a.categoria, a.ordem,
-  EXISTS (SELECT 1 FROM ajuda_videos v WHERE v.artigo_slug = a.slug AND v.ativo) AS tem_video`
+  EXISTS (SELECT 1 FROM ajuda_videos v WHERE v.artigo_slug = a.slug AND v.ativo) AS tem_video,
+  (SELECT v.duracao_s FROM ajuda_videos v WHERE v.artigo_slug = a.slug AND v.ativo) AS video_duracao`
 
 /** Todos os artigos que o papel enxerga, por categoria e ordem. */
 export async function listarArtigos(papel: Papel): Promise<ArtigoResumo[]> {
@@ -150,6 +155,53 @@ const MOTIVO_FORA: Record<string, string> = {
   modalidade_fechada: 'a modalidade que escolheu está fechada pelo med.bula no momento',
   em_consulta: 'está em consulta agora',
 }
+/** Situação curta de cada item para o cartão "Sua conta agora". */
+const REDE_CURTO: Record<string, string> = {
+  convidado: 'convite aberto',
+  cadastro: 'cadastro incompleto',
+  em_analise: 'em análise',
+  pausado: 'pausado',
+  removido: 'fora da rede',
+}
+const FORA_CURTO: Record<string, string> = {
+  nao_ativo: 'ainda não ativo',
+  desligado: 'recebimento desligado',
+  fora_do_horario: 'fora do horário',
+  termos: 'termos novos para aceitar',
+  sem_chave: 'falta a chave Pix',
+  sem_modalidade: 'falta escolher vídeo ou escrita',
+  modalidade_fechada: 'modalidade fechada',
+  em_consulta: 'em consulta agora',
+}
+
+/**
+ * Um fato da conta, para a tela (aba Início do suporte e a linha "Na sua
+ * conta" da resposta). `artigos` diz em quais respostas o fato aparece.
+ */
+export interface ItemConta {
+  chave: 'senha' | 'crm' | 'documentos' | 'assinatura_dia' | 'rede' | 'pix' | 'plano'
+  rotulo: string
+  valor: string
+  tom: 'ok' | 'atencao' | 'neutro'
+  artigos: string[]
+}
+
+const ARTIGOS_DO_ITEM: Record<ItemConta['chave'], string[]> = {
+  senha: ['esqueci-a-senha', 'configuracoes', 'primeiros-passos'],
+  crm: ['configuracoes', 'entrar-na-rede', 'primeiros-passos'],
+  documentos: ['documentos', 'finalizar-atendimento', 'assinatura-digital'],
+  assinatura_dia: ['assinatura-digital', 'receita', 'receita-controlada', 'atestado', 'pedido-de-exames', 'enviar-documento-whatsapp', 'documentos', 'finalizar-atendimento'],
+  rede: ['entrar-na-rede', 'horarios-da-rede', 'atender-pedido-do-bula', 'teleconsulta', 'recebimentos-da-rede'],
+  pix: ['recebimentos-da-rede', 'entrar-na-rede'],
+  plano: ['configuracoes', 'financeiro', 'primeiros-passos'],
+}
+
+const horaOuData = (v: any) => {
+  if (!v) return ''
+  const d = DateTime.fromJSDate(new Date(v)).setZone('America/Sao_Paulo')
+  return d.hasSame(DateTime.now().setZone('America/Sao_Paulo'), 'day') ? d.toFormat('HH:mm') : d.toFormat("dd/MM 'às' HH:mm")
+}
+
 const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const dataBr = (v: any) => (v ? DateTime.fromJSDate(new Date(v)).setZone('America/Sao_Paulo').toFormat("dd/MM/yyyy 'às' HH:mm") : null)
 
@@ -158,9 +210,18 @@ const dataBr = (v: any) => (v ? DateTime.fromJSDate(new Date(v)).setZone('Americ
  * paciente, sem chave Pix por extenso, sem CPF.
  */
 export async function contextoDaConta(user: User, tokenDeAcesso: any): Promise<string> {
+  return (await contaDoUsuario(user, tokenDeAcesso)).linhas.join('\n')
+}
+
+/** As linhas para a IA e os itens para a tela, na mesma leitura. */
+export async function contaDoUsuario(user: User, tokenDeAcesso: any): Promise<{ linhas: string[]; itens: ItemConta[] }> {
   await user.load('clinic')
   const c: any = user.clinic
   const linhas: string[] = [`Papel: ${PAPEL[user.role] ?? user.role}.`]
+  const itens: ItemConta[] = []
+  const item = (chave: ItemConta['chave'], rotulo: string, valor: string, tom: ItemConta['tom']) =>
+    itens.push({ chave, rotulo, valor, tom, artigos: ARTIGOS_DO_ITEM[chave] })
+  let plano: ItemConta | null = null
   if (c) {
     linhas.push(`Plano da clínica: ${PLANO[c.plan] ?? c.plan}.`)
     const sit = ASSINATURA[c.subscriptionStatus] ?? c.subscriptionStatus
@@ -169,13 +230,32 @@ export async function contextoDaConta(user: User, tokenDeAcesso: any): Promise<s
         c.nextBillingAt && c.subscriptionStatus !== 'cancelled' ? `, próxima cobrança em ${c.nextBillingAt.toFormat('dd/MM/yyyy')}` : ''
       }.`
     )
+    plano = {
+      chave: 'plano',
+      rotulo: 'Assinatura do med.bula',
+      valor: c.subscriptionStatus === 'trial' && c.trialEndsAt ? `em teste até ${c.trialEndsAt.toFormat('dd/MM')}` : sit,
+      tom: c.subscriptionStatus === 'active' || c.subscriptionStatus === 'trial' ? 'ok' : 'atencao',
+      artigos: ARTIGOS_DO_ITEM.plano,
+    }
   }
-  if (user.senhaTemporariaAte) linhas.push('Ainda está com a senha provisória: precisa trocar a senha.')
+  if (user.senhaTemporariaAte) {
+    linhas.push('Ainda está com a senha provisória: precisa trocar a senha.')
+    item('senha', 'Senha', 'provisória, troque a senha', 'atencao')
+  }
 
   if (user.role === 'doctor') {
     linhas.push(`CRM conferido: ${user.crmVerificadoEm ? 'sim' : 'não'}.`)
+    item('crm', user.crm ? `CRM ${user.crm}${user.crmUf ? `/${user.crmUf}` : ''}` : 'CRM', user.crmVerificadoEm ? 'conferido' : 'não conferido', user.crmVerificadoEm ? 'ok' : 'atencao')
     const esp = (user.especialidades ?? []).length > 0 || !!user.generalista
     linhas.push(`Especialidade informada no perfil: ${esp ? 'sim' : 'não'}.`)
+    // Só a contagem: nada do documento nem do paciente.
+    const pendentes = Number(
+      (
+        await db.rawQuery(`SELECT count(*)::int AS n FROM documents WHERE doctor_id = ? AND status = 'awaiting_signature'`, [user.id])
+      ).rows[0]?.n ?? 0
+    )
+    linhas.push(`Documentos aguardando assinatura: ${pendentes}.`)
+    item('documentos', 'Documentos para assinar', pendentes ? `${pendentes} aguardando` : 'nenhum pendente', pendentes ? 'atencao' : 'ok')
     try {
       const { resumo } = await import('#services/signature/autorizacao')
       const a = await resumo(user.id, tokenDeAcesso)
@@ -184,6 +264,7 @@ export async function contextoDaConta(user: User, tokenDeAcesso: any): Promise<s
           ? `Assinatura digital do dia (VIDaaS): ativa até ${dataBr(a.expiraEm)}, ${a.assinaturas} documento(s) assinado(s) nela.`
           : 'Assinatura digital do dia (VIDaaS): não está ativa agora (o próximo documento pede o QR code).'
       )
+      item('assinatura_dia', 'Assinatura do dia', a.ativa ? `ativa até ${horaOuData(a.expiraEm)}` : 'não está ativa', a.ativa ? 'ok' : 'neutro')
     } catch {
       /* sem assinatura configurada: a IA só não sabe */
     }
@@ -205,17 +286,27 @@ export async function contextoDaConta(user: User, tokenDeAcesso: any): Promise<s
             ? 'Chave Pix: em conferência.'
             : 'Chave Pix: não tem chave conferida.'
       )
+      item('pix', 'Chave Pix', e.chaves?.vigente ? 'conferida' : e.chaveEmConferencia ? 'em conferência' : 'sem chave conferida', e.chaves?.vigente ? 'ok' : e.chaveEmConferencia ? 'neutro' : 'atencao')
       const rec = med.recebimento
       if (rec) {
         const modo = rec.modo === 'horarios' ? 'só nos horários que escolheu' : 'o dia todo'
         linhas.push(
           `Recebe pedidos: ${rec.ligado ? `ligado, ${modo}` : 'desligado'}${rec.desligadoMotivo === 'faltou_video' ? ' (foi desligado porque não entrou numa consulta por vídeo que aceitou)' : ''}.`
         )
+        item(
+          'rede',
+          'Pacientes do bula',
+          med.status !== 'ativo' ? (REDE_CURTO[med.status] ?? med.status) : rec.recebendoAgora ? 'recebendo agora' : (FORA_CURTO[rec.motivo] ?? 'sem receber agora'),
+          med.status === 'ativo' && rec.recebendoAgora ? 'ok' : med.status === 'pausado' || med.status === 'removido' ? 'atencao' : 'neutro'
+        )
         linhas.push(
           rec.recebendoAgora
             ? 'Está recebendo pedidos agora.'
             : `Não está recebendo pedidos agora porque ${MOTIVO_FORA[rec.motivo] ?? rec.motivo}${rec.abreEm ? ` (volta a receber em ${dataBr(rec.abreEm)})` : ''}.`
         )
+      }
+      if (!itens.some((i) => i.chave === 'rede')) {
+        item('rede', 'Pacientes do bula', REDE_CURTO[med.status] ?? (med.status === 'ativo' ? 'ativo' : med.status), med.status === 'ativo' ? 'ok' : 'neutro')
       }
       const tot = (
         await db.rawQuery(
@@ -236,9 +327,44 @@ export async function contextoDaConta(user: User, tokenDeAcesso: any): Promise<s
       }
     } else {
       linhas.push('Pacientes do bula (rede): não entrou na rede.')
+      item('rede', 'Pacientes do bula', 'não entrou na rede', 'neutro')
     }
   }
-  return linhas.join('\n')
+  if (plano) itens.push(plano)
+  const ordem: ItemConta['chave'][] = ['senha', 'assinatura_dia', 'documentos', 'crm', 'rede', 'pix', 'plano']
+  itens.sort((a, b) => ordem.indexOf(a.chave) - ordem.indexOf(b.chave))
+  return { linhas, itens }
+}
+
+/**
+ * O fato da conta que acompanha a resposta: o primeiro item ligado ao vídeo
+ * mostrado ou, sem vídeo, ao artigo mais útil da resposta.
+ */
+export function itemDaResposta(itens: ItemConta[], slugs: string[]): ItemConta | null {
+  for (const s of slugs) {
+    // O item em que o artigo aparece mais à frente da lista é o mais ligado a ele.
+    let melhor: ItemConta | null = null
+    for (const i of itens) {
+      const pos = i.artigos.indexOf(s)
+      if (pos >= 0 && (!melhor || pos < melhor.artigos.indexOf(s))) melhor = i
+    }
+    if (melhor) return melhor
+  }
+  return null
+}
+
+/** Trechos (frases com o segundo em que começam) dos vídeos ativos destes artigos. */
+export async function trechosDosVideos(slugs: string[]): Promise<Map<string, { duracao: number | null; trechos: Trecho[] }>> {
+  const m = new Map<string, { duracao: number | null; trechos: Trecho[] }>()
+  if (!slugs.length) return m
+  const r = await db.rawQuery(`SELECT artigo_slug, duracao_s, legenda_vtt FROM ajuda_videos WHERE ativo AND artigo_slug = ANY(?)`, [slugs])
+  const porSlug = new Map<string, any>(r.rows.map((v: any) => [v.artigo_slug, v]))
+  // Na ordem da busca: o vídeo do artigo mais próximo da pergunta vai primeiro para a IA.
+  for (const s of slugs) {
+    const v = porSlug.get(s)
+    if (v) m.set(s, { duracao: v.duracao_s == null ? null : Number(v.duracao_s), trechos: trechosDaLegenda(v.legenda_vtt) })
+  }
+  return m
 }
 
 // ------------------------------------------------------------- perguntas

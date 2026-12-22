@@ -135,6 +135,7 @@ router
         // ---- Central de ajuda (qualquer papel; nada de paciente) ----
         const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
         router.get('/ajuda/artigos', [AjudaController, 'artigos'])
+        router.get('/ajuda/conta', [AjudaController, 'conta'])
         router.get('/ajuda/artigos/:slug', [AjudaController, 'artigo']).where('slug', SLUG)
         router.get('/ajuda/artigos/:slug/video', [AjudaController, 'video']).where('slug', SLUG)
         router.post('/ajuda/artigos/:slug/avaliar', [AjudaController, 'avaliarArtigo']).where('slug', SLUG)

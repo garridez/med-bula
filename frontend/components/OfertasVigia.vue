@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAuthStore } from '~/stores/auth'
 import { quemDaOferta, reais, ROTULO_MODALIDADE_REDE, type OfertaMedico } from '~/composables/useRede'
+import { ocuparCantoDireito } from '~/composables/useCantoDireito'
 
 /**
  * Fica em app.vue: pedido do bula aberto para o médico aparece num cartão no
@@ -73,6 +74,10 @@ async function recusar(o: OfertaMedico) {
     ocupado.value = false
   }
 }
+
+// O botão do suporte sobe para não cobrir o pedido.
+const cantoEl = ref<HTMLElement | null>(null)
+ocuparCantoDireito('oferta-do-bula', cantoEl)
 </script>
 
 <template>
@@ -84,6 +89,7 @@ async function recusar(o: OfertaMedico) {
   >
     <div
       v-if="primeira"
+      ref="cantoEl"
       class="fixed z-40 bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 sm:w-[360px] rounded-2xl bg-white border border-slate-200 shadow-soft-lg p-4 space-y-3"
       role="alertdialog"
       aria-live="assertive"

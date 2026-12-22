@@ -17,3 +17,6 @@ Para mudar o valor, toque no preço na lista e edite ali mesmo.
 Na hora de agendar, ao escolher o convênio em **Tipo de atendimento**, o valor já vem preenchido. O preço particular fica no perfil do médico, em **Configurações**.
 
 > No Consultório, o próprio médico cuida dos convênios. No plano Clínica, o administrador.
+
+## Roteiro do vídeo
+Para cadastrar um convênio, abra Convênios e toque em Adicionar convênio. Escreva o nome, escolha o médico e o valor por consulta, e toque em Adicionar. Para mudar o valor, toque no preço na lista e edite ali mesmo. Na hora de agendar, ao escolher o convênio, o valor já vem preenchido.

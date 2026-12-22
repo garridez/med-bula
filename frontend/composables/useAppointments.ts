@@ -41,6 +41,8 @@ export interface Appointment {
   copayAmount: number | null
   paymentStatus: PaymentStatus
   paymentMethod: string | null
+  /** 'bula' quando veio de um pedido do bula.com.br. */
+  origin?: string | null
   reminderSent: boolean
   /** Tempos do atendimento, postos pelo servidor. */
   atendimentoIniciadoEm?: string | null

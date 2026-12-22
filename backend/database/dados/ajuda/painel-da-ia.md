@@ -30,3 +30,6 @@ No campo **Pergunte sobre este paciente**, pergunte o que está no prontuário (
 > A IA apoia, a decisão é sua. Nada entra no prontuário sem você aceitar, e a consulta finalizada não recebe sugestões.
 
 Veja também: [Ouvir com IA](/ajuda/ouvir-com-ia) e [CID-10 na Avaliação](/ajuda/cid10-na-avaliacao).
+
+## Roteiro do vídeo
+Na consulta, a coluna da direita tem a aba IA. Resumir o histórico lê as consultas anteriores e mostra o que lembrar antes de atender, com a fonte de cada ponto. Sugerir para este registro propõe texto e CID. Cada sugestão só entra se você aceitar. E no campo de pergunta, você pergunta sobre o prontuário do paciente, e a resposta diz de onde veio. A decisão é sempre sua.

@@ -1385,7 +1385,7 @@ definePageMeta({ layout: false })
           <span v-else-if="recordSaved && record" class="font-semibold text-emerald-700">Prontuário salvo</span>
         </span>
         <AssinaturaAtiva />
-        <AjudaBotao />
+        <AjudaBotao topo />
         <button
           v-if="auth.isDoctor && !encerrada"
           type="button"

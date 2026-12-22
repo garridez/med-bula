@@ -467,7 +467,7 @@ const statusBadge = (s: string) => {
                     {{ p.patient?.fullName ?? '-' }}
                   </td>
                   <td class="px-4 py-2.5 text-slate-600">
-                    {{ p.insurance?.name ?? 'Particular' }}
+                    {{ p.origin === 'bula' ? 'bula.com.br' : (p.insurance?.name ?? 'Particular') }}
                   </td>
                   <td class="px-4 py-2.5 text-slate-900 whitespace-nowrap">
                     {{ p.price != null ? fmtBRL(Number(p.price)) : '-' }}

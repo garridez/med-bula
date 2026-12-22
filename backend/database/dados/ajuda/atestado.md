@@ -28,3 +28,6 @@ O atestado sai assinado digitalmente e o paciente recebe pelo WhatsApp ou pelo Q
 O atestado avulso não fica ligado a uma consulta, mas aparece na aba **Documentos** do paciente como qualquer outro.
 
 Veja também: [CID-10 na Avaliação](/ajuda/cid10-na-avaliacao).
+
+## Roteiro do vídeo
+Para emitir um atestado na consulta, abra a aba Atestado. Preencha os dias de afastamento, que são obrigatórios. O motivo e as observações são opcionais. Em CID-10, toque para usar o CID da avaliação, ou busque outro código. O CID só entra com a autorização do paciente. Toque em Emitir atestado e assine com o seu certificado. Para um atestado sem consulta, abra o paciente e use Emitir documento.

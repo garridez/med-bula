@@ -28,3 +28,6 @@ Quando o envio automático não está disponível, ou o WhatsApp recusou, a jane
 - **Copiar mensagem** ou **Copiar** (o link) para colar onde quiser.
 
 > Confira o **Telefone (WhatsApp)** no cadastro do paciente: é para ele que o documento vai.
+
+## Roteiro do vídeo
+Depois de assinar a receita, o pedido de exames ou o atestado, toque em Enviar, no cartão do documento. O documento vai para o WhatsApp do cadastro do paciente. Ele abre o link e confirma com os quatro últimos dígitos do telefone. O cartão mostra a situação: enviado, entregue ou lido. Enviado ainda não quer dizer que chegou. Se não chegar, aparece o motivo e o botão Reenviar. Você também pode mandar a mensagem pronta pelo seu WhatsApp.

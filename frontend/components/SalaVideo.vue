@@ -2,6 +2,7 @@
 import { useAuthStore } from '~/stores/auth'
 import { useConexaoSala } from '~/composables/useConexaoSala'
 import { useSalaMedico, type SalaMedico } from '~/composables/useSala'
+import { ocuparCantoDireito } from '~/composables/useCantoDireito'
 import type { FonteDeAudio } from '~/composables/useEscuta'
 import { misturarAudio } from '~/utils/misturarAudio'
 import { corEnvio, envioFalhou, rotuloEnvio } from '~/utils/envioWhatsapp'
@@ -252,12 +253,19 @@ const tempo = computed(() => {
   const s = conexao.segundos.value
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 })
+
+// O botão do suporte sobe para não cobrir a chamada.
+const pilulaEl = ref<HTMLElement | null>(null)
+const salaEl = ref<HTMLElement | null>(null)
+ocuparCantoDireito('sala-pilula', pilulaEl)
+ocuparCantoDireito('sala-video', salaEl)
 </script>
 
 <template>
   <!-- Recolhida: só a pílula -->
   <button
     v-if="recolhida"
+    ref="pilulaEl"
     type="button"
     class="fixed z-40 bottom-4 right-4 flex items-center gap-2 rounded-full bg-marinho-900 text-white px-4 h-11 text-[13.5px] font-bold shadow-soft-lg"
     @click="recolhida = false"
@@ -269,6 +277,7 @@ const tempo = computed(() => {
   <!-- v-show, não v-if: recolhida, a chamada continua tocando o som do paciente. -->
   <section
     v-show="!recolhida"
+    ref="salaEl"
     class="fixed z-40 bottom-2 left-2 right-2 sm:left-auto sm:bottom-4 sm:right-4 rounded-2xl bg-white border border-slate-200 shadow-soft-lg overflow-hidden flex flex-col"
     :class="tamanho === 'grande' ? 'sm:w-[640px]' : 'sm:w-[380px]'"
     aria-label="Sala de vídeo da teleconsulta"

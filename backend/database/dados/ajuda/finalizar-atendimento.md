@@ -28,3 +28,6 @@ Prontuário finalizado não se edita nem se apaga (CFM 1.821/2007). Para corrigi
 ## Consulta do Pacientes do bula
 
 Na teleconsulta que veio do bula, o fim é diferente: você escolhe **Resolvido por vídeo** ou **Precisa de consulta presencial**. Veja [Atender um pedido do bula](/ajuda/atender-pedido-do-bula).
+
+## Roteiro do vídeo
+Quando terminar, toque em Finalizar atendimento, no topo da consulta. Se a IA estava ouvindo, o primeiro toque encerra a escuta e completa o SOAP. Revise e toque de novo. Confirme. A consulta passa para realizada, e o prontuário fica na ficha do paciente. Prontuário finalizado não se edita. Para corrigir, abra a consulta pelo histórico e registre um adendo, com data, hora e o seu nome.

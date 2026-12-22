@@ -280,6 +280,42 @@ async function main() {
   r = await chamar('POST', `/api/ajuda/perguntas/${pSem}/suporte`, med.token)
   ck('suporte: e-mail pronto para contato@bula.com.br', r.status === 200 && r.body.data.email === 'contato@bula.com.br' && r.body.data.corpo.includes('cor do sistema') && r.body.data.corpo.includes('Dra. Ajuda Teste'), msg(r))
   ck('suporte: marca a pergunta', !!(await um(`SELECT escalada_em FROM ajuda_perguntas WHERE id = $1`, [pSem])).escalada_em)
+  r = await chamar('POST', `/api/ajuda/perguntas/${pSem}/suporte`, med.token, { relato: 'Marquei e pediu de novo. CPF 123.456.789-09' })
+  ck('suporte leva o relato limpo', r.status === 200 && r.body.data.corpo.includes('O que aconteceu: Marquei e pediu de novo.') && !r.body.data.corpo.includes('123.456'), r.body.data?.corpo)
+  ck('suporte leva a situação da conta', r.body.data.corpo.includes('Situação da conta:') && r.body.data.corpo.includes('- Documentos para assinar: nenhum pendente'), r.body.data?.corpo)
+  r = await chamar('POST', `/api/ajuda/perguntas/${pSem}/suporte`, med.token, { relato: 'x'.repeat(1300) })
+  ck('relato grande demais: 422', r.status === 422)
+  ck('relato não fica guardado', !(await um(`SELECT pergunta, resposta FROM ajuda_perguntas WHERE id = $1`, [pSem])).pergunta.includes('Marquei'))
+
+  console.log('\n== situação da conta ==')
+  r = await chamar('GET', '/api/ajuda/conta', med.token)
+  let itens = r.body.data?.itens ?? []
+  const it = (c: string) => itens.find((i) => i.chave === c)
+  ck('conta do médico: documentos, CRM, rede e plano', r.status === 200 && !!it('documentos') && !!it('crm') && !!it('rede') && !!it('plano'), JSON.stringify(itens))
+  ck('nada pendente para assinar', it('documentos')?.valor === 'nenhum pendente' && it('documentos')?.tom === 'ok')
+  ck('fora da rede', it('rede')?.valor === 'não entrou na rede')
+  ck('itens não carregam a lista de artigos nem dado sensível', itens.every((i) => !('artigos' in i)) && !/Pix|•/.test(JSON.stringify(itens)))
+  const pac = await um(`SELECT id, clinic_id FROM patients WHERE full_name = 'Paciente Zebedeu Quintanilha'`)
+  await q(
+    `INSERT INTO documents (clinic_id, patient_id, doctor_id, type, payload, status, created_at, updated_at)
+     VALUES ($1, $2, $3, 'medical_certificate', '{}', 'awaiting_signature', now(), now()), ($1, $2, $3, 'prescription', '{}', 'awaiting_signature', now(), now()),
+            ($1, $2, $3, 'prescription', '{}', 'signed', now(), now())`,
+    [pac.clinic_id, pac.id, med.id]
+  )
+  r = await chamar('GET', '/api/ajuda/conta', med.token)
+  itens = r.body.data.itens
+  ck('dois aguardando assinatura (o assinado não conta)', it('documentos')?.valor === '2 aguardando' && it('documentos')?.tom === 'atencao', JSON.stringify(it('documentos')))
+  r = await chamar('GET', '/api/ajuda/conta', outro.token)
+  ck('o do outro médico não conta', r.body.data.itens.find((i) => i.chave === 'documentos')?.valor === 'nenhum pendente')
+  r = await chamar('POST', '/api/ajuda/perguntar', med.token, { pergunta: 'onde vejo os documentos que emiti?' })
+  enviado = (await ia('/_ajuda')).usuario
+  ck('IA recebe a contagem de pendentes', enviado.includes('Documentos aguardando assinatura: 2.'))
+  ck('IA não recebe o paciente do documento', !/Zebedeu|Quintanilha/.test(enviado))
+  ck('resposta sobre documentos traz a linha da conta', r.body.data.situacao === 'respondida' && r.body.data.conta?.chave === 'documentos' && r.body.data.conta?.valor === '2 aguardando', JSON.stringify(r.body.data.conta))
+  r = await chamar('GET', '/api/ajuda/conta', admin.token)
+  ck('administrador não tem CRM nem documentos', r.status === 200 && !r.body.data.itens.some((i) => i.chave === 'crm' || i.chave === 'documentos') && r.body.data.itens.some((i) => i.chave === 'plano'), JSON.stringify(r.body.data.itens))
+  r = await chamar('GET', '/api/ajuda/conta', null)
+  ck('conta sem login: 401', r.status === 401)
 
   r = await chamar('POST', '/api/ajuda/artigos/atestado/avaliar', med.token, { util: true })
   r = await chamar('POST', '/api/ajuda/artigos/atestado/avaliar', med.token, { util: true })
@@ -372,10 +408,46 @@ async function main() {
   ck('link vencido: 403', f.status === 403)
   r = await chamar('GET', '/api/ajuda/artigos/cid10-na-avaliacao', med.token)
   ck('artigo mostra que tem vídeo com legenda', r.body.data.temVideo === true && r.body.data.video?.legenda === true)
+
+  console.log('\n== vídeo e momento certo na resposta ==')
+  r = await chamar('GET', '/api/ajuda/artigos/cid10-na-avaliacao/video', med.token)
+  const tr = r.body.data.trechos ?? []
+  ck('vídeo vem com os trechos da legenda', tr.length >= 5 && tr[0].inicio === 2.2 && tr[0].texto.startsWith('Neste tutorial'), JSON.stringify(tr.slice(0, 2)))
+  ck('trecho fecha a frase (junta "Por exemplo:" com a fala seguinte)', tr.every((t) => /[.!?…]["'”)»]*$/.test(t.texto) || t === tr[tr.length - 1]) && tr.some((t) => t.texto.startsWith('Por exemplo:') && t.texto.length > 14))
+  r = await chamar('GET', '/api/ajuda/artigos', med.token)
+  ck('índice traz a duração do vídeo', Math.abs((r.body.data.artigos.find((a) => a.slug === 'cid10-na-avaliacao')?.videoDuracao ?? 0) - 51.4) < 1)
+
+  r = await chamar('POST', '/api/ajuda/perguntar', med.token, { pergunta: 'como troco o cid errado na avaliação?' })
+  enviado = (await ia('/_ajuda')).usuario
+  ck('IA recebeu a transcrição com os tempos', enviado.includes('### Vídeo de cid10-na-avaliacao') && enviado.includes('[9.6s, 0:09] No bloco Avaliação'), enviado.split('## VÍDEOS')[1]?.slice(0, 300))
+  let vd = r.body.data.video
+  ck('resposta traz o vídeo do passo', vd?.slug === 'cid10-na-avaliacao' && !!vd?.titulo && Math.abs(vd.duracao - 51.4) < 1, JSON.stringify(vd))
+  ck('...no começo da frase que a IA apontou (9,9 s encosta em 9,6 s)', vd?.inicio === 9.6, String(vd?.inicio))
+  ck('...com o texto que está tocando ali', vd?.trecho?.startsWith('No bloco Avaliação'), vd?.trecho)
+  ck('CID não tem fato da conta ligado: sem linha da conta', r.body.data.conta === null, JSON.stringify(r.body.data.conta))
+
+  r = await chamar('POST', '/api/ajuda/perguntar', med.token, { pergunta: 'SEMVIDEO como troco o cid errado?' })
+  ck('IA sem vídeo: vem o vídeo do primeiro artigo citado, do começo', r.body.data.video?.slug === 'cid10-na-avaliacao' && r.body.data.video.inicio === 0, JSON.stringify(r.body.data.video))
+  r = await chamar('POST', '/api/ajuda/perguntar', med.token, { pergunta: 'VIDEOINVENTA como troco o cid errado?' })
+  ck('vídeo inventado pela IA cai fora (fica o do artigo, do começo)', r.body.data.video?.slug === 'cid10-na-avaliacao' && r.body.data.video.inicio === 0, JSON.stringify(r.body.data.video))
+  r = await chamar('POST', '/api/ajuda/perguntar', med.token, { pergunta: 'INICIOFORA como troco o cid errado?' })
+  ck('segundo depois do fim do vídeo vira o começo', r.body.data.video?.inicio === 0, JSON.stringify(r.body.data.video))
+  r = await chamar('POST', '/api/ajuda/perguntar', med.token, { pergunta: 'Qual a dose de amoxicilina?' })
+  ck('fora do escopo não mostra vídeo nem conta', r.body.data.video === null && r.body.data.conta === null)
+  r = await chamar('POST', '/api/ajuda/perguntar', med.token, { pergunta: 'SEMRESPOSTA cor do sistema' })
+  ck('sem resposta não mostra vídeo', r.body.data.video === null)
+  r = await chamar('POST', '/api/ajuda/perguntar', admin.token, { pergunta: 'como troco o cid errado?' })
+  ck('quem não enxerga o artigo não recebe o vídeo dele', r.body.data.video?.slug !== 'cid10-na-avaliacao', JSON.stringify(r.body.data.video))
+  enviado = (await ia('/_ajuda')).usuario
+  ck('...nem a transcrição', !enviado.includes('Vídeo de cid10-na-avaliacao'))
   r = await enviar('/api/admin/ajuda/videos/cid10-na-avaliacao', ADM, { video: { nome: 'v.mp4', dados: mp4, tipo: 'video/mp4' } })
   ck('trocar o vídeo', r.status === 200)
   const vids = await q(`SELECT ativo, substituido_em FROM ajuda_videos WHERE artigo_slug = 'cid10-na-avaliacao' ORDER BY id`)
   ck('o anterior fica guardado e inativo, um ativo só', vids.rows.length === 2 && !vids.rows[0].ativo && !!vids.rows[0].substituido_em && vids.rows[1].ativo)
+  r = await chamar('GET', '/api/admin/integridade', ADM)
+  ck('vídeo sem legenda aparece na integridade', r.body.data.pendencias.find((p) => p.id === 'ajuda:sem_legenda')?.quantidade === 1, JSON.stringify(r.body.data.pendencias.find((p) => p.id === 'ajuda:sem_legenda')))
+  r = await chamar('POST', '/api/ajuda/perguntar', med.token, { pergunta: 'como troco o cid errado?' })
+  ck('sem legenda: o vídeo vem do começo, sem frase', r.body.data.video?.slug === 'cid10-na-avaliacao' && r.body.data.video.inicio === 0 && r.body.data.video.trecho === null, JSON.stringify(r.body.data.video))
   f = await fetch(`${API}${url}`)
   ck('link antigo continua valendo até vencer (mesmo arquivo)', f.status === 200)
   r = await chamar('DELETE', '/api/admin/ajuda/videos/cid10-na-avaliacao', ADM)

@@ -120,7 +120,10 @@ export default class ReportsController {
     const byMethodMap = new Map<string, MethodAgg>()
     for (const a of rows) {
       if (a.payment_status !== 'paid') continue
-      const m = a.payment_method ?? 'unknown'
+      // Pix e cartão marcados à mão entram na mesma linha do Pix e do cartão
+      // automáticos (o bula paga por Pix): senão aparecem duas linhas "Pix".
+      const bruto = a.payment_method ?? 'unknown'
+      const m = bruto === 'pix_manual' ? 'pix' : bruto === 'card_manual' ? 'card' : bruto
       const cur = byMethodMap.get(m) ?? { count: 0, total: 0 }
       cur.count++
       // Pra "recebido em mãos" usamos o copay; mas se for null (legacy)
