@@ -13,8 +13,11 @@ const props = withDefaults(
     jaTem?: string[]
     autofocus?: boolean
     rotulo?: string
+    /** `campo`: do tamanho dos campos de formulário (atestado, ficha). */
+    tamanho?: 'pequeno' | 'campo'
+    id?: string
   }>(),
-  { placeholder: 'Buscar CID por nome ou código', jaTem: () => [], autofocus: false, rotulo: 'Buscar CID-10' }
+  { placeholder: 'Buscar CID por nome ou código', jaTem: () => [], autofocus: false, rotulo: 'Buscar CID-10', tamanho: 'pequeno', id: undefined }
 )
 const emit = defineEmits<{ escolher: [item: ItemCid]; fechar: [] }>()
 
@@ -28,6 +31,11 @@ const buscando = ref(false)
 const semResultado = ref(false)
 const pos = reactive({ top: 0, left: 0, width: 320, acima: false })
 const id = `cid-${Math.random().toString(36).slice(2, 8)}`
+const classeCampo = computed(() =>
+  props.tamanho === 'campo'
+    ? 'input'
+    : 'h-8 w-full rounded-lg border border-slate-300 px-2.5 text-[13px] focus:outline-none focus:ring-2 focus:ring-bula-200'
+)
 
 let espera: ReturnType<typeof setTimeout> | null = null
 let pedido = 0
@@ -136,8 +144,9 @@ defineExpose({ focar: () => campo.value?.focus() })
       :aria-expanded="aberto"
       :aria-controls="id"
       :aria-activedescendant="aberto && resultados[marcado] ? `${id}-${marcado}` : undefined"
+      :id="props.id"
       :placeholder="placeholder"
-      class="h-8 w-full rounded-lg border border-slate-300 px-2.5 text-[13px] focus:outline-none focus:ring-2 focus:ring-bula-200"
+      :class="classeCampo"
       data-busca-cid
       @keydown="teclar"
       @focus="aoEntrar"

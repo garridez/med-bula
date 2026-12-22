@@ -1610,21 +1610,8 @@ definePageMeta({ layout: false })
                     <CampoNumero v-model="certificate.daysOff" :inteiros="3" :max="365" placeholder="1" class="input" />
                   </div>
                   <div>
-                    <label class="label">CID-10 (opcional)</label>
-                    <input v-model="certificate.cid" v-mask="'cid'" type="text" placeholder="CID-10" class="input uppercase" />
-                    <div v-if="reg.cids.value.length" class="mt-1.5 flex flex-wrap gap-1.5" data-atestado-cids>
-                      <button
-                        v-for="c in reg.cids.value"
-                        :key="c.code"
-                        type="button"
-                        class="chip"
-                        :class="certificate.cid === c.code ? 'bg-marinho-900 text-white' : ''"
-                        :title="c.description"
-                        @click="certificate.cid = certificate.cid === c.code ? '' : c.code"
-                      >
-                        {{ certificate.cid === c.code ? `${c.code} no atestado` : `Usar ${c.code} da avaliação` }}
-                      </button>
-                    </div>
+                    <label class="label" for="atestado-cid">CID-10 (opcional)</label>
+                    <CampoCid id="atestado-cid" v-model="certificate.cid" :sugeridos="reg.cids.value" />
                   </div>
                 </div>
                 <div>

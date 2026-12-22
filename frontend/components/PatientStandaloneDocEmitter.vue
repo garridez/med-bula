@@ -241,14 +241,8 @@ async function emitCertificate() {
           />
         </div>
         <div>
-          <label class="label">CID-10 (opcional)</label>
-          <input
-            v-model="certificate.cid"
-            v-mask="'cid'"
-            type="text"
-            placeholder="CID-10"
-            class="input uppercase"
-          />
+          <label class="label" for="avulso-cid">CID-10 (opcional)</label>
+          <CampoCid id="avulso-cid" v-model="certificate.cid" />
         </div>
       </div>
       <div>
