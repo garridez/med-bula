@@ -12,6 +12,7 @@ import { urlApiSncr, ambienteSncr } from '#services/sncr/sncr_client'
 import { cfmConfigurado, consultarCfm } from '#services/crm/cfm_client'
 import { mascararChave } from '#services/integridade/ambiente'
 import { registrarFalha, limparMensagem, type ServicoExterno } from '#services/integridade/falhas'
+import { FONTES_CEP } from '#services/cep/busca'
 
 /**
  * Verificação ao vivo das conexões (tela /admin/integridade).
@@ -291,6 +292,34 @@ async function verCfm(): Promise<Corpo> {
   return res(r.transitorio ? 'aviso' : 'erro', limparMensagem(r.mensagem, 160), [`Código ${r.codigo}`])
 }
 
+// ------------------------------------------------------------------- CEP
+// Só leitura: o CEP da Praça da Sé nas duas fontes. Fora não trava nada (o
+// endereço continua sendo digitado à mão), por isso o pior caso é aviso.
+async function verCep(): Promise<Corpo> {
+  const fontes = [
+    { nome: 'ViaCEP', url: `${FONTES_CEP.viacep()}/ws/01001000/json/`, cidade: (j: any) => j?.localidade },
+    { nome: 'BrasilAPI', url: `${FONTES_CEP.brasilapi()}/api/cep/v2/01001000`, cidade: (j: any) => j?.city },
+  ]
+  // As duas ao mesmo tempo: cada uma tem 8 s, a verificação inteira tem 12.
+  const r = await Promise.all(
+    fontes.map(async (f) => {
+      try {
+        const x = await chamar(f.url)
+        if (x.status === 200 && String(f.cidade(x.json) ?? '').toLowerCase() === 'são paulo') return { f, ok: true, d: `${f.nome}: ok` }
+        return { f, ok: false, d: `${f.nome}: HTTP ${x.status}${x.status === 200 ? ', sem a cidade esperada' : ''}` }
+      } catch (e: any) {
+        return { f, ok: false, d: `${f.nome}: ${erroDeRede(e)}` }
+      }
+    })
+  )
+  const detalhes = r.map((x) => x.d)
+  const fora = r.filter((x) => !x.ok).map((x) => x.f.nome)
+  if (!fora.length) return res('ok', 'ViaCEP e BrasilAPI respondem.', detalhes)
+  if (fora.length === 1)
+    return res('aviso', fora[0] === 'ViaCEP' ? 'ViaCEP fora: a busca de CEP usa a BrasilAPI.' : 'BrasilAPI fora: sem reserva se o ViaCEP cair.', detalhes)
+  return res('aviso', 'Busca de CEP fora: os formulários pedem o endereço digitado.', detalhes)
+}
+
 // ------------------------------------------------------------------ TURN
 async function verTurn(): Promise<Corpo> {
   const base = String(env.get('TURN_WORKER_URL') ?? '').trim().replace(/\/+$/, '')
@@ -311,6 +340,7 @@ const VERIFICACOES: { id: string; servico: ServicoExterno; nome: string; fn: () 
   { id: 'sncr', servico: 'sncr', nome: 'SNCR (Anvisa)', fn: verSncr },
   { id: 'cfm', servico: 'cfm', nome: 'CFM', fn: verCfm, soManual: true },
   { id: 'turn', servico: 'turn', nome: 'Vídeo (TURN)', fn: verTurn },
+  { id: 'cep', servico: 'cep', nome: 'Busca de CEP', fn: verCep },
 ]
 
 async function rodarUma(v: (typeof VERIFICACOES)[number]): Promise<Verificacao> {

@@ -1,5 +1,5 @@
 /**
- * VIDaaS, CFM, SNCR e Worker do TURN, falsos, para o teste da tela de
+ * VIDaaS, CFM, SNCR, Worker do TURN e as duas fontes de CEP, falsos, para o teste da tela de
  * integridade (SÓ TESTE).
  *
  *   npx tsx scripts/integracoes_falsas.ts 5597
@@ -16,6 +16,13 @@
  *     POST /vidaas/v0/oauth/token                code "codigo-demo" → access_token (expires_in = lifetime pedido)
  *     POST /vidaas/v0/oauth/signature            devolve o próprio PDF como "assinado" (não é assinatura de verdade)
  *
+ *   CEP_VIACEP_URL=http://127.0.0.1:5597/viacep      GET /viacep/ws/:cep/json/
+ *   CEP_BRASILAPI_URL=http://127.0.0.1:5597/brasilapi GET /brasilapi/api/cep/v2/:cep
+ *     Três CEPs: 30130010 (rua em BH), 36400000 (CEP geral de Conselheiro Lafaiete,
+ *     sem rua nem bairro) e 01001000 (Praça da Sé, a verificação da integridade).
+ *     Outro CEP: não existe (ViaCEP {"erro": true}, BrasilAPI 404).
+ *
+ *   POST /_cep { viacep, brasilapi }  'ok' | 'fora' (500) | 'lento' (5 s) para cada fonte
  *   POST /_vidaas { redirects }    troca os endereços de retorno cadastrados
  *   POST /_turn { turn }           a saúde do Worker diz turn true ou false
  *   GET  /_estado                  quantas chamadas cada um recebeu
@@ -25,6 +32,12 @@ import http from 'node:http'
 const porta = Number(process.argv[2] || 5597)
 let redirects = ['http://127.0.0.1:3399/api/signature/callback']
 let turn = true
+const cepModo: Record<string, string> = { viacep: 'ok', brasilapi: 'ok' }
+const CEPS: Record<string, { rua: string; bairro: string; cidade: string; uf: string; ibge: string }> = {
+  '30130010': { rua: 'Avenida Afonso Pena', bairro: 'Centro', cidade: 'Belo Horizonte', uf: 'MG', ibge: '3106200' },
+  '36400000': { rua: '', bairro: '', cidade: 'Conselheiro Lafaiete', uf: 'MG', ibge: '3118304' },
+  '01001000': { rua: 'Praça da Sé', bairro: 'Sé', cidade: 'São Paulo', uf: 'SP', ibge: '3550308' },
+}
 const lifetimes = new Map<string, number>()
 const estado: Record<string, number> = {}
 
@@ -44,6 +57,31 @@ http
       if (req.method === 'POST' && url === '/_vidaas') {
         redirects = JSON.parse(bruto || '{}').redirects ?? redirects
         return responder(res, 200, { ok: true })
+      }
+      if (req.method === 'POST' && url === '/_cep') {
+        Object.assign(cepModo, JSON.parse(bruto || '{}'))
+        return responder(res, 200, { ok: true, cepModo })
+      }
+      const mCep = /^\/(viacep)\/ws\/(\d{8})\/json\/?$|^\/(brasilapi)\/api\/cep\/v2\/(\d{8})$/.exec(url)
+      if (req.method === 'GET' && mCep) {
+        const fonte = mCep[1] ?? mCep[3]
+        const cep = mCep[2] ?? mCep[4]
+        conta(fonte)
+        const responderCep = () => {
+          if (cepModo[fonte] === 'fora') return responder(res, 500, { erro: 'fora' })
+          const c = CEPS[cep]
+          if (fonte === 'viacep') {
+            if (!c) return responder(res, 200, { erro: 'true' })
+            return responder(res, 200, {
+              cep: `${cep.slice(0, 5)}-${cep.slice(5)}`, logradouro: c.rua, complemento: '', unidade: '', bairro: c.bairro,
+              localidade: c.cidade, uf: c.uf, estado: '', regiao: '', ibge: c.ibge, gia: '', ddd: '31', siafi: '',
+            })
+          }
+          if (!c) return responder(res, 404, { name: 'CepPromiseError', message: 'Todos os serviços de CEP retornaram erro.', type: 'service_error' })
+          return responder(res, 200, { cep, state: c.uf, city: c.cidade, neighborhood: c.bairro || null, street: c.rua || null, service: 'falsa' })
+        }
+        if (cepModo[fonte] === 'lento') return void setTimeout(responderCep, 5000)
+        return responderCep()
       }
       if (req.method === 'POST' && url === '/_turn') {
         turn = !!JSON.parse(bruto || '{}').turn

@@ -31,6 +31,7 @@ export type Grupo =
   | 'sncr'
   | 'cfm'
   | 'sala'
+  | 'cep'
   | 'rede'
   | 'acesso'
   | 'interna'
@@ -46,6 +47,7 @@ export const GRUPOS: Record<Grupo, string> = {
   sncr: 'Receita controlada (SNCR)',
   cfm: 'Consulta de CRM (CFM)',
   sala: 'Vídeo',
+  cep: 'Busca de CEP',
   rede: 'Rede bula',
   acesso: 'Primeiro acesso',
   interna: 'Só para teste',
@@ -145,6 +147,8 @@ export const CATALOGO: Variavel[] = [
   V('CFM_WS_URL', 'cfm', 'texto', 'Endereço do web service, só para teste.'),
 
   V('TURN_WORKER_URL', 'sala', 'texto', 'Worker da Cloudflare que entrega o TURN. Vazio: só STUN.'),
+  V('CEP_VIACEP_URL', 'cep', 'texto', 'Primeira fonte do endereço pelo CEP. Só muda em teste.', 'https://viacep.com.br'),
+  V('CEP_BRASILAPI_URL', 'cep', 'texto', 'Segunda fonte, quando o ViaCEP cai ou demora. Só muda em teste.', 'https://brasilapi.com.br'),
   V('CONVITE_HORARIO', 'rede', 'texto', 'Janela do convite em massa, horas de Brasília.', '8-21'),
 
   V('SUPER_ADMIN_EMAIL', 'acesso', 'texto', 'E-mail do primeiro super admin.'),

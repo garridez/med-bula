@@ -303,14 +303,7 @@ async function resetPassword() {
 
       <!-- Endereço -->
       <div>
-        <label class="label">Endereço</label>
-        <input
-          v-model="form.address"
-          type="text"
-          maxlength="300"
-          class="input"
-          :disabled="loading"
-        />
+        <CampoEndereco v-model="form.address" com-cidade placeholder="Rua, número, bairro, cidade/UF" :disabled="loading" />
       </div>
 
       <!-- ===== Campos exclusivos de médico ===== -->

@@ -180,7 +180,8 @@ async function main() {
   ck('rodou: 200', r.status === 200, msg(r))
   let rod = r.body.data
   const estados = Object.fromEntries((rod.resultado ?? []).map((x: any) => [x.id, x.estado]))
-  ck('nove verificações na manual', rod.resultado?.length === 9, JSON.stringify(estados))
+  ck('dez verificações na manual (CEP entrou em 23/12)', rod.resultado?.length === 10, JSON.stringify(estados))
+  ck('busca de CEP ok', estados.cep === 'ok', JSON.stringify(estados))
   ck('banco ok, sem migration pendente', verif(rod, 'banco')?.estado === 'ok', verif(rod, 'banco')?.mensagem)
   ck('arquivos ok', verif(rod, 'arquivos')?.estado === 'ok', verif(rod, 'arquivos')?.mensagem)
   ck('WhatsApp ok, modelos aprovados', verif(rod, 'whatsapp')?.estado === 'ok', JSON.stringify(verif(rod, 'whatsapp')))

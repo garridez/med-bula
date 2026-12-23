@@ -361,8 +361,7 @@ function navTo(id: number) {
               </div>
             </div>
             <div>
-              <label class="label">Endereço</label>
-              <input v-model="createForm.clinic.address" type="text" maxlength="300" class="input" />
+              <CampoEndereco v-model="createForm.clinic.address" com-cidade :espaco="3" placeholder="Rua, número, bairro, cidade/UF" />
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>

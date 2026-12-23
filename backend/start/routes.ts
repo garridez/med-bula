@@ -3,6 +3,7 @@ import { middleware } from './kernel.js'
 
 const AuthController = () => import('#controllers/auth_controller')
 const PatientsController = () => import('#controllers/patients_controller')
+const CepController = () => import('#controllers/cep_controller')
 const GanchosController = () => import('#controllers/ganchos_controller')
 const AppointmentsController = () => import('#controllers/appointments_controller')
 const ClinicsController = () => import('#controllers/clinics_controller')
@@ -312,6 +313,7 @@ router
           .use(middleware.role(['doctor', 'admin', 'super_admin']))
 
         // ---- Pacientes (médico + secretária) ----
+        router.get('/cep/:cep', [CepController, 'show'])
         router.get('/patients', [PatientsController, 'index'])
         router.get('/patients/:id', [PatientsController, 'show'])
         router.post('/patients', [PatientsController, 'store'])

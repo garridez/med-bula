@@ -224,14 +224,7 @@ onMounted(load)
             />
           </div>
           <div class="md:col-span-2">
-            <label class="label">Endereço</label>
-            <input
-              v-model="profile.address"
-              type="text"
-              maxlength="300"
-              class="input"
-              placeholder="Rua, número, bairro, cidade/UF"
-            />
+            <CampoEndereco v-model="profile.address" com-cidade quebra="md" placeholder="Rua, número, bairro, cidade/UF" />
           </div>
 
           <template v-if="showProfessionalFields">
@@ -344,8 +337,7 @@ onMounted(load)
             />
           </div>
           <div class="md:col-span-2">
-            <label class="label">Endereço</label>
-            <input v-model="clinic.address" type="text" maxlength="300" class="input" />
+            <CampoEndereco v-model="clinic.address" com-cidade quebra="md" placeholder="Rua, número, bairro, cidade/UF" />
           </div>
         </div>
 

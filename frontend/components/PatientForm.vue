@@ -12,8 +12,13 @@ const emit = defineEmits<{
   submit: []
 }>()
 
+// Várias mudanças no mesmo instante (o CEP preenche endereço, cidade e UF de
+// uma vez) somam: o prop só chega atualizado no próximo ciclo.
+let pendente: Partial<PatientInput> | null = null
 function set<K extends keyof PatientInput>(key: K, value: PatientInput[K]) {
-  emit('update:modelValue', { ...props.modelValue, [key]: value })
+  if (!pendente) nextTick(() => (pendente = null))
+  pendente = { ...(pendente ?? {}), [key]: value }
+  emit('update:modelValue', { ...props.modelValue, ...pendente })
 }
 
 const cpfInput = computed({
@@ -183,35 +188,21 @@ const avisoNascimento = computed(() =>
       </div>
     </div>
 
-    <!-- Endereço: vai impresso na receita controlada (Notificação de Receita e Controle Especial) -->
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <div class="sm:col-span-2">
-        <label class="label">Endereço (rua, número e bairro)</label>
-        <input
-          :value="modelValue.address ?? ''"
-          @input="set('address', ($event.target as HTMLInputElement).value || null)"
-          type="text"
-          maxlength="300"
-          autocomplete="off"
-          placeholder="Rua das Flores, 120, Centro"
-          class="input"
-          :disabled="loading"
-        />
-      </div>
-      <div>
-        <label class="label">CEP</label>
-        <input
-          :value="modelValue.zipcode ?? ''"
-          @input="set('zipcode', ($event.target as HTMLInputElement).value || null)"
-          v-mask="'cep'"
-          type="text"
-          inputmode="numeric"
-          placeholder="00000-000"
-          class="input"
-          :disabled="loading"
-        />
-      </div>
-    </div>
+    <!-- Endereço: vai impresso na receita controlada (Notificação de Receita e Controle Especial).
+         O CEP vem primeiro e preenche rua, bairro, cidade e UF. -->
+    <CampoEndereco
+      :model-value="modelValue.address"
+      :cep="modelValue.zipcode ?? null"
+      :cidade="modelValue.city ?? null"
+      :uf="modelValue.state ?? null"
+      rotulo="Endereço (rua, número e bairro)"
+      placeholder="Rua das Flores, 120, Centro"
+      :disabled="loading"
+      @update:model-value="set('address', $event)"
+      @update:cep="set('zipcode', $event)"
+      @update:cidade="set('city', $event)"
+      @update:uf="set('state', $event)"
+    />
 
     <!-- Cidade + UF -->
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">

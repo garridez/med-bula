@@ -216,8 +216,7 @@ const fmtDate = (iso: string | null) =>
               </p>
             </div>
             <div class="sm:col-span-2">
-              <label class="label">Endereço</label>
-              <input v-model="editForm.address" type="text" maxlength="300" class="input" />
+              <CampoEndereco v-model="editForm.address" com-cidade placeholder="Rua, número, bairro, cidade/UF" />
             </div>
             <div>
               <label class="label">Mensalidade (R$)</label>

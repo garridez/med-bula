@@ -67,6 +67,14 @@ export default await Env.create(new URL('../', import.meta.url), {
   CONVITE_HORARIO: Env.schema.string.optional(),
   /** Worker da Cloudflare que entrega credenciais de TURN (vídeo). Vazio = só STUN. */
   TURN_WORKER_URL: Env.schema.string.optional(),
+
+  /*
+  |----------------------------------------------------------
+  | Endereço pelo CEP (ViaCEP e, se cair, BrasilAPI). Só para teste.
+  |----------------------------------------------------------
+  */
+  CEP_VIACEP_URL: Env.schema.string.optional(),
+  CEP_BRASILAPI_URL: Env.schema.string.optional(),
   // Teto de envios por clínica em 24 h (o número também manda o OTP do bula).
   WHATSAPP_LIMITE_CLINICA_DIA: Env.schema.number.optional(),
   // Conta do WhatsApp Business (WABA), só para a tela de integridade conferir os

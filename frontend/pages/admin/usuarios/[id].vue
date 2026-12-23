@@ -356,14 +356,7 @@ function resumoDetalhes(acao: string, d: Record<string, any>): string {
               </label>
             </div>
             <div class="sm:col-span-2">
-              <label class="label">Endereço do consultório</label>
-              <input
-                v-model="form.address"
-                type="text"
-                maxlength="300"
-                placeholder="Rua, número, bairro, cidade/UF"
-                class="input"
-              />
+              <CampoEndereco v-model="form.address" com-cidade rotulo="Endereço do consultório" placeholder="Rua, número, bairro, cidade/UF" />
               <p class="text-[11px] text-slate-500 mt-1">Vai impresso na receita controlada.</p>
             </div>
           </div>
