@@ -296,7 +296,7 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
           <div class="flex items-center gap-2">
             <span class="selo">IA</span>
             <h2 class="text-[14px] font-extrabold text-slate-900 flex-1">Ouvir a consulta</h2>
-            <span v-if="escuta.ativa" class="flex items-center gap-1.5 text-[12.5px] font-bold tabular-nums" :class="escuta.estado === 'ouvindo' ? 'text-red-700' : 'text-slate-600'">
+            <span v-if="escuta.ativa" class="flex items-center gap-1.5 text-[12.5px] font-bold tabular-nums" :class="escuta.estado === 'ouvindo' ? 'text-red-700' : 'text-slate-600'" data-escuta-estado :data-estado="escuta.estado" :data-modo="escuta.modo">
               <span class="w-2 h-2 rounded-full" :class="escuta.estado === 'ouvindo' ? 'bg-red-600 animate-pulse' : 'bg-slate-400'" aria-hidden="true" />
               {{ escuta.estado === 'ouvindo' ? (escuta.modo === 'vivo' ? 'Ao vivo' : 'Ouvindo') : 'Em pausa' }} · {{ relogioEscuta }}
             </span>
@@ -349,7 +349,7 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
               <button type="button" class="botao flex-1 bg-marinho-900 text-white hover:bg-marinho-800" @click="organizarEscuta()">Encerrar e organizar no SOAP</button>
             </div>
             <button type="button" class="text-[12.5px] font-bold text-slate-600 hover:text-slate-900" @click="descartarEscuta">Parar e descartar o que foi ouvido</button>
-            <p v-if="escuta.trechosPerdidos" class="text-[12px] leading-snug text-amber-800">
+            <p v-if="escuta.trechosPerdidos" class="text-[12px] leading-snug text-amber-800" data-escuta-perdidos>
               {{ escuta.trechosPerdidos === 1 ? '1 trecho não foi entendido' : `${escuta.trechosPerdidos} trechos não foram entendidos` }} por falha de conexão ou da IA. Confira o registro.
             </p>
           </template>

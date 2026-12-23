@@ -1,5 +1,34 @@
 import { useMedicalRecords, type MedicalRecord, type PatchRegistro, type CampoSoap, type Cid } from '~/composables/useMedicalRecords'
-import { mensagemErro } from '~/utils/erros'
+import { mensagemErro, erroTransitorio, esperar } from '~/utils/erros'
+
+/**
+ * Salvamentos de telas que já saíram com o servidor fora (deploy, rede): seguem
+ * tentando enquanto a aba estiver aberta. A próxima tela da mesma consulta
+ * espera o envio terminar antes de ler o registro, para não mostrar texto velho
+ * e o envio atrasado não passar por cima do que for escrito depois.
+ */
+const enviosDeTelasQueSairam = new Map<number, Promise<boolean>>()
+
+export async function esperarProntuarioPendente(appointmentId: number): Promise<void> {
+  const p = enviosDeTelasQueSairam.get(appointmentId)
+  if (p) await p.catch(() => false)
+}
+
+if (import.meta.client) {
+  // Fechar a aba com salvamento atrasado perde o texto: o navegador pergunta.
+  window.addEventListener('beforeunload', (ev) => {
+    if (!enviosDeTelasQueSairam.size) return
+    ev.preventDefault()
+    ev.returnValue = ''
+  })
+}
+
+/**
+ * Espera entre as tentativas quando o servidor está fora: 1 s, 2 s, 4 s e depois
+ * a cada 5 s. Um deploy fica fora de 20 a 60 s; com teto de 5 s o texto sobe
+ * logo que ele volta, e o custo é um PATCH pequeno a cada 5 s.
+ */
+const espera = (n: number) => Math.min(5_000, 1000 * 2 ** n)
 
 /**
  * Estado do registro da consulta e o salvamento por bloco.
@@ -25,6 +54,12 @@ export function useProntuarioRegistro(appointmentId: () => number) {
   const salvando = ref(false)
   const salvo = ref(true)
   const erro = ref<string | null>(null)
+  /** O último envio não chegou ao servidor (fora do ar ou sem rede): o texto está aqui e o envio se repete sozinho. */
+  const semServidor = ref(false)
+  let tentativasSemServidor = 0
+  let timerNovaTentativa: ReturnType<typeof setTimeout> | null = null
+  /** A tela já saiu: quem repete o envio é o laço do onBeforeUnmount, com o id certo. */
+  let saiu = false
   /** Consulta encerrada sem registro: a tela também não escreve. */
   const bloqueado = ref(false)
   const travado = computed(() => bloqueado.value || !!record.value?.finalizadoEm)
@@ -103,7 +138,7 @@ export function useProntuarioRegistro(appointmentId: () => number) {
     agendar()
   }
 
-  async function enviar(): Promise<boolean> {
+  async function enviar(id: number = appointmentId()): Promise<boolean> {
     if (travado.value || !haPendencia()) {
       salvo.value = !haPendencia()
       return true
@@ -142,9 +177,11 @@ export function useProntuarioRegistro(appointmentId: () => number) {
     salvando.value = true
     erro.value = null
     try {
-      const res = await api.patch(appointmentId(), body)
+      const res = await api.patch(id, body)
       record.value = res.data
       salvo.value = !haPendencia()
+      if (semServidor.value) semServidor.value = false
+      tentativasSemServidor = 0
       return true
     } catch (e: any) {
       if (e?.data?.code === 'PRONTUARIO_FINALIZADO') {
@@ -164,11 +201,37 @@ export function useProntuarioRegistro(appointmentId: () => number) {
       lote.blocos.forEach((id) => sujo.blocos.add(id))
       sujo.cids = sujo.cids || lote.cids
       sujo.modelo = sujo.modelo || lote.modelo
+      if (erroTransitorio(e)) {
+        // Servidor reiniciando ou rede fora: o texto fica aqui e o envio se repete
+        // sozinho. Avisa uma vez só, não a cada tentativa.
+        if (!semServidor.value) erro.value = 'Sem conexão com o servidor agora. O texto continua aqui e é salvo sozinho assim que ele voltar.'
+        semServidor.value = true
+        agendarNovaTentativa()
+        return false
+      }
+      // Erro de verdade (o servidor respondeu e recusou): sai do "Aguardando conexão"
+      // e o envio de fundo para.
+      semServidor.value = false
       erro.value = mensagemErro(e, 'Não foi possível salvar o prontuário. Confira a conexão.')
       return false
     } finally {
       salvando.value = false
     }
+  }
+
+  function agendarNovaTentativa() {
+    // Já saiu da tela: quem repete é o envio de fundo.
+    if (saiu) return seguirNoFundo(idAoSair ?? appointmentId())
+    if (timerNovaTentativa) clearTimeout(timerNovaTentativa)
+    timerNovaTentativa = setTimeout(() => {
+      timerNovaTentativa = null
+      if (haPendencia()) void salvar()
+    }, espera(tentativasSemServidor++))
+  }
+
+  /** A rede voltou: tenta na hora, sem esperar a próxima rodada. */
+  function aoVoltarRede() {
+    if (semServidor.value && haPendencia()) void salvar()
   }
 
   /** Salva já o que estiver pendente. Chamadas simultâneas esperam a que está em curso. */
@@ -197,9 +260,64 @@ export function useProntuarioRegistro(appointmentId: () => number) {
     }
   }
 
+  // Fechar ou recarregar a aba com texto ainda não salvo: o navegador pergunta.
+  function aoFecharAba(ev: BeforeUnloadEvent) {
+    if (!haPendencia() && !salvando.value) return
+    ev.preventDefault()
+    ev.returnValue = ''
+  }
+  if (import.meta.client) {
+    onMounted(() => {
+      window.addEventListener('online', aoVoltarRede)
+      window.addEventListener('beforeunload', aoFecharAba)
+    })
+  }
+
+  /** A consulta desta tela no momento em que ela saiu (a rota já pode ser outra). */
+  let idAoSair: number | null = null
   onBeforeUnmount(() => {
+    idAoSair = appointmentId()
+    saiu = true
     if (timer) clearTimeout(timer)
+    if (timerNovaTentativa) clearTimeout(timerNovaTentativa)
+    window.removeEventListener('online', aoVoltarRede)
+    window.removeEventListener('beforeunload', aoFecharAba)
+    // Saiu da tela (Minimizar, menu) com texto não salvo, ou com um envio ainda
+    // no ar (o da própria saída): o envio segue tentando sozinho, para a
+    // consulta certa, enquanto a aba estiver aberta.
+    if (travado.value || (!haPendencia() && !emCurso)) return
+    seguirNoFundo(idAoSair)
   })
+
+  /**
+   * Envio de fundo de uma tela que já saiu. Fica registrado por consulta, para a
+   * tela reaberta esperar por ele antes de ler o registro do banco. Uma vez só
+   * por tela: as falhas dentro dele não abrem outro.
+   */
+  let noFundo: Promise<boolean> | null = null
+  function seguirNoFundo(id: number) {
+    if (noFundo) return
+    const anterior = enviosDeTelasQueSairam.get(id) ?? Promise.resolve(true)
+    const envio = anterior
+      .catch(() => false)
+      .then(async () => {
+        for (let n = 0; n < 240; n++) {
+          while (emCurso) await emCurso
+          if (!haPendencia()) return true
+          const ok = await enviar(id)
+          if (ok && !haPendencia()) return true
+          // Erro de verdade (sem permissão, consulta finalizada): não adianta repetir.
+          if (!ok && !semServidor.value) return false
+          await esperar(espera(Math.min(n, 4)))
+        }
+        return !haPendencia()
+      })
+    noFundo = envio
+    enviosDeTelasQueSairam.set(id, envio)
+    void envio.finally(() => {
+      if (enviosDeTelasQueSairam.get(id) === envio) enviosDeTelasQueSairam.delete(id)
+    })
+  }
 
   return {
     record,
@@ -211,6 +329,7 @@ export function useProntuarioRegistro(appointmentId: () => number) {
     salvando,
     salvo,
     erro,
+    semServidor,
     travado,
     bloqueado,
     carregar,

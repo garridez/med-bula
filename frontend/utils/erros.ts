@@ -20,3 +20,21 @@ export function mensagemErro(e: any, padrao = 'Não foi possível salvar. Tente 
   if (typeof d?.message === 'string' && d.message) return d.message
   return padrao
 }
+
+/**
+ * Falha de passagem: rede caiu, servidor reiniciando (deploy do med.bula),
+ * proxy ou Cloudflare sem o servidor do outro lado. Vale tentar de novo
+ * sozinho, sem perder o que está na tela.
+ *
+ * Resposta com `code` veio do próprio med.bula de propósito (IA desligada,
+ * limite, consulta encerrada): não é de passagem, mesmo sendo 503.
+ */
+const STATUS_DE_PASSAGEM = new Set([408, 425, 502, 503, 504, 520, 521, 522, 523, 524, 530])
+export function erroTransitorio(e: any): boolean {
+  if (e?.data && typeof e.data === 'object' && typeof e.data.code === 'string') return false
+  const status: number | undefined = e?.status ?? e?.statusCode ?? e?.response?.status
+  if (!status) return true
+  return STATUS_DE_PASSAGEM.has(Number(status))
+}
+
+export const esperar = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms))

@@ -1,5 +1,5 @@
 import { useApi } from '~/composables/useApi'
-import { mensagemErro } from '~/utils/erros'
+import { mensagemErro, erroTransitorio, esperar } from '~/utils/erros'
 import { ligarMotorVivo, vivoDisponivel, type MotorVivo, type TurnoVivo } from '~/utils/escutaVivo'
 
 /**
@@ -11,6 +11,10 @@ import { ligarMotorVivo, vivoDisponivel, type MotorVivo, type TurnoVivo } from '
  *    conversa, e cada trecho volta transcrito.
  * Se o modo ao vivo não abrir ou cair, a escuta segue sozinha por trechos,
  * sem perder o que já foi entendido.
+ *
+ * Servidor fora (deploy do med.bula, rede caída): nenhum dos dois modos para.
+ * O som com voz fica na memória da aba e vai quando ele volta (até 5 min por
+ * trechos, 2 min no ao vivo).
  *
  * Travas:
  *  - Só começa depois de o médico confirmar o consentimento do paciente (o
@@ -39,6 +43,8 @@ interface SessaoEscuta {
 }
 
 const CHAVE_MICROFONE = 'mb_microfone'
+/** Por trechos, com o servidor fora: até quanto tempo um trecho espera para ser enviado. */
+const ESPERA_MAXIMA_MS = 5 * 60_000
 /** Modo por trechos: volume (RMS) acima disto conta como voz; abaixo, por mais de PAUSA_MS, como pausa. */
 const LIMIAR_VOZ = 0.012
 const PAUSA_MS = 700
@@ -83,6 +89,8 @@ export function useEscuta(consultaId: () => number) {
   const ativa = computed(() => estado.value === 'ouvindo' || estado.value === 'pausada')
 
   let sessao: SessaoEscuta | null = null
+  /** Tamanho dos trechos da última sessão: vale enquanto a sessão de reserva não abre. */
+  let ultimaSessao: SessaoEscuta | null = null
   let fluxo: MediaStream | null = null
   let relogio: ReturnType<typeof setInterval> | null = null
   let ultimoTique = 0
@@ -102,6 +110,15 @@ export function useEscuta(consultaId: () => number) {
   let amostras: Float32Array | null = null
   let gravador: MediaRecorder | null = null
   let fila: Promise<void> = Promise.resolve()
+  /**
+   * Cada escuta ligada ganha um número novo. O que ficou na fila (ou esperando a
+   * sessão de reserva) de uma escuta que já acabou nunca vai para a seguinte.
+   */
+  let geracao = 0
+  /** Encerrando: até quando a fila ainda tenta mandar o que ficou com o servidor fora. */
+  let prazoFila = Infinity
+  /** "Parar e descartar": o que está na fila não é mais enviado. */
+  let jogarFora = false
   let inicioDoTrecho = 0
   let teveVoz = false
   let ultimaVoz = 0
@@ -200,46 +217,98 @@ export function useEscuta(consultaId: () => number) {
     publicar()
   }
 
-  /** O ao vivo não abriu ou caiu: a escuta segue por trechos, com o que já foi entendido. */
+  /**
+   * O ao vivo não abriu ou caiu: a escuta segue por trechos, com o que já foi
+   * entendido. A gravação recomeça na hora; os trechos esperam a sessão nova
+   * (com o servidor fora, ela é pedida de novo até ele voltar).
+   */
   async function cairParaTrechos() {
     recolherMotorVivo()
     if (morta || !fluxo) return
-    try {
-      const res = await api.post<{ data: SessaoEscuta }>(`/api/ia/consultas/${consultaId()}/escuta`, { consentimento: true, reserva: true })
-      sessao = res.data
-    } catch (e: any) {
-      return interromper(e)
-    }
-    if (morta) return
+    if (sessao) ultimaSessao = sessao
+    sessao = null
     modo.value = 'trechos'
     aviso.value = 'O texto ao vivo não está disponível agora. A escuta segue normalmente, com o texto aparecendo a cada pausa.'
     if (estado.value === 'ouvindo' || estado.value === 'pedindo') ligarTrechos()
+    const inicio = Date.now()
+    const g = geracao
+    // A escuta acabou (ou outra começou) enquanto a reserva era pedida: para aqui.
+    const acabou = () => morta || g !== geracao || estado.value === 'parada' || estado.value === 'encerrando'
+    for (let n = 0; ; n++) {
+      if (acabou()) return
+      try {
+        const res = await api.post<{ data: SessaoEscuta }>(`/api/ia/consultas/${consultaId()}/escuta`, { consentimento: true, reserva: true })
+        if (acabou()) return
+        sessao = res.data
+        ultimaSessao = res.data
+        aviso.value = 'O texto ao vivo não está disponível agora. A escuta segue normalmente, com o texto aparecendo a cada pausa.'
+        return
+      } catch (e: any) {
+        if (acabou()) return
+        if (!erroTransitorio(e) || Date.now() - inicio > ESPERA_MAXIMA_MS) return interromper(e)
+        aviso.value = 'Sem conexão com o servidor. A escuta continua gravando aqui e envia o que ouviu assim que ele voltar.'
+        await esperar(Math.min(10_000, 1000 * 2 ** Math.min(n, 4)))
+      }
+    }
+  }
+
+  /** A sessão de reserva ainda está sendo aberta: o trecho espera por ela (só a desta escuta). */
+  async function sessaoParaEnviar(limite: number, g: number): Promise<SessaoEscuta | null> {
+    while (!sessao && !morta && !jogarFora && g === geracao && Date.now() < Math.min(limite, prazoFila) && estado.value !== 'parada') await esperar(500)
+    return g === geracao ? sessao : null
   }
 
   // ------------------------------------------------------------ trechos
   /** Envia um trecho; os envios andam em fila para o texto sair na ordem. */
   function enviarTrecho(blob: Blob, duracaoS: number) {
-    const s = sessao
-    if (!s || blob.size < 600) return
+    if (blob.size < 600) return
+    // Sem sessão só quando o ao vivo acabou de cair e a de reserva está abrindo.
+    if (!sessao && !ultimaSessao) return
+    const gravadoEm = Date.now()
+    // A sessão é a da hora da gravação; vazia só enquanto a reserva abre.
+    const naGravacao = sessao
+    const g = geracao
     fila = fila.then(async () => {
-      try {
-        const res = await api.post<{ data: { texto: string } }>(
-          `/api/ia/escutas/${s.id}/audio?segundos=${Math.max(1, Math.round(duracaoS))}`,
-          blob,
-          { headers: { 'content-type': blob.type || tipoDeGravacao() } }
-        )
-        const t = res.data.texto.trim()
-        if (t) {
-          fixas = [...fixas, t]
-          publicar()
-        }
-      } catch (e: any) {
-        const codigo = e?.data?.code
-        if (codigo === 'ESCUTA_LIMITE' || codigo === 'ESCUTA_ENCERRADA' || codigo === 'PRONTUARIO_FINALIZADO' || codigo === 'IA_DESLIGADA') {
-          // Só interrompe se a escuta em curso ainda é esta.
-          if (sessao?.id === s.id) interromper(e)
-        } else {
+      if (jogarFora || g !== geracao) return
+      const limite = gravadoEm + ESPERA_MAXIMA_MS
+      const s = naGravacao ?? (await sessaoParaEnviar(limite, g))
+      if (jogarFora || g !== geracao) return
+      if (!s) {
+        if (!morta) trechosPerdidos.value++
+        return
+      }
+      for (let n = 0; ; n++) {
+        if (jogarFora || g !== geracao) return
+        try {
+          const res = await api.post<{ data: { texto: string } }>(
+            `/api/ia/escutas/${s.id}/audio?segundos=${Math.max(1, Math.round(duracaoS))}`,
+            blob,
+            { headers: { 'content-type': blob.type || tipoDeGravacao() } }
+          )
+          const t = res.data.texto.trim()
+          if (t) {
+            fixas = [...fixas, t]
+            publicar()
+          }
+          if (aviso.value?.startsWith('Sem conexão com o servidor')) aviso.value = null
+          return
+        } catch (e: any) {
+          const codigo = e?.data?.code
+          if (codigo === 'ESCUTA_LIMITE' || codigo === 'ESCUTA_ENCERRADA' || codigo === 'PRONTUARIO_FINALIZADO' || codigo === 'IA_DESLIGADA') {
+            // Só interrompe se a escuta em curso ainda é esta.
+            if (sessao?.id === s.id) interromper(e)
+            return
+          }
+          // Servidor reiniciando ou rede fora: o trecho espera e vai de novo, na ordem.
+          // Encerrando, espera pouco: o médico não fica preso no botão.
+          const ate = Math.min(limite, prazoFila)
+          if (erroTransitorio(e) && !morta && Date.now() < ate) {
+            if (estado.value !== 'parada') aviso.value = 'Sem conexão com o servidor. A escuta continua gravando aqui e envia o que ouviu assim que ele voltar.'
+            await esperar(Math.max(250, Math.min(10_000, 1000 * 2 ** Math.min(n, 4), ate - Date.now())))
+            continue
+          }
           trechosPerdidos.value++
+          return
         }
       }
     })
@@ -319,12 +388,14 @@ export function useEscuta(consultaId: () => number) {
       teveVoz = true
       ultimaVoz = agora
     }
-    if (!sessao || !gravador) return
+    // Sem sessão (a de reserva abrindo): os trechos seguem o tamanho da última.
+    const cfg = sessao ?? ultimaSessao
+    if (!cfg || !gravador) return
     const duracao = (agora - inicioDoTrecho) / 1000
     const emPausa = agora - ultimaVoz >= PAUSA_MS
-    if (duracao >= sessao.trechoMaxS || (duracao >= sessao.trechoMinS && teveVoz && emPausa)) fecharTrecho(true)
+    if (duracao >= cfg.trechoMaxS || (duracao >= cfg.trechoMinS && teveVoz && emPausa)) fecharTrecho(true)
     // Trecho longo só de silêncio: recomeça sem enviar.
-    else if (duracao >= sessao.trechoMinS && !teveVoz && duracao >= sessao.trechoMaxS / 2) fecharTrecho(true)
+    else if (duracao >= cfg.trechoMinS && !teveVoz && duracao >= cfg.trechoMaxS / 2) fecharTrecho(true)
   }
 
   function desligarMotores() {
@@ -390,6 +461,9 @@ export function useEscuta(consultaId: () => number) {
       return false
     }
     estado.value = 'pedindo'
+    geracao++
+    prazoFila = Infinity
+    jogarFora = false
     const desistir = (mensagem: string | null) => {
       desligarMotores()
       soltarMicrofone()
@@ -412,6 +486,7 @@ export function useEscuta(consultaId: () => number) {
         opcoes.automatica ? { consentimento: true, automatica: true } : { consentimento: true }
       )
       sessao = res.data
+      ultimaSessao = res.data
     } catch (e: any) {
       return desistir(mensagemErro(e, 'Não foi possível ligar a escuta.'))
     }
@@ -538,6 +613,8 @@ export function useEscuta(consultaId: () => number) {
     if (vivo) await vivo.parar()
     // No modo por trechos o último trecho entra na fila no onstop do gravador, logo depois do stop().
     await new Promise((r) => setTimeout(r, 150))
+    // Com o servidor fora, a fila tenta por mais 15 s; o que não for vira "não entendido".
+    prazoFila = Date.now() + 15_000
     await fila
     if (s) {
       try {
@@ -567,6 +644,7 @@ export function useEscuta(consultaId: () => number) {
 
   /** Para tudo e joga fora o que foi entendido. */
   async function descartar() {
+    jogarFora = true
     await encerrar()
     limpar()
   }

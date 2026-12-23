@@ -5,11 +5,15 @@
 | A verdade de cada prazo e de cada pagamento fica no banco e na consulta à
 | Efí; este laço só pergunta e termina o que ficou no meio: cob paga sem
 | webhook, cob vencida, devolução e envio ao médico pendentes, conferência do
-| dia. Um laço por processo, sem sobreposição. Mantenha UMA réplica do backend
-| (o mesmo vale para a escuta ao vivo); com mais, as travas do banco seguram o
-| dinheiro, mas as chamadas à Efí dobram.
+| dia. Um laço por processo, sem sobreposição.
+|
+| Dois backends ao mesmo tempo (troca sem queda no deploy): só o líder roda
+| (trava do Postgres em app/services/lider.ts); o outro assume quando o
+| antigo sai. As travas do banco continuam segurando o dinheiro.
 */
+import app from '@adonisjs/core/services/app'
 import logger from '@adonisjs/core/services/logger'
+import { vezDoLider, baterLaco, largarLideranca } from '#services/lider'
 import { varrerDinheiro } from '#services/dinheiro/varredor'
 import { varrerPedidos } from '#services/paciente/pedidos'
 import { limparSalas } from '#services/sala/sala'
@@ -19,6 +23,7 @@ import { intervaloAutomatico, rodarVerificacoes } from '#services/integridade/ve
 
 const INTERVALO_MS = Number(process.env.DINHEIRO_VARREDOR_MS) >= 500 ? Number(process.env.DINHEIRO_VARREDOR_MS) : 20_000
 let rodando = false
+let saindo = false
 let ultimaLimpezaSalas = 0
 // Verificação automática das conexões (tela /admin/integridade): a primeira
 // 2 min depois do boot, depois a cada INTEGRIDADE_AUTO_MIN (30 em produção).
@@ -26,9 +31,11 @@ const bootEm = Date.now()
 let ultimaVerificacao = 0
 
 const laco = setInterval(async () => {
-  if (rodando) return
+  if (rodando || saindo) return
   rodando = true
   try {
+    if (!(await vezDoLider())) return
+    await baterLaco('dinheiro')
     // Prazos do pedido que não envolvem dinheiro (oferta vencida, rascunho
     // parado, limpeza de 30 dias). Etapa 4.
     await varrerPedidos().catch((e: any) => {
@@ -64,3 +71,12 @@ const laco = setInterval(async () => {
   }
 }, INTERVALO_MS)
 laco.unref()
+
+// Deploy: o processo que sai termina a volta em curso e solta a trava, para o
+// novo assumir na hora (sem esperar a conexão da trava cair).
+app.terminating(async () => {
+  saindo = true
+  clearInterval(laco)
+  for (let i = 0; i < 100 && rodando; i++) await new Promise((r) => setTimeout(r, 100))
+  await largarLideranca()
+})

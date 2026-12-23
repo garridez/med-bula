@@ -45,6 +45,9 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
+    # Deploy: o processo que sai termina os pedidos em curso, a volta do laço
+    # do dinheiro e solta a trava dos laços (app/services/lider.ts) antes de morrer.
+    stop_grace_period: 30s
     environment:
       # Magic var: faz o Coolify criar o domínio e apontar o proxy pra 3333.
       - SERVICE_FQDN_BACKEND_3333
@@ -165,7 +168,8 @@ services:
       # substitui o anterior: chaves exclusivas do med.bula, nunca as do bula.
       # Webhook: URL pública do backend; o segredo (24+ caracteres) vem de
       # med-bula/efi#webhook_segredo. IP de onde a Efí chama.
-      # Cadastrar em /admin/rede > Dinheiro > Efí e teste. Manter UMA réplica.
+      # Cadastrar em /admin/rede > Dinheiro > Efí e teste. Duas réplicas ao mesmo
+      # tempo (só na troca sem queda do deploy): só a que segura a trava roda o varredor.
       - EFI_CHAVE_RECEBEDORA=${EFI_CHAVE_RECEBEDORA:-}
       - EFI_WEBHOOK_URL_BASE=${SERVICE_URL_BACKEND}
       - EFI_WEBHOOK_SEGREDO=${EFI_WEBHOOK_SEGREDO:-}
@@ -184,7 +188,8 @@ services:
       # Escuta da consulta pelo microfone (usa a mesma chave). O áudio não é
       # guardado. Teto em minutos de escuta por médico por dia.
       # Ao vivo ou por trechos se escolhe no painel do dono (/admin/ia), sem deploy.
-      # A sessão ao vivo mora na memória do backend: manter UMA réplica.
+      # A sessão ao vivo mora na memória do backend. No deploy, a tela guarda o som e
+      # reabre a sessão no backend novo (ou segue por trechos): a escuta não para.
       - IA_VIVO_MODEL=${IA_VIVO_MODEL:-}
       - IA_ESCUTA_PARCIAL_S=${IA_ESCUTA_PARCIAL_S:-12}
       - IA_TRANSCRICAO_MODEL=${IA_TRANSCRICAO_MODEL:-}
@@ -208,6 +213,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     restart: unless-stopped
+    stop_grace_period: 20s
     environment:
       # Magic var: domínio público do app.
       - SERVICE_FQDN_FRONTEND_3000

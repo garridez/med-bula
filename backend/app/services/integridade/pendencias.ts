@@ -17,7 +17,7 @@ import { TERMOS_VERSAO } from '#services/rede/termos'
  * Só contagens e ids internos: nada de nome, telefone ou conteúdo clínico.
  */
 
-export type Area = 'whatsapp' | 'bula' | 'efi' | 'sncr' | 'vidaas' | 'ia' | 'rede' | 'tabelas' | 'ajuda'
+export type Area = 'whatsapp' | 'bula' | 'efi' | 'sncr' | 'vidaas' | 'ia' | 'rede' | 'tabelas' | 'ajuda' | 'sistema'
 
 export interface Pendencia {
   id: string
@@ -260,6 +260,17 @@ export async function listarPendencias(): Promise<Pendencia[]> {
     quantidade: tabelas.tuss === 0 ? 1 : 0, detalhe: 'Roda no boot: node ace tuss:importar. Veja o log do deploy.' })
 
   // ------------------------------------------------- central de ajuda
+  // Laços (dinheiro, pedidos, limpezas): com dois backends no deploy, só o
+  // líder roda e grava a batida. Ninguém batendo há 2 min = dinheiro parado.
+  const lac = await contar(
+    `SELECT (SELECT count(*) FROM lacos_batidas WHERE nome = 'dinheiro' AND batida_em < now() - interval '2 minutes')::int AS parado,
+            (SELECT instancia FROM lacos_batidas WHERE nome = 'dinheiro') AS instancia,
+            (SELECT to_char(batida_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM HH24:MI:SS') FROM lacos_batidas WHERE nome = 'dinheiro') AS quando`
+  )
+  add({ id: 'sistema:lacos_parados', area: 'sistema', nivel: 'erro', titulo: 'Laço do dinheiro e dos pedidos parado há mais de 2 minutos',
+    // Sem batida nenhuma com o processo de pé há mais de 2 min: o laço nunca rodou.
+    quantidade: Number(lac.parado ?? 0) || (lac.quando == null && process.uptime() > 120 ? 1 : 0),
+    detalhe: `Última volta ${lac.quando ?? 'nunca'}${lac.instancia ? `, no processo ${lac.instancia}` : ''}. Cobrança paga sem aviso, envio ao médico e prazos dos pedidos esperam. Veja o log do backend ("[lider]").` })
   const aj = await contar(
     `SELECT (SELECT count(*) FROM ajuda_artigos WHERE ativo)::int AS artigos,
             (SELECT count(*) FROM ajuda_artigos a WHERE a.ativo AND a.narracao IS NOT NULL

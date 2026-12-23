@@ -3,7 +3,7 @@ import { useApi } from '~/composables/useApi'
 import { useAuthStore } from '~/stores/auth'
 import { useSignature } from '~/composables/useSignature'
 import { useMedicalRecords } from '~/composables/useMedicalRecords'
-import { useProntuarioRegistro } from '~/composables/useProntuarioRegistro'
+import { useProntuarioRegistro, esperarProntuarioPendente } from '~/composables/useProntuarioRegistro'
 import { useProntuarioModelos, type ListaDeModelos, type ModeloProntuario } from '~/composables/useProntuarioModelos'
 import { usePatientHistory } from '~/composables/usePatientHistory'
 import { useIa, type SugestaoIa } from '~/composables/useIa'
@@ -27,7 +27,7 @@ import {
 } from '~/composables/useDocuments'
 import { useAppointments, type Appointment } from '~/composables/useAppointments'
 import { formatDateTimeBR, ageFromBirthDate, initials } from '~/utils/format'
-import { mensagemErro } from '~/utils/erros'
+import { mensagemErro, erroTransitorio } from '~/utils/erros'
 import type { Patient } from '~/composables/usePatients'
 import { ROTULO_CURTO_SNCR } from '~/utils/sncr'
 import type { DadosEnvio } from '~/components/EnviarDocumentoModal.vue'
@@ -882,7 +882,30 @@ const certificate = reactive({
 })
 
 // --- Load appointment + record + documents ---
+// Servidor fora ao abrir a consulta (deploy reiniciando, rede caindo): a tela
+// fica em "Carregando" e tenta de novo sozinha, em vez de mostrar erro. Até 10
+// minutos; depois disso é falha de verdade e aparece a mensagem.
+const esperandoServidor = ref(false)
+let tentativasDeCarga = 0
+let esperandoDesde = 0
+let timerDeCarga: ReturnType<typeof setTimeout> | null = null
+
+function tentarCarregarDeNovo(e: any): boolean {
+  if (saindoDaTela || !erroTransitorio(e)) return false
+  if (!esperandoDesde) esperandoDesde = Date.now()
+  if (Date.now() - esperandoDesde > 10 * 60_000) return false
+  esperandoServidor.value = true
+  timerDeCarga = setTimeout(() => void loadAll(), Math.min(5000, 1000 * 2 ** tentativasDeCarga++))
+  return true
+}
+
 async function loadAll() {
+  timerDeCarga = null
+  if (saindoDaTela) return
+  let deNovo = false
+  // Até o registro chegar, uma queda refaz a carga inteira. Depois dele, a tela
+  // já está de pé e só os documentos são buscados de novo.
+  let registroNaTela = false
   loading.value = true
   error.value = null
   try {
@@ -900,30 +923,51 @@ async function loadAll() {
       await iniciarAtendimento()
     }
 
-    // Modelos do médico e o registro da consulta (se já existir)
+    // Modelos do médico e o registro da consulta (se já existir). Se a tela
+    // anterior desta consulta saiu com texto não salvo (servidor fora), espera
+    // esse envio: senão o registro viria sem ele.
+    await esperarProntuarioPendente(appointmentId.value)
     const [, recordsRes] = await Promise.all([
       carregarModelos(),
       recordsApi.listByAppointment(appointmentId.value),
     ])
     reg.carregar(recordsRes.data[0] ?? null)
+    registroNaTela = true
+    esperandoServidor.value = false
+    tentativasDeCarga = 0
+    esperandoDesde = 0
     if (!reg.modeloRef.value && modelos.value) reg.modeloRef.value = modelos.value.padrao
     void carregarAnterior()
     salaVerificada = verificarSala()
     // Atendimento iniciado ao abrir a tela, ou tela recarregada com a escuta automática ligada.
     void ouvirSozinha()
+    restaurarRascunho()
+    loading.value = false
+    await carregarDocumentos()
+  } catch (e: any) {
+    if (!registroNaTela) deNovo = tentarCarregarDeNovo(e)
+    if (!deNovo) error.value = mensagemErro(e, 'Erro ao carregar consulta')
+  } finally {
+    if (!deNovo) loading.value = false
+  }
+}
 
-    // Existing documents
+/** Documentos da consulta; com o servidor fora, tenta de novo sem atrapalhar a tela. */
+async function carregarDocumentos(tentativa = 0): Promise<void> {
+  try {
     const docsRes = await docsApi.listByAppointment(appointmentId.value)
     documents.value = docsRes.data.filter(
       (d: any) => d.appointmentId === appointmentId.value
     )
-    restaurarRascunho()
   } catch (e: any) {
-    error.value = mensagemErro(e, 'Erro ao carregar consulta')
-  } finally {
-    loading.value = false
+    if (saindoDaTela || !erroTransitorio(e) || tentativa >= 120) throw e
+    await new Promise((r) => setTimeout(r, Math.min(5000, 1000 * 2 ** tentativa)))
+    return carregarDocumentos(tentativa + 1)
   }
 }
+onBeforeUnmount(() => {
+  if (timerDeCarga) clearTimeout(timerDeCarga)
+})
 
 onMounted(loadAll)
 
@@ -1329,7 +1373,10 @@ definePageMeta({ layout: false })
 </script>
 
 <template>
-  <div v-if="loading" class="p-12 text-center text-slate-500">Carregando consulta…</div>
+  <div v-if="loading" class="p-12 text-center text-slate-500">
+    <p>Carregando consulta…</p>
+    <p v-if="esperandoServidor" class="mt-2 text-[13px] text-amber-700" data-consulta-esperando>Sem conexão com o servidor agora. A tela tenta de novo sozinha.</p>
+  </div>
   <!-- Só erro de carga troca a tela. Erro de ação (emitir, salvar) aparece no
        aviso dentro da consulta, sem tirar o médico do atendimento. -->
   <div v-else-if="!appointment" class="p-12 text-center">
@@ -1380,7 +1427,8 @@ definePageMeta({ layout: false })
         <!-- Largura fixa: o aviso troca ao sair do campo (Salvando… / Prontuário salvo) e,
              se mudasse de tamanho, empurraria os botões no meio do clique e o toque se perdia. -->
         <span class="inline-flex justify-end shrink-0 min-w-[9.5rem] text-[13px] whitespace-nowrap" aria-live="polite" data-estado-registro>
-          <span v-if="saving || reg.salvando.value" class="text-slate-600">Salvando…</span>
+          <span v-if="reg.semServidor.value && !travado" class="font-semibold text-amber-700" title="O servidor não respondeu. O texto continua aqui e é salvo sozinho assim que ele voltar." data-registro-sem-servidor>Aguardando conexão</span>
+          <span v-else-if="saving || reg.salvando.value" class="text-slate-600">Salvando…</span>
           <span v-else-if="travado" class="font-semibold text-slate-700">Prontuário finalizado</span>
           <span v-else-if="recordSaved && record" class="font-semibold text-emerald-700">Prontuário salvo</span>
         </span>

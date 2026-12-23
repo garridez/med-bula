@@ -51,6 +51,11 @@ echo "✅ Postgres respondendo."
 # ---------------------------------------------------------------------
 # 2. Migrations
 # ---------------------------------------------------------------------
+# Na troca sem queda (Coolify com rolling update), o backend antigo continua
+# atendendo enquanto este roda as migrations: só migration compatível com o
+# código anterior. Adicionar tabela, coluna anulável ou índice pode; renomear
+# ou apagar coluna/tabela é em duas entregas (primeiro o código para de usar,
+# no deploy seguinte a migration apaga).
 echo "🔧 Aplicando migrations pendentes..."
 node ace migration:run --force
 

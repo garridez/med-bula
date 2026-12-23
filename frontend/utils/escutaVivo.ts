@@ -1,3 +1,5 @@
+import { erroTransitorio } from '~/utils/erros'
+
 /**
  * Motor da escuta ao vivo, no navegador.
  *
@@ -12,6 +14,9 @@
  *  - Fecha a fala quando a conversa faz uma pausa, para o texto final sair.
  *  - Se a rede falha, tenta de novo o mesmo pedaço; se a sessão some no
  *    servidor, reabre; se não der, avisa quem chamou (que cai para trechos).
+ *  - Servidor fora do ar (deploy do med.bula, rede caída): guarda o som com
+ *    voz, até 2 minutos, e manda tudo quando ele volta, sem contar como perda
+ *    nem cair para trechos. As tentativas vão espaçando até 5 s.
  *
  * Nada é gravado: som e texto ficam na memória desta aba.
  */
@@ -57,6 +62,8 @@ const SILENCIO_PARA_DE_MANDAR = 15
 const FALA_MAXIMA = 250
 const LOTE_MAXIMO = 300
 const CICLO_MS = 350
+/** Som com voz guardado com o servidor fora: 2 minutos (1.200 blocos de 100 ms, uns 11 MB). */
+const ATRASO_MAXIMO = 1200
 
 const CAPTURADOR = `
 class CapturaMedBula extends AudioWorkletProcessor {
@@ -221,9 +228,28 @@ export async function ligarMotorVivo(o: OpcoesMotorVivo): Promise<MotorVivo> {
   let tentativas = 0
   let reaberturas: number[] = []
   let ultimoContato = performance.now()
+  let foraSeguidas = 0
+  let pausaAte = 0
+
+  /** Servidor fora: espaça as tentativas (0,5 s, 1 s, 2 s, 4 s, 5 s…). */
+  function esperarServidor() {
+    pausaAte = performance.now() + Math.min(5000, 500 * 2 ** Math.min(foraSeguidas++, 4))
+  }
+
+  /** Mais de 2 minutos de som guardado: o mais antigo sai, e conta como perdido. */
+  function podar() {
+    let total = atual.length
+    for (const l of selados) total += l.blocos.length
+    while (total > ATRASO_MAXIMO && selados.length > 1) {
+      const velho = selados.shift()!
+      total -= velho.blocos.length
+      o.aoPerder()
+    }
+  }
 
   async function ciclo(): Promise<void> {
     if (ocupado || morto) return
+    if (performance.now() < pausaAte) return
     let lote = selados.shift()
     if (!lote && atual.length) {
       lote = { blocos: atual, fim: false }
@@ -241,6 +267,7 @@ export async function ligarMotorVivo(o: OpcoesMotorVivo): Promise<MotorVivo> {
       const r = await o.enviar(lote && lote.blocos.length ? paraPcm16(lote.blocos) : null, lote?.fim ?? false, seq)
       ultimoContato = performance.now()
       tentativas = 0
+      foraSeguidas = 0
       if (!morto) aplicar(r)
     } catch (e: any) {
       if (morto) return
@@ -256,6 +283,14 @@ export async function ligarMotorVivo(o: OpcoesMotorVivo): Promise<MotorVivo> {
           await o.reabrir()
           if (lote) selados.unshift(lote)
         } catch (erro: any) {
+          if (erroTransitorio(erro)) {
+            // O servidor acabou de voltar e ainda não atende: tenta reabrir depois, sem gastar a vez.
+            reaberturas.pop()
+            if (lote) selados.unshift(lote)
+            esperarServidor()
+            podar()
+            return
+          }
           const c = erro?.data?.code
           return o.aoCair(c === 'ESCUTA_LIMITE' ? 'limite' : c === 'ESCUTA_ENCERRADA' || c === 'PRONTUARIO_FINALIZADO' ? 'encerrada' : 'falha', erro)
         }
@@ -263,6 +298,11 @@ export async function ligarMotorVivo(o: OpcoesMotorVivo): Promise<MotorVivo> {
         return o.aoCair('limite', e)
       } else if (codigo === 'ESCUTA_ENCERRADA' || codigo === 'PRONTUARIO_FINALIZADO' || codigo === 'IA_DESLIGADA') {
         return o.aoCair('encerrada', e)
+      } else if (erroTransitorio(e)) {
+        // Servidor reiniciando ou rede fora: guarda e tenta depois, sem contar como perda.
+        if (lote) selados.unshift(lote)
+        esperarServidor()
+        podar()
       } else if (lote && ++tentativas <= 3) {
         selados.unshift(lote)
       } else {
@@ -324,7 +364,8 @@ export async function ligarMotorVivo(o: OpcoesMotorVivo): Promise<MotorVivo> {
       const limite = performance.now() + 6000
       while (!morto && (selados.length || ocupado) && performance.now() < limite) {
         await ciclo()
-        if (ocupado) await new Promise((r) => setTimeout(r, 60))
+        // Ocupado ou esperando o servidor voltar: dá a vez ao resto da página.
+        if (ocupado || performance.now() < pausaAte) await new Promise((r) => setTimeout(r, 60))
       }
       clearInterval(relogio)
     },

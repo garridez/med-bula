@@ -10,10 +10,85 @@
  *   (no contexto) já tem, como o modelo de verdade é instruído a fazer.
  *   Outros pedidos recebem uma resposta mínima válida.
  * - GET /_estado: quantos pedidos de cada tipo chegaram.
+ * - WS /v1/realtime?intent=transcription: transcrição ao vivo falsa. Responde
+ *   session.updated; a cada input_audio_buffer.commit devolve committed, um
+ *   delta e completed com a próxima fala (a mesma lista dos trechos).
+ *   estado.vivo_sessoes / vivo_falas contam o que chegou.
  */
 import http from 'node:http'
+import crypto from 'node:crypto'
+import type { Duplex } from 'node:stream'
 
 const porta = Number(process.argv[2] || 5596)
+
+// ---- WebSocket mínimo (só o que o backend usa: texto, máscara do cliente, close) ----
+function quadro(texto: string): Buffer {
+  const dados = Buffer.from(texto, 'utf8')
+  const n = dados.length
+  const cab = n < 126 ? Buffer.from([0x81, n]) : n < 65536 ? Buffer.from([0x81, 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x81, 127, 0, 0, 0, 0]), Buffer.from([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255])])
+  return Buffer.concat([cab, dados])
+}
+function vivoFalso(sock: Duplex, cabecalhoChave: string) {
+  const aceite = crypto.createHash('sha1').update(cabecalhoChave + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
+  sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${aceite}\r\n\r\n`)
+  estado.vivo_sessoes = (estado.vivo_sessoes ?? 0) + 1
+  let buf = Buffer.alloc(0)
+  let item = 0
+  let bytes = 0
+  const enviar = (o: unknown) => sock.write(quadro(JSON.stringify(o)))
+  const aoTexto = (t: string) => {
+    let ev: any
+    try {
+      ev = JSON.parse(t)
+    } catch {
+      return
+    }
+    if (ev.type === 'session.update') return enviar({ type: 'session.updated' })
+    if (ev.type === 'input_audio_buffer.append') {
+      bytes += Buffer.from(String(ev.audio ?? ''), 'base64').length
+      return
+    }
+    if (ev.type === 'input_audio_buffer.commit' && bytes > 0) {
+      bytes = 0
+      const id = `item_${++item}`
+      const texto = FALAS[fala % FALAS.length]
+      fala++
+      estado.vivo_falas = (estado.vivo_falas ?? 0) + 1
+      enviar({ type: 'input_audio_buffer.committed', item_id: id })
+      enviar({ type: 'conversation.item.input_audio_transcription.delta', item_id: id, delta: texto.slice(0, 20) })
+      setTimeout(() => enviar({ type: 'conversation.item.input_audio_transcription.completed', item_id: id, transcript: texto }), 150)
+    }
+  }
+  sock.on('data', (c: Buffer) => {
+    buf = Buffer.concat([buf, c])
+    for (;;) {
+      if (buf.length < 2) return
+      const op = buf[0] & 15
+      let n = buf[1] & 127
+      let pos = 2
+      if (n === 126) {
+        if (buf.length < 4) return
+        n = buf.readUInt16BE(2)
+        pos = 4
+      } else if (n === 127) {
+        if (buf.length < 10) return
+        n = Number(buf.readBigUInt64BE(2))
+        pos = 10
+      }
+      const mascarado = (buf[1] & 128) !== 0
+      const fim = pos + (mascarado ? 4 : 0) + n
+      if (buf.length < fim) return
+      const mascara = mascarado ? buf.subarray(pos, pos + 4) : null
+      const dados = Buffer.from(buf.subarray(pos + (mascarado ? 4 : 0), fim))
+      if (mascara) for (let i = 0; i < dados.length; i++) dados[i] ^= mascara[i & 3]
+      buf = buf.subarray(fim)
+      if (op === 8) return void sock.end()
+      if (op === 9) sock.write(Buffer.concat([Buffer.from([0x8a, dados.length]), dados]))
+      if (op === 1) aoTexto(dados.toString('utf8'))
+    }
+  })
+  sock.on('error', () => undefined)
+}
 let demo = false
 // Data da consulta anterior do cenário de demonstração (14 dias atrás).
 const DEMO_FONTE = `consulta de ${new Date(Date.now() - 14 * 86400000).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`
@@ -187,5 +262,9 @@ http
       }
       responder(res, 404, { error: { message: 'rota falsa inexistente' } })
     })
+  })
+  .on('upgrade', (req, sock) => {
+    if (!String(req.url ?? '').startsWith('/v1/realtime')) return void sock.destroy()
+    vivoFalso(sock, String(req.headers['sec-websocket-key'] ?? ''))
   })
   .listen(porta, '127.0.0.1', () => console.log(`ia falsa em ${porta}`))
