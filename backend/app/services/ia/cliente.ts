@@ -1,5 +1,6 @@
 import env from '#start/env'
 import { anotarFalha } from '#services/integridade/falhas'
+import { textoDaDica } from '#services/compartilhado/contexto_ia'
 import logger from '@adonisjs/core/services/logger'
 
 /**
@@ -237,8 +238,7 @@ export async function transcreverAudio(
   if (!ext) throw new IaErro('falha', 'Formato de áudio não aceito.', 415)
 
   // Os termos da ficha (remédios, alergias, diagnósticos) ajudam a acertar nomes difíceis.
-  const termos = (dicas?.palavras ?? []).map((p) => p.replace(/[<>\r\n]/g, ' ').trim()).filter(Boolean).slice(0, 40)
-  const dica = `${dicas?.contexto || 'Consulta médica em português do Brasil, conversa entre médico e paciente.'}${termos.length ? ` Termos que podem aparecer: ${termos.join(', ')}.` : ''}`.slice(0, 900)
+  const dica = textoDaDica(dicas)
 
   // O idioma vai em `languages[]` nos modelos atuais e em `language` nos
   // antigos (whisper-1). Se o provedor recusar o primeiro formato, tenta o outro.

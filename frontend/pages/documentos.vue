@@ -71,6 +71,7 @@ const statusLabel = (s: string) =>
   ({
     draft: 'Rascunho',
     awaiting_signature: 'Aguardando assinatura',
+    papel: 'Em papel, assinado à mão',
     signed: 'Assinado',
     delivered: 'Entregue',
     cancelled: 'Cancelado',
@@ -80,6 +81,7 @@ const statusBadge = (s: string) =>
   ({
     draft: 'bg-slate-100 text-slate-700',
     awaiting_signature: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200',
+    papel: 'bg-slate-100 text-slate-700 ring-1 ring-slate-200',
     signed: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200',
     delivered: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200',
     cancelled: 'bg-slate-50 text-slate-400 line-through',

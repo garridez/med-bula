@@ -1,4 +1,5 @@
 import { useAuthStore } from '~/stores/auth'
+import { useContingencia } from '~/composables/useContingencia'
 
 type FetchOptions = Parameters<typeof $fetch>[1]
 
@@ -13,7 +14,11 @@ export function useApi() {
     if (auth.token) {
       headers.Authorization = `Bearer ${auth.token}`
     }
-    return $fetch<T>(`${apiBase}${path}`, { ...opts, headers })
+    const rede = (caminho: string) => $fetch<T>(`${apiBase}${caminho}`, { ...opts, headers }) as Promise<T>
+    if (import.meta.server) return rede(path)
+    // Sem servidor, o modo contingência responde com o que está neste computador.
+    const metodo = String(opts?.method ?? 'GET').toUpperCase()
+    return useContingencia().interceptar<T>(metodo, path, (opts as any)?.body, rede)
   }
 
   return {

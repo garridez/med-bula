@@ -640,14 +640,5 @@ export function normalizarValorBloco(tipo: TipoBloco, valor: unknown): unknown {
 }
 
 /** Texto corrido de um valor de bloco extra (para o SOAP corrido e para a IA). */
-export function valorEmTexto(tipo: TipoBloco, valor: unknown): string {
-  if (valor === null || valor === undefined) return ''
-  if (tipo === 'texto') return String(valor)
-  if (tipo === 'lista' && Array.isArray(valor)) return valor.join('; ')
-  if (tipo === 'sistemas' && typeof valor === 'object') {
-    return Object.entries(valor as Record<string, { e: string; nota?: string }>)
-      .map(([nome, v]) => `${nome}: ${v.e === 'n' ? 'normal' : `alterado${v.nota ? ` (${v.nota})` : ''}`}`)
-      .join('; ')
-  }
-  return ''
-}
+// Uma implementação só, usada também pelo navegador (IA do computador).
+export { valorEmTexto } from '#services/compartilhado/contexto_ia'

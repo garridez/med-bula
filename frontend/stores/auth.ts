@@ -1,4 +1,6 @@
 import { defineStore } from 'pinia'
+import { useContingencia } from '~/composables/useContingencia'
+import { useConfirmar } from '~/composables/useDialogo'
 
 export type UserRole = 'super_admin' | 'admin' | 'doctor' | 'secretary'
 /** 'portal': médico da rede do bula sem assinatura (só pacientes vindos do bula). */
@@ -136,6 +138,9 @@ export const useAuthStore = defineStore('auth', {
         this.token = res.token
         this.user = res.user
         this.persist()
+        // Modo contingência: registra este computador e guarda a chave que abre
+        // sem servidor, derivada da senha que acabou de ser digitada (ela não fica).
+        void useContingencia().abrirComServidor(password).catch(() => {})
         return res.user
       } finally {
         this.loading = false
@@ -151,12 +156,24 @@ export const useAuthStore = defineStore('auth', {
         this.user = res.user
         this.persist()
         return res.user
-      } catch {
-        this.logout()
+      } catch (e: any) {
+        // Só sai com o servidor dizendo que o token não vale. Servidor fora não
+        // é motivo para perder a sessão (modo contingência).
+        const status = e?.status ?? e?.statusCode ?? e?.response?.status
+        if (status === 401) await this.logout({ semPerguntar: true })
         return null
       }
     },
-    async logout() {
+    async logout(opcoes: { semPerguntar?: boolean } = {}) {
+      // "Sair" apaga deste computador o que a contingência guardou. Com alteração
+      // feita sem conexão que não subiu, pergunta antes.
+      const confirmar = useConfirmar()
+      const pode = await useContingencia().aoSair((mensagem) =>
+        opcoes.semPerguntar
+          ? Promise.resolve(true)
+          : confirmar({ titulo: 'Sair e apagar o que não foi enviado?', mensagem, confirmar: 'Sair e apagar', perigo: true })
+      )
+      if (!pode) return
       const { apiBase } = useRuntimeConfig().public
       if (this.token) {
         try {

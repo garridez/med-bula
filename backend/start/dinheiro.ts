@@ -20,6 +20,7 @@ import { limparSalas } from '#services/sala/sala'
 import { limparSugestoesVelhas } from '#services/ganchos'
 import { limparFalhasVelhas } from '#services/integridade/falhas'
 import { intervaloAutomatico, rodarVerificacoes } from '#services/integridade/verificacoes'
+import { cmedDoDia } from '#services/catalogo/cmed'
 
 const INTERVALO_MS = Number(process.env.DINHEIRO_VARREDOR_MS) >= 500 ? Number(process.env.DINHEIRO_VARREDOR_MS) : 20_000
 let rodando = false
@@ -29,6 +30,8 @@ let ultimaLimpezaSalas = 0
 // 2 min depois do boot, depois a cada INTEGRIDADE_AUTO_MIN (30 em produção).
 const bootEm = Date.now()
 let ultimaVerificacao = 0
+// Lista de preços da CMED (catálogo): confere a cada 6 h se já rodou hoje.
+let ultimaCmed = 0
 
 const laco = setInterval(async () => {
   if (rodando || saindo) return
@@ -60,6 +63,13 @@ const laco = setInterval(async () => {
       // Sem await: as chamadas de fora não atrasam o varredor do dinheiro.
       void rodarVerificacoes('automatica').catch((e: any) => {
         if (e?.code !== '42P01') logger.warn({ erro: e?.message }, '[integridade] verificação automática falhou')
+      })
+    }
+    if (Date.now() - bootEm > 3 * 60_000 && Date.now() - ultimaCmed > 6 * 60 * 60_000) {
+      ultimaCmed = Date.now()
+      // Sem await: baixar e ler a lista (13 MB) não atrasa o varredor do dinheiro.
+      void cmedDoDia().catch((e: any) => {
+        if (e?.code !== '42P01') logger.warn({ erro: e?.message }, '[catalogo] rotina da CMED falhou')
       })
     }
     await varrerDinheiro()

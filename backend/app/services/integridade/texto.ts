@@ -15,6 +15,7 @@ export type ServicoExterno =
   | 'turn'
   | 'banco'
   | 'cep'
+  | 'cmed'
 
 export const SERVICOS: Record<ServicoExterno, string> = {
   whatsapp: 'WhatsApp (Meta)',
@@ -28,6 +29,7 @@ export const SERVICOS: Record<ServicoExterno, string> = {
   turn: 'Vídeo (TURN)',
   banco: 'Banco de dados',
   cep: 'Busca de CEP',
+  cmed: 'Lista de preços da CMED (catálogo)',
 }
 
 

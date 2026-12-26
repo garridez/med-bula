@@ -21,10 +21,12 @@ import {
   enderecoPaciente,
   formaDe,
   formatarCpf,
+  nomeDoManual,
   normalizarCid,
   quantidadeTexto,
   type MedicamentoCatalogo,
 } from '#services/sncr/campos_receita'
+import { manualCompleto, palavraPrincipal } from '#services/compartilhado/classificacao_sncr'
 import { gerarModeloOficial } from '#services/sncr/modelo_oficial_pdf'
 import { gerarReceitaControlada } from '#services/sncr/receita_controlada_pdf'
 
@@ -70,6 +72,8 @@ const SEM_EMISSAO: Partial<Record<TipoSncr, string>> = {
   NRT: 'exige o termo de responsabilidade, que o med.bula ainda não gera',
 }
 
+/** Tipos de receita da tela que abrem os campos do medicamento fora do catálogo. */
+const TIPOS_DE_CONTROLADO = new Set(['controle_especial', 'controle_antimicrobiano', 'duas_vias'])
 const USOS_COM_QUANTIDADE = new Set(['comprimidos', 'embalagens', 'unidades'])
 
 export interface ItemControladoPlanejado {
@@ -181,13 +185,29 @@ export async function planejarReceita(
     }
     if (!modoDoc) continue
 
-    const med = item.medicationId ? meds.get(item.medicationId) : undefined
+    // Do catálogo; ou fora dele, com o que o médico informou (nome, princípio
+    // ativo, concentração e forma: o que o modelo da Anvisa pede).
+    const med = item.medicationId
+      ? meds.get(item.medicationId)
+      : manualCompleto(item.manual)
+        ? await medicamentoDoManual(item.manual)
+        : undefined
     if (!med) {
-      problemas.push(`${nome}: escolha o medicamento no catálogo (o modelo da Anvisa pede concentração e forma farmacêutica).`)
+      // Texto livre que o servidor reconheceu como controlado, com o tipo de
+      // receita ainda em "simples": a tela só abre os campos do fora do
+      // catálogo quando o tipo é o de controlado, então dizemos qual escolher.
+      const tipoNaTela = TIPOS_DE_CONTROLADO.has(item.prescriptionType ?? '')
+        ? ''
+        : ` É ${c.rotulo}: em "Tipo de receita", escolha ${c.tipo === 'RET' ? '"Receita em duas vias" ou "Controle antimicrobiano"' : '"Controle especial"'}.`
+      problemas.push(
+        `${nome}: escolha o medicamento no catálogo ou, em "Texto livre", preencha o medicamento fora do catálogo (nome, princípio ativo, concentração e forma farmacêutica).${tipoNaTela}`
+      )
       continue
     }
     if (!concentracaoDe(med) || !formaDe(med)) {
-      problemas.push(`${nome}: o catálogo não traz a concentração ou a forma farmacêutica deste item. Use o receituário físico.`)
+      problemas.push(
+        `${nome}: o catálogo não traz a concentração ou a forma farmacêutica deste item. Escreva em "Texto livre" e preencha o medicamento fora do catálogo.`
+      )
     }
     const qtd = Number(item.usageQuantity)
     if (!USOS_COM_QUANTIDADE.has(item.usageType ?? '') || !Number.isInteger(qtd) || qtd <= 0) {
@@ -417,4 +437,37 @@ export async function inutilizarNumeroDoDocumento(documentId: string, trx: any) 
       motivo: 'Documento cancelado antes da assinatura',
       updated_at: DateTime.now().toSQL(),
     })
+}
+
+
+/**
+ * O item fora do catálogo como se fosse do catálogo, para o PDF e as travas.
+ * A lista da Portaria 344 vem da substância no catálogo: só importa para o
+ * anabolizante (C5), que exige CID e CPF do prescritor.
+ */
+async function medicamentoDoManual(m: { nome: string; principio: string; concentracao: string; forma: string }): Promise<MedicamentoCatalogo> {
+  const manual = { nome: m.nome.trim(), principio: m.principio.trim(), concentracao: m.concentracao.trim(), forma: m.forma.trim() }
+  const chave = palavraPrincipal(manual.principio)
+  let lista: string | null = null
+  if (chave) {
+    const r = await db.rawQuery(
+      `SELECT list_type FROM medications
+        WHERE immutable_unaccent(lower(coalesce(description, ''))) ~ ?
+          AND list_type IS NOT NULL
+        GROUP BY list_type`,
+      [`(^|[^a-z])${chave}([^a-z]|$)`]
+    )
+    const listas = r.rows.map((x: { list_type: string }) => (x.list_type ?? '').trim().toUpperCase())
+    lista = listas.includes('C5') ? 'C5' : (listas.find((l: string) => l && l !== 'N/A') ?? null)
+  }
+  return {
+    id: 'manual',
+    title: nomeDoManual(manual),
+    subtitle: manual.forma,
+    description: `${manual.principio} ${manual.concentracao}`,
+    unit_singular: null,
+    unit_plural: null,
+    list_type: lista,
+    manual,
+  }
 }

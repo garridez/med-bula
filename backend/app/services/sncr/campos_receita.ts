@@ -20,6 +20,17 @@ export interface MedicamentoCatalogo {
   unit_plural: string | null
   /** Lista da Portaria 344 no catálogo (A1, B1, C1, C5...). */
   list_type?: string | null
+  /** Fora do catálogo: concentração e forma impressas como o médico escreveu. */
+  manual?: { nome: string; principio: string; concentracao: string; forma: string } | null
+}
+
+/** "Semavy (semaglutida)"; quando o nome já é o princípio, só o nome. */
+export function nomeDoManual(m: { nome: string; principio: string }): string {
+  const nome = m.nome.trim()
+  const principio = m.principio.trim()
+  const igual = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() ===
+    principio.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  return igual ? nome : `${nome} (${principio})`
 }
 
 /**
@@ -72,6 +83,7 @@ const RE_CONCENTRACAO = new RegExp(`${NUM}\\s?${UNID}${POR}`, 'gi')
  * ("Tramadol 37,5 mg + Paracetamol 325 mg" → "37,5 mg + 325 mg").
  */
 export function concentracaoDe(med: MedicamentoCatalogo): string | null {
+  if (med.manual) return med.manual.concentracao.trim() || null
   for (const fonte of [med.description, med.title, med.subtitle]) {
     const achados = (fonte ?? '').match(RE_CONCENTRACAO)
     if (achados?.length) return achados.map((a) => a.replace(/\s+/g, ' ').trim()).join(' + ')
@@ -81,6 +93,7 @@ export function concentracaoDe(med: MedicamentoCatalogo): string | null {
 
 /** "Comprimido revestido • 30 un" → "Comprimido revestido". */
 export function formaDe(med: MedicamentoCatalogo): string | null {
+  if (med.manual) return med.manual.forma.trim() || null
   const s = (med.subtitle ?? '').split('•')[0].trim()
   return s || null
 }

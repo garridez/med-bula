@@ -41,6 +41,8 @@ const ROUTE_RULES: Record<string, (a: AuthStore) => boolean> = {
   '/medicos': (a) => a.isAdmin || a.isSuperAdmin,
   '/secretarias': (a) => a.isAdmin || (a.isDoctor && a.isConsultorio),
   '/admin': (a) => a.isSuperAdmin,
+  // Modo contingência: o que foi feito sem conexão e precisa de alguém.
+  '/contingencia': (a) => (a.isDoctor || a.isSecretary || a.isAdmin) && !a.isPortal,
 }
 
 export default defineNuxtRouteMiddleware((to) => {

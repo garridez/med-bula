@@ -1,3 +1,47 @@
+import { readdirSync, readFileSync, writeFileSync, statSync, existsSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/**
+ * Modo contingência: o service worker (sw/modelo.js) precisa da versão do build
+ * e de todos os arquivos dele, para guardar a casca do app inteira. Quando o
+ * build do navegador termina (hook build:manifest), o sw.js pronto é escrito
+ * numa pasta que o Nitro serve na raiz. Tem que ser antes do Nitro: ele guarda
+ * tamanho e etag de cada arquivo público, e mudar o arquivo depois serve ele cortado.
+ */
+const PASTA_SW = fileURLToPath(new URL('./node_modules/.cache/medbula-sw', import.meta.url))
+mkdirSync(PASTA_SW, { recursive: true })
+
+function moduloServiceWorker(_opcoes: unknown, nuxt: any) {
+  // sw.js pronto, servido na raiz e sem cache: o navegador precisa ver a versão nova para instalar.
+  nuxt.hook('nitro:config', (c: any) => {
+    c.publicAssets ||= []
+    c.publicAssets.push({ dir: PASTA_SW, baseURL: '/', maxAge: 0 })
+  })
+  nuxt.hook('build:manifest', () => {
+    if (nuxt.options.dev) return
+    const base = String(nuxt.options.app.buildAssetsDir || '/_nuxt/').replace(/\/?$/, '/')
+    const dir = join(nuxt.options.buildDir, 'dist', 'client', base)
+    const arquivos: string[] = []
+    const varrer = (d: string, rel: string) => {
+      if (!existsSync(d)) return
+      for (const nome of readdirSync(d)) {
+        const abs = join(d, nome)
+        if (statSync(abs).isDirectory()) varrer(abs, `${rel}${nome}/`)
+        else if (!nome.endsWith('.map')) arquivos.push(`${rel}${nome}`)
+      }
+    }
+    varrer(dir, base)
+    const versao = String(nuxt.options.buildId || Date.now().toString(36))
+    arquivos.push(`${base}builds/meta/${versao}.json`)
+    const modelo = readFileSync(fileURLToPath(new URL('./sw/modelo.js', import.meta.url)), 'utf8')
+    writeFileSync(
+      join(PASTA_SW, 'sw.js'),
+      modelo.replace("'__VERSAO__'", JSON.stringify(versao)).replace('[] /* __ARQUIVOS__ */', JSON.stringify(arquivos.sort()))
+    )
+  })
+}
+
 // Fora do defineNuxtConfig porque a tipagem de routeRules desta versão não
 // declara `headers` (o Nitro aceita e aplica).
 const regrasDeRota: Record<string, any> = {
@@ -14,7 +58,7 @@ const regrasDeRota: Record<string, any> = {
 export default defineNuxtConfig({
   compatibilityDate: '2024-09-01',
   devtools: { enabled: true },
-  modules: ['@nuxtjs/tailwindcss', '@pinia/nuxt'],
+  modules: ['@nuxtjs/tailwindcss', '@pinia/nuxt', moduloServiceWorker],
   css: ['~/assets/css/main.css'],
   ssr: true,
   // View Transitions na navegação. Só a passagem landing <-> login anima
@@ -70,11 +114,14 @@ export default defineNuxtConfig({
         },
         // O app inteiro fica fora do Google; a landing (/) troca por index.
         { name: 'robots', content: 'noindex, nofollow' },
+        { name: 'theme-color', content: '#ffffff' },
       ],
       link: [
         { rel: 'icon', type: 'image/svg+xml', href: '/medbula-simbolo.svg' },
         { rel: 'icon', type: 'image/png', href: '/favicon.png' },
         { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
+        // "Instalar o med.bula" (ícone e janela própria): useInstalarApp.
+        { rel: 'manifest', href: '/manifest.webmanifest' },
         { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
         { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },
         {

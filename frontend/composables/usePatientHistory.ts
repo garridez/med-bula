@@ -26,7 +26,7 @@ export interface HistoryRecord {
 export interface HistoryDocument {
   id: string
   type: 'prescription' | 'exam_request' | 'medical_certificate'
-  status: 'draft' | 'awaiting_signature' | 'signed' | 'failed'
+  status: 'draft' | 'awaiting_signature' | 'signed' | 'failed' | 'papel'
   createdAt: string
 }
 

@@ -32,6 +32,7 @@ import type { Patient } from '~/composables/usePatients'
 import { ROTULO_CURTO_SNCR } from '~/utils/sncr'
 import type { DadosEnvio } from '~/components/EnviarDocumentoModal.vue'
 import type { EnvioWhatsApp } from '~/composables/useDocuments'
+import { urlDoPdf } from '~/utils/contingencia/papel'
 
 const route = useRoute()
 const api = useApi()
@@ -44,6 +45,7 @@ const atendimento = useAtendimento()
 const modelosApi = useProntuarioModelos()
 const historicoApi = usePatientHistory()
 const auth = useAuthStore()
+const contingencia = useContingencia()
 
 const appointmentId = computed(() => Number(route.params.id))
 
@@ -511,6 +513,21 @@ async function organizarEscuta(): Promise<number> {
   if (!appointment.value || organizandoEscuta.value) return 0
   organizandoEscuta.value = true
   try {
+    if (contingencia.estado.value === 'contingencia') {
+      // Sem conexão a IA não organiza: a escuta fica gravada neste computador e
+      // vira texto quando a conexão voltar (aparece aqui, para organizar no SOAP).
+      await escuta.encerrar()
+      const guardado = await contingencia.textosDaEscuta(appointment.value.id)
+      if (guardado.aguardando) {
+        escuta.limpar()
+        aviso.info(
+          guardado.aguardandoAqui
+            ? 'Sem conexão: parte da escuta ainda não virou texto. A IA deste computador transcreve assim que voltar; o áudio não sai daqui. Organize no SOAP depois.'
+            : 'Sem conexão: a escuta ficou gravada neste computador, cifrada, e vira texto quando a conexão voltar. Organize no SOAP depois.'
+        )
+        return 0
+      }
+    }
     const t = (await escuta.encerrar()).trim()
     if (t.length < 20) {
       escuta.limpar()
@@ -520,6 +537,20 @@ async function organizarEscuta(): Promise<number> {
     await saveRecord()
     const res = await iaApi.transcricao(appointment.value.id, t, 'microfone')
     escuta.limpar()
+    if ((res.data as any).local) {
+      // IA deste computador: as sugestões ficam para o médico revisar, nenhuma entra sozinha.
+      void contingencia.esquecerTextosDaEscuta(appointment.value.id)
+      versaoIa.value++
+      abaLateral.value = 'ia'
+      aviso.info(
+        res.data.novas
+          ? 'A IA deste computador organizou o que foi ouvido. Revise as sugestões na aba IA: elas entram no registro só quando você aceita.'
+          : 'A IA deste computador não encontrou conteúdo clínico no que foi ouvido.'
+      )
+      return res.data.novas
+    }
+    // Texto da escuta gravada sem conexão já organizado: sai do cofre deste computador.
+    void contingencia.esquecerTextosDaEscuta(appointment.value.id)
     // Fim da escuta: entra mesmo que o médico tenha acabado de digitar.
     const escritas = await aplicarAutomatico(res.data.sugestoes, true)
     versaoIa.value++
@@ -629,6 +660,8 @@ async function aplicarAutomatico(sugestoes: SugestaoIa[], mesmoDigitando = false
   try {
     for (const s of sugestoes) {
       if (s.status !== 'pendente' || s.origem !== 'transcricao') continue
+      // Da IA deste computador (modelo menor): o médico aceita uma a uma.
+      if (s.onde === 'computador') continue
       if (s.tipo !== 'texto' && s.tipo !== 'orientacao' && s.tipo !== 'vitais') continue
       if (!aplicarSugestao(s)) continue
       s.status = 'aceita'
@@ -835,6 +868,7 @@ const docStatusLabel = (s: string) =>
   ({
     draft: 'Rascunho',
     awaiting_signature: 'Aguardando assinatura',
+    papel: 'Em papel, assinado à mão',
     signed: 'Assinado',
     delivered: 'Entregue',
     cancelled: 'Cancelado',
@@ -844,6 +878,7 @@ const docStatusColor = (s: string) =>
   ({
     draft: 'bg-slate-100 text-slate-700',
     awaiting_signature: 'bg-amber-50 text-amber-700',
+    papel: 'bg-slate-100 text-slate-700',
     signed: 'bg-emerald-50 text-emerald-700',
     delivered: 'bg-blue-50 text-blue-700',
     cancelled: 'bg-slate-50 text-slate-400',
@@ -941,7 +976,7 @@ async function loadAll() {
     salaVerificada = verificarSala()
     // Atendimento iniciado ao abrir a tela, ou tela recarregada com a escuta automática ligada.
     void ouvirSozinha()
-    restaurarRascunho()
+    await restaurarRascunho()
     loading.value = false
     await carregarDocumentos()
   } catch (e: any) {
@@ -1014,18 +1049,21 @@ interface Rascunho {
 
 function guardarRascunho() {
   if (!appointment.value || !emAtendimento.value) return
-  atendimento.guardarRascunho(appointment.value.id, {
+  const dados: Rascunho = {
     aba: activeTab.value,
     itens: JSON.parse(JSON.stringify(prescriptionItems.value)),
     exames: JSON.parse(JSON.stringify(examItems.value)),
     atestado: { ...certificate },
-  } satisfies Rascunho)
+  }
+  atendimento.guardarRascunho(appointment.value.id, dados)
+  // Também no cofre deste computador (cifrado): sobrevive a recarregar sem servidor.
+  void contingencia.guardarRascunho(appointment.value.id, dados)
 }
 
-function restaurarRascunho() {
+async function restaurarRascunho() {
   if (!appointment.value || !emAtendimento.value) return
-  const r = atendimento.pegarRascunho<Rascunho>(appointment.value.id)
-  if (!r) return
+  const r = atendimento.pegarRascunho<Rascunho>(appointment.value.id) ?? (await contingencia.rascunho<Rascunho>(appointment.value.id))
+  if (!r || !appointment.value) return
   if (r.itens?.length) {
     prescriptionItems.value = r.itens
     versaoItens.value++
@@ -1040,7 +1078,10 @@ async function minimizar() {
 }
 
 function aoEsconderTela() {
-  if (document.visibilityState === 'hidden') salvarPendente()
+  if (document.visibilityState === 'hidden') {
+    salvarPendente()
+    guardarRascunho()
+  }
 }
 onMounted(() => document.addEventListener('visibilitychange', aoEsconderTela))
 onBeforeUnmount(() => {
@@ -1063,6 +1104,7 @@ async function emitPrescription() {
     error.value = 'Adicione pelo menos um medicamento à receita.'
     return
   }
+  if (semConexao.value) return emitirEmPapel('prescription', { items: valid })
   saving.value = true
   error.value = null
   try {
@@ -1115,8 +1157,52 @@ async function aoSalvarCadastro(salvo: Patient) {
   await emitPrescription()
 }
 
+// --- Modo contingência: receita simples e atestado em papel, para assinar à mão ---
+const semConexao = computed(() => contingencia.estado.value === 'contingencia')
+const papelNaTela = ref<{ url: string; titulo: string; nomeArquivo: string } | null>(null)
+function fecharPapel() {
+  if (papelNaTela.value) URL.revokeObjectURL(papelNaTela.value.url)
+  papelNaTela.value = null
+}
+onBeforeUnmount(fecharPapel)
+
+async function emitirEmPapel(tipo: 'prescription' | 'medical_certificate', payload: any) {
+  if (!appointment.value) return
+  saving.value = true
+  error.value = null
+  try {
+    const { documento, bytes } = await contingencia.emitirPapel(appointment.value.id, tipo, payload)
+    documents.value.unshift(documento as any)
+    fecharPapel()
+    const nome = appointment.value.patient?.fullName ?? 'paciente'
+    papelNaTela.value = {
+      url: urlDoPdf(bytes),
+      titulo: tipo === 'prescription' ? `Receita de ${nome}` : `Atestado de ${nome}`,
+      nomeArquivo: `${tipo === 'prescription' ? 'receita' : 'atestado'}-${documento.id.slice(0, 6)}.pdf`,
+    }
+    if (tipo === 'prescription') {
+      prescriptionItems.value = [emptyPrescriptionItem()]
+      versaoItens.value++
+    } else {
+      certificate.reason = ''
+      certificate.daysOff = 1
+      certificate.cid = ''
+      certificate.notes = ''
+    }
+    guardarRascunho()
+  } catch (e: any) {
+    error.value = mensagemErro(e, 'Não foi possível preparar o papel.')
+  } finally {
+    saving.value = false
+  }
+}
+
 async function emitExam() {
   if (!appointment.value) return
+  if (semConexao.value) {
+    error.value = 'O pedido de exames sai quando a conexão voltar. Ele continua aqui, guardado neste computador.'
+    return
+  }
   const valid = examItems.value.filter((i) => i.name.trim())
   if (valid.length === 0) {
     error.value = 'Adicione pelo menos um exame.'
@@ -1147,6 +1233,14 @@ async function emitCertificate() {
   if (certificate.daysOff === null) {
     error.value = 'Informe os dias de afastamento (0 para atestar só o comparecimento).'
     return
+  }
+  if (semConexao.value) {
+    return emitirEmPapel('medical_certificate', {
+      reason: certificate.reason.trim() || null,
+      daysOff: Number(certificate.daysOff),
+      cid: certificate.cid || null,
+      notes: certificate.notes || null,
+    })
   }
   saving.value = true
   error.value = null
@@ -1222,6 +1316,8 @@ async function aposFinalizar(mensagem = 'Atendimento finalizado.') {
   if (auth.isDoctor) await salaApi.encerrar().catch(() => undefined)
   videoAberto.value = false
   atendimento.limparRascunho(appointment.value.id)
+  void contingencia.esquecerTextosDaEscuta(appointment.value.id)
+  void contingencia.apagarRascunho(appointment.value.id)
   try {
     localStorage.removeItem(chaveInicio(appointment.value.id))
   } catch {
@@ -1234,9 +1330,24 @@ async function aposFinalizar(mensagem = 'Atendimento finalizado.') {
 // --- Finalizar o atendimento ---
 async function finish() {
   if (!appointment.value) return
-  // Escuta ligada (ou texto ouvido ainda solto): primeiro vira sugestão, e o
-  // médico revisa antes de fechar o prontuário.
-  if (escuta.ativa || escuta.texto.trim().length >= 20) {
+  if (contingencia.estado.value === 'contingencia') {
+    // Sem conexão a IA não organiza a escuta: o áudio fica neste computador e
+    // vira texto na volta. Finalizar fecha o prontuário, então o médico escolhe.
+    if (escuta.ativa) await escuta.encerrar()
+    const guardado = await contingencia.textosDaEscuta(appointment.value.id)
+    if (guardado.aguardando > 0) {
+      const ok = await confirmar({
+        titulo: 'Finalizar sem a escuta?',
+        mensagem: `A escuta gravada sem conexão (${guardado.aguardando} ${guardado.aguardando === 1 ? 'trecho' : 'trechos'}) ainda não virou texto, e o prontuário fecha ao finalizar. Finalizar agora apaga esse áudio. Para usar a escuta, espere a conexão voltar e organize no SOAP antes.`,
+        confirmar: 'Apagar o áudio e finalizar',
+        perigo: true,
+      })
+      if (!ok) return
+      await contingencia.descartarAudioDaConsulta(appointment.value.id)
+    }
+  } else if (escuta.ativa || escuta.texto.trim().length >= 20) {
+    // Escuta ligada (ou texto ouvido ainda solto): primeiro vira sugestão, e o
+    // médico revisa antes de fechar o prontuário.
     const novas = await organizarEscuta()
     if (novas !== 0) {
       abaLateral.value = 'ia'
@@ -1275,9 +1386,11 @@ async function finish() {
   }
   const ok = await confirmar({
     titulo: 'Finalizar o atendimento?',
-    mensagem: semAssinatura
-      ? `${semAssinatura === 1 ? 'Há 1 documento' : `Há ${semAssinatura} documentos`} sem assinatura. Sem a assinatura digital, o paciente não consegue abrir o documento pelo link. Você pode assinar depois, em Documentos.`
-      : 'A consulta passa para "Realizada" e sai da fila de hoje. O prontuário continua disponível na ficha do paciente.',
+    mensagem: contingencia.estado.value === 'contingencia'
+      ? 'Sem conexão: a consulta sai da fila deste computador agora e é finalizada no servidor quando a conexão voltar. Se algum trecho do prontuário precisar de conferência, ela espera por você.'
+      : semAssinatura
+        ? `${semAssinatura === 1 ? 'Há 1 documento' : `Há ${semAssinatura} documentos`} sem assinatura. Sem a assinatura digital, o paciente não consegue abrir o documento pelo link. Você pode assinar depois, em Documentos.`
+        : 'A consulta passa para "Realizada" e sai da fila de hoje. O prontuário continua disponível na ficha do paciente.',
     confirmar: 'Finalizar atendimento',
   })
   if (!ok) return
@@ -1390,6 +1503,9 @@ definePageMeta({ layout: false })
        Celular e tablet: a página rola inteira (o cabeçalho sai de cena e o
        teclado fica com mais tela) e a barra de abas gruda no topo. -->
   <div v-else class="flex flex-col min-h-screen lg:h-screen">
+    <!-- Modo contingência: a consulta segue sem servidor, gravando neste computador. -->
+    <ClientOnly><ContingenciaFaixa /></ClientOnly>
+    <PapelImpressao v-if="papelNaTela" v-bind="papelNaTela" @fechar="fecharPapel" />
     <!-- Cabeçalho do paciente (dez/2026). No celular: voltar + nome numa linha,
          estado e ações na linha de baixo, ocupando a largura. -->
     <header class="bg-white border-b border-slate-200 px-3 py-2.5 sm:px-5 sm:py-3.5 flex flex-wrap items-center gap-x-3 gap-y-2.5 sm:gap-4 shrink-0">
@@ -1430,6 +1546,7 @@ definePageMeta({ layout: false })
           <span v-if="reg.semServidor.value && !travado" class="font-semibold text-amber-700" title="O servidor não respondeu. O texto continua aqui e é salvo sozinho assim que ele voltar." data-registro-sem-servidor>Aguardando conexão</span>
           <span v-else-if="saving || reg.salvando.value" class="text-slate-600">Salvando…</span>
           <span v-else-if="travado" class="font-semibold text-slate-700">Prontuário finalizado</span>
+          <span v-else-if="recordSaved && record && contingencia.estado.value === 'contingencia'" class="font-semibold text-amber-700" title="Sem conexão: o texto está guardado neste computador, cifrado, e vai para o servidor quando a conexão voltar." data-registro-local>Salvo neste computador</span>
           <span v-else-if="recordSaved && record" class="font-semibold text-emerald-700">Prontuário salvo</span>
         </span>
         <AssinaturaAtiva />
@@ -1630,7 +1747,7 @@ definePageMeta({ layout: false })
                   + Adicionar medicamento
                 </button>
                 <button @click="emitPrescription" type="button" class="btn-primary" :disabled="saving">
-                  {{ saving ? 'Emitindo…' : assinatura.ativa.value ? 'Emitir e assinar' : 'Emitir receita' }}
+                  {{ saving ? 'Emitindo…' : semConexao ? 'Imprimir para assinar à mão' : assinatura.ativa.value ? 'Emitir e assinar' : 'Emitir receita' }}
                 </button>
               </div>
             </div>
@@ -1644,7 +1761,8 @@ definePageMeta({ layout: false })
               <ExamesPedido v-model="examItems" />
 
               <div class="flex flex-col-reverse sm:flex-row gap-2">
-                <button @click="emitExam" type="button" class="btn-primary" :disabled="saving">
+                <p v-if="semConexao" class="text-[13px] text-amber-800 self-center" data-exames-sem-conexao>Sem conexão: o pedido de exames sai quando a conexão voltar.</p>
+                <button @click="emitExam" type="button" class="btn-primary" :disabled="saving || semConexao">
                   {{ saving ? 'Emitindo…' : assinatura.ativa.value ? 'Emitir e assinar' : 'Emitir pedido' }}
                 </button>
               </div>
@@ -1681,7 +1799,7 @@ definePageMeta({ layout: false })
               </div>
 
               <button @click="emitCertificate" type="button" class="btn-primary max-sm:w-full" :disabled="saving">
-                {{ saving ? 'Emitindo…' : assinatura.ativa.value ? 'Emitir e assinar' : 'Emitir atestado' }}
+                {{ saving ? 'Emitindo…' : semConexao ? 'Imprimir para assinar à mão' : assinatura.ativa.value ? 'Emitir e assinar' : 'Emitir atestado' }}
               </button>
             </div>
           </div>

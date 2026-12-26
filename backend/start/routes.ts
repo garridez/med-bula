@@ -43,6 +43,7 @@ const AdminIntegridadeController = () => import('#controllers/admin_integridade_
 const AjudaController = () => import('#controllers/ajuda_controller')
 const AdminAjudaController = () => import('#controllers/admin_ajuda_controller')
 const SalaController = () => import('#controllers/sala_controller')
+const ContingenciaController = () => import('#controllers/contingencia_controller')
 
 router.get('/', async () => ({ ok: true, app: 'med-bula', version: '0.5.0a' }))
 
@@ -311,6 +312,18 @@ router
             ])
           })
           .use(middleware.role(['doctor', 'admin', 'super_admin']))
+
+        // ---- Contingência: sem conexão no navegador (médico, secretária e admin da clínica) ----
+        router.post('/contingencia/aparelho', [ContingenciaController, 'aparelho'])
+        router.post('/contingencia/contato', [ContingenciaController, 'contato'])
+        router.post('/contingencia/sincronizar', [ContingenciaController, 'sincronizar'])
+        router.get('/contingencia/catalogo/:nome', [ContingenciaController, 'catalogo'])
+        router.get('/contingencia/ia-contexto', [ContingenciaController, 'iaContexto'])
+        router.get('/contingencia/aparelhos', [ContingenciaController, 'aparelhos'])
+        router.delete('/contingencia/aparelhos/:id', [ContingenciaController, 'revogar'])
+        router.get('/contingencia/pendencias', [ContingenciaController, 'pendencias'])
+        router.get('/contingencia/pendencias/:id', [ContingenciaController, 'pendencia'])
+        router.post('/contingencia/pendencias/:id/resolver', [ContingenciaController, 'resolver'])
 
         // ---- Pacientes (médico + secretária) ----
         router.get('/cep/:cep', [CepController, 'show'])

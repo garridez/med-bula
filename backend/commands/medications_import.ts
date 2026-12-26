@@ -153,9 +153,15 @@ export default class MedicationsImport extends BaseCommand {
       // ---------- transação ----------
       await client.query('BEGIN')
 
-      this.logger.info('🗑️  TRUNCATE medication_posologies, medications...')
+      // Só as linhas do Cliquerx: as da lista da CMED (origem 'cmed', rotina
+      // diária do servidor) ficam. Antes da migration 0059 não há a coluna.
+      const temOrigem = await client.query(
+        `SELECT 1 FROM information_schema.columns WHERE table_name = 'medications' AND column_name = 'origem'`
+      )
+      this.logger.info('🗑️  apagando medication_posologies e medications do Cliquerx...')
+      await client.query('DELETE FROM medication_posologies')
       await client.query(
-        'TRUNCATE medication_posologies, medications RESTART IDENTITY CASCADE'
+        temOrigem.rowCount ? "DELETE FROM medications WHERE origem = 'cliquerx'" : 'DELETE FROM medications'
       )
 
       const tCopyMeds = Date.now()

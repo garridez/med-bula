@@ -5,8 +5,17 @@ import Document from '#models/document'
 import type Patient from '#models/patient'
 import type User from '#models/user'
 import { especialidadePrincipal } from '#utils/especialidades_cfm'
-import { valorEmTexto, type BlocoSnapshot } from '#services/prontuario/modelos'
 import type { ItemDeReceita } from '#services/ia/alertas'
+import {
+  limpador,
+  textoDoContexto,
+  itensDeReceita as itensDasReceitas,
+  type ContextoIa,
+  type DadosDoContexto,
+  type RegistroDoContexto,
+} from '#services/compartilhado/contexto_ia'
+
+export { limpador, type ContextoIa }
 
 /**
  * O que a IA recebe sobre a consulta.
@@ -30,91 +39,29 @@ export function idadeDe(nascimento: DateTime | null | undefined, em: DateTime = 
   return total === 1 ? '1 mês' : `${total} meses`
 }
 
-export function limpador(nomeCompleto: string | null | undefined) {
-  const partes = String(nomeCompleto ?? '')
-    .split(/\s+/)
-    .map((p) => p.trim())
-    .filter((p) => p.length >= 3 && !/^(de|da|do|das|dos|e)$/i.test(p))
-  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const nomeRe = partes.length ? new RegExp(`(?<![\\p{L}])(${partes.map(esc).join('|')})(?![\\p{L}])`, 'giu') : null
-  return (texto: unknown, max = 4000): string => {
-    let t = String(texto ?? '')
-    if (!t.trim()) return ''
-    if (nomeRe) t = t.replace(nomeRe, '[paciente]').replace(/(\[paciente\]\s*)+/g, '[paciente] ')
-    t = t
-      .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[removido]')
-      .replace(/\(?\b\d{2}\)?\s?9?\d{4}-?\d{4}\b/g, '[removido]')
-      .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[removido]')
-    return t.trim().slice(0, max)
-  }
-}
-
-const VITAIS_ROTULO: Record<string, string> = {
-  bp: 'PA (mmHg)',
-  hr: 'FC (bpm)',
-  rr: 'FR (irpm)',
-  temp: 'Temperatura (°C)',
-  spo2: 'SpO2 (%)',
-  weight: 'Peso (kg)',
-  height: 'Altura (cm)',
-  glucose: 'Glicemia (mg/dL)',
-  waist: 'Circunferência abdominal (cm)',
-  headCirc: 'Perímetro cefálico (cm)',
-}
-
-function vitaisEmTexto(v: Record<string, unknown> | null | undefined): string {
-  if (!v) return ''
-  return Object.entries(v)
-    .filter(([k, x]) => VITAIS_ROTULO[k] && x !== null && x !== undefined && x !== '')
-    .map(([k, x]) => `${VITAIS_ROTULO[k]}: ${x}`)
-    .join('; ')
-}
-
-function registroEmTexto(r: MedicalRecord, limpa: (t: unknown, max?: number) => string, max: number): Record<string, string> {
-  const saida: Record<string, string> = {}
-  const por = (rotulo: string, valor: string) => {
-    const t = limpa(valor, max)
-    if (t) saida[rotulo] = saida[rotulo] ? `${saida[rotulo]}\n${t}` : t
-  }
-  por('S', r.subjective ?? '')
-  por('O', r.objective ?? '')
-  por('A', r.assessment ?? '')
-  por('P', r.plan ?? '')
-  por('Observações', r.notes ?? '')
-  const defs = new Map<string, BlocoSnapshot>((r.layoutSnapshot?.blocos ?? []).map((b) => [b.id, b]))
-  for (const [id, valor] of Object.entries(r.blocks ?? {})) {
-    const def = defs.get(id)
-    if (!def) continue
-    const t = valorEmTexto(def.tipo, valor)
-    if (t) por(def.soap ?? 'Observações', `${def.titulo}: ${t}`)
-  }
-  const vit = vitaisEmTexto(r.vitals as any)
-  if (vit) saida['Sinais vitais'] = vit
-  if (r.cids?.length) saida['CID-10'] = r.cids.map((c) => [c.code, c.description].filter(Boolean).join(' ')).join('; ')
-  return saida
-}
-
 export function itensDeReceita(docs: Document[]): ItemDeReceita[] {
-  const itens: ItemDeReceita[] = []
-  for (const d of docs) {
-    if (d.type !== 'prescription' || d.status === 'cancelled') continue
-    for (const i of ((d.payload as any)?.items ?? []) as any[]) {
-      const texto = [i?.medicationTitle, i?.activeIngredient, i?.freeText, i?.name].filter(Boolean).join('\n')
-      if (texto.trim()) itens.push({ texto, origem: 'emitida' })
-    }
+  return itensDasReceitas(docs as any)
+}
+
+function registroDoContexto(r: MedicalRecord): RegistroDoContexto {
+  return {
+    subjective: r.subjective,
+    objective: r.objective,
+    assessment: r.assessment,
+    plan: r.plan,
+    notes: r.notes,
+    blocks: r.blocks as any,
+    layoutSnapshot: r.layoutSnapshot as any,
+    vitals: r.vitals as any,
+    cids: r.cids as any,
   }
-  return itens
 }
 
-export interface ContextoIa {
-  texto: string
-  /** Para "ver de onde veio cada dado". */
-  fontes: string[]
-}
-
-/** Monta o contexto clínico da consulta, já sem identificação. */
-export async function montarContexto(consulta: Appointment, medico: User, paciente: Patient): Promise<ContextoIa> {
-  const limpa = limpador(paciente.fullName)
+/**
+ * Os dados do contexto da consulta (o texto sai de textoDoContexto, em
+ * compartilhado/, que o navegador também usa na IA do computador).
+ */
+export async function dadosDoContexto(consulta: Appointment, medico: User, paciente: Patient): Promise<DadosDoContexto> {
   const agora = DateTime.now().setZone(ZONA)
   const esp = especialidadePrincipal(medico)
 
@@ -137,63 +84,43 @@ export async function montarContexto(consulta: Appointment, medico: User, pacien
     : []
   const docsAtuais = await Document.semPdf().where('appointment_id', consulta.id).whereNot('status', 'cancelled')
 
-  const L: string[] = []
-  const fontes: string[] = ['ficha do paciente']
-  L.push(`Data de hoje: ${agora.toFormat('dd/MM/yyyy')}`)
-  L.push(`Médico: especialidade ${esp.nome ?? 'não informada'}${esp.outras.length ? ` (também ${esp.outras.join(', ')})` : ''}`)
-  L.push(
-    `Consulta atual: ${consulta.scheduledAt.setZone(ZONA).toFormat('dd/MM/yyyy')}` +
-      (consulta.reason ? `, motivo informado: ${limpa(consulta.reason, 200)}` : '') +
-      (atual?.layoutSnapshot?.modelo?.nome ? `, modelo de prontuário: ${atual.layoutSnapshot.modelo.nome}` : '')
-  )
-
-  L.push('', '## Paciente (ficha)')
-  const idade = idadeDe(paciente.birthDate, agora)
-  L.push(`Idade: ${idade ?? 'não informada'}`)
-  L.push(`Sexo: ${paciente.gender === 'M' ? 'masculino' : paciente.gender === 'F' ? 'feminino' : 'não informado'}`)
-  const ficha: Array<[string, unknown]> = [
-    ['Alergias', paciente.allergies],
-    ['Medicamentos em uso', paciente.medicationsInUse],
-    ['Diagnósticos (CID-10)', (paciente.diagnoses ?? []).map((d) => [d.code, d.description].filter(Boolean).join(' ')).join('; ')],
-    ['Antecedentes clínicos', paciente.clinicalHistory],
-    ['Antecedentes cirúrgicos', paciente.surgicalHistory],
-    ['Antecedentes familiares', paciente.familyHistory],
-    ['Hábitos', paciente.habits],
-  ]
-  for (const [rotulo, valor] of ficha) {
-    const t = limpa(valor, 1500)
-    L.push(`${rotulo}: ${t || 'nada registrado'}`)
+  return {
+    hoje: agora.toFormat('dd/MM/yyyy'),
+    medico: { especialidade: esp.nome ?? null, outras: esp.outras },
+    consulta: { data: consulta.scheduledAt.setZone(ZONA).toFormat('dd/MM/yyyy'), motivo: consulta.reason ?? null },
+    paciente: {
+      nomeCompleto: paciente.fullName,
+      idade: idadeDe(paciente.birthDate, agora),
+      sexo: paciente.gender ?? null,
+      alergias: paciente.allergies ?? null,
+      medicamentos: paciente.medicationsInUse ?? null,
+      diagnosticos: (paciente.diagnoses ?? null) as any,
+      clinicos: paciente.clinicalHistory ?? null,
+      cirurgicos: paciente.surgicalHistory ?? null,
+      familiares: paciente.familyHistory ?? null,
+      habitos: paciente.habits ?? null,
+    },
+    registroAtual: atual ? registroDoContexto(atual) : null,
+    receitaAtual: itensDeReceita(docsAtuais).map((i) => i.texto),
+    anteriores: anteriores.map((a) => {
+      const r = porConsulta.get(a.id)
+      return {
+        data: a.scheduledAt.setZone(ZONA).toFormat('dd/MM/yyyy'),
+        especialidade: a.doctor ? especialidadePrincipal(a.doctor).nome : null,
+        motivo: a.reason ?? null,
+        registro: r ? registroDoContexto(r) : null,
+        exames: docs
+          .filter((d) => d.appointmentId === a.id && d.type === 'exam_request')
+          .flatMap((d) => (((d.payload as any)?.items ?? []) as any[]).map((i) => i?.name)),
+        receita: itensDeReceita(docs.filter((d) => d.appointmentId === a.id)).map((i) => i.texto),
+      }
+    }),
   }
+}
 
-  L.push('', '## Registro da consulta atual (em andamento)')
-  const reg = atual ? registroEmTexto(atual, limpa, 6000) : {}
-  if (Object.keys(reg).length) for (const [k, v] of Object.entries(reg)) L.push(`${k}: ${v}`)
-  else L.push('Nada escrito ainda.')
-  const receitaAtual = itensDeReceita(docsAtuais).map((i) => limpa(i.texto.split('\n')[0], 120))
-  if (receitaAtual.length) L.push(`Receita emitida nesta consulta: ${receitaAtual.join('; ')}`)
-
-  L.push('', '## Consultas anteriores (da mais recente para a mais antiga)')
-  if (!anteriores.length) L.push('Nenhuma consulta anterior nesta clínica.')
-  for (const a of anteriores) {
-    const data = a.scheduledAt.setZone(ZONA).toFormat('dd/MM/yyyy')
-    const r = porConsulta.get(a.id)
-    const espA = a.doctor ? especialidadePrincipal(a.doctor).nome : null
-    L.push(`### Consulta de ${data}${espA ? ` (${espA})` : ''}${a.reason ? `, motivo: ${limpa(a.reason, 120)}` : ''}`)
-    const t = r ? registroEmTexto(r, limpa, 1500) : {}
-    if (Object.keys(t).length) {
-      for (const [k, v] of Object.entries(t)) L.push(`${k}: ${v}`)
-      fontes.push(`consulta de ${data}`)
-    } else L.push('Sem registro escrito.')
-    const exames = docs
-      .filter((d) => d.appointmentId === a.id && d.type === 'exam_request')
-      .flatMap((d) => (((d.payload as any)?.items ?? []) as any[]).map((i) => limpa(i?.name, 80)))
-      .filter(Boolean)
-    if (exames.length) L.push(`Exames pedidos: ${exames.join('; ')} (o sistema não registra resultado de exame)`)
-    const receita = itensDeReceita(docs.filter((d) => d.appointmentId === a.id)).map((i) => limpa(i.texto.split('\n')[0], 120))
-    if (receita.length) L.push(`Receita: ${receita.join('; ')}`)
-  }
-
-  return { texto: L.join('\n').slice(0, 40000), fontes }
+/** Monta o contexto clínico da consulta, já sem identificação. */
+export async function montarContexto(consulta: Appointment, medico: User, paciente: Patient): Promise<ContextoIa> {
+  return textoDoContexto(await dadosDoContexto(consulta, medico, paciente))
 }
 
 // ------------------------------------------------------------------ escuta

@@ -32,6 +32,7 @@ export type Grupo =
   | 'cfm'
   | 'sala'
   | 'cep'
+  | 'catalogo'
   | 'rede'
   | 'acesso'
   | 'interna'
@@ -48,6 +49,7 @@ export const GRUPOS: Record<Grupo, string> = {
   cfm: 'Consulta de CRM (CFM)',
   sala: 'Vídeo',
   cep: 'Busca de CEP',
+  catalogo: 'Catálogo de medicamentos',
   rede: 'Rede bula',
   acesso: 'Primeiro acesso',
   interna: 'Só para teste',
@@ -149,6 +151,9 @@ export const CATALOGO: Variavel[] = [
   V('TURN_WORKER_URL', 'sala', 'texto', 'Worker da Cloudflare que entrega o TURN. Vazio: só STUN.'),
   V('CEP_VIACEP_URL', 'cep', 'texto', 'Primeira fonte do endereço pelo CEP. Só muda em teste.', 'https://viacep.com.br'),
   V('CEP_BRASILAPI_URL', 'cep', 'texto', 'Segunda fonte, quando o ViaCEP cai ou demora. Só muda em teste.', 'https://brasilapi.com.br'),
+
+  V('CATALOGO_CMED_AUTO', 'catalogo', 'texto', 'Rotina diária que completa o catálogo com a lista de preços da CMED. Vazio: ligada em produção; 0 desliga.'),
+  V('CMED_PAGINA_URL', 'catalogo', 'texto', 'Página da lista de preços na Anvisa. Só muda em teste.', 'https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos'),
   V('CONVITE_HORARIO', 'rede', 'texto', 'Janela do convite em massa, horas de Brasília.', '8-21'),
 
   V('SUPER_ADMIN_EMAIL', 'acesso', 'texto', 'E-mail do primeiro super admin.'),
@@ -375,6 +380,12 @@ export function avaliarAmbiente(
     if (!tem('WHATSAPP_TEMPLATE_CONVITE')) {
       add('info', 'whatsapp', 'Convite em massa à rede desligado.', ['WHATSAPP_TEMPLATE_CONVITE'])
     }
+  }
+  if (producao && val('CATALOGO_CMED_AUTO') === '0') {
+    add('aviso', 'catalogo', 'Rotina da lista da CMED desligada em produção: marca nova de medicamento não entra no catálogo.', ['CATALOGO_CMED_AUTO'])
+  }
+  if (producao && tem('CMED_PAGINA_URL')) {
+    add('aviso', 'catalogo', 'CMED_PAGINA_URL preenchida em produção: a lista de preços vem desse endereço, não da Anvisa.', ['CMED_PAGINA_URL'])
   }
   if (producao && tem('WHATSAPP_GRAPH_URL')) {
     add('erro', 'interna', 'WHATSAPP_GRAPH_URL preenchida em produção: todo envio vai para esse endereço, não para a Meta.', ['WHATSAPP_GRAPH_URL'])

@@ -237,6 +237,7 @@ const docTypeLabels: Record<string, string> = {
 const docStatusLabels: Record<string, string> = {
   draft: 'Rascunho',
   awaiting_signature: 'Aguardando assinatura',
+  papel: 'Em papel, assinado à mão',
   signed: 'Assinado',
   delivered: 'Entregue',
   cancelled: 'Cancelado',
@@ -246,6 +247,7 @@ const docStatusClasses: Record<string, string> = {
   signed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   delivered: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   awaiting_signature: 'bg-amber-50 text-amber-700 border-amber-200',
+  papel: 'bg-slate-100 text-slate-700 border-slate-200',
   draft: 'bg-slate-100 text-slate-600 border-slate-200',
   cancelled: 'bg-slate-100 text-slate-500 border-slate-200',
   failed: 'bg-red-50 text-red-700 border-red-200',

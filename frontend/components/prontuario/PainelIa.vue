@@ -120,6 +120,28 @@ watch(
 // ---- Escuta pelo microfone ----
 const podeOuvir = ref(true)
 onMounted(() => (podeOuvir.value = escutaDisponivel()))
+
+// Modo contingência: escuta gravada sem conexão, que vira texto quando a conexão volta.
+const contingencia = useContingencia()
+const semConexao = computed(() => contingencia.estado.value === 'contingencia')
+// IA deste computador (med.bula Local): sem conexão, transcreve e organiza aqui.
+const iaLocal = useIaLocal()
+const escutaAqui = computed(() => semConexao.value && iaLocal.prontaTranscricao.value)
+const textoAqui = computed(() => semConexao.value && iaLocal.prontaTexto.value)
+const escutaGuardada = ref<{ textos: string[]; perdidos: number; aguardando: number; aguardandoAqui?: number }>({ textos: [], perdidos: 0, aguardando: 0 })
+async function lerEscutaGuardada() {
+  if (!props.consultaId) return
+  escutaGuardada.value = await contingencia.textosDaEscuta(props.consultaId)
+  props.escuta.restaurar(escutaGuardada.value.textos)
+}
+onMounted(() => void lerEscutaGuardada())
+function descartarSobra() {
+  props.escuta.limpar()
+  void contingencia.esquecerTextosDaEscuta(props.consultaId)
+  escutaGuardada.value = { textos: [], perdidos: 0, aguardando: 0 }
+}
+watch([() => contingencia.estado.value, () => contingencia.versaoEscuta.value], () => void lerEscutaGuardada())
+watch(() => props.escuta.estado, (e) => e === 'parada' && void lerEscutaGuardada())
 const escutaRestante = computed(() => painel.value?.ia.escutaRestanteMin ?? null)
 const relogioEscuta = computed(() => {
   const s = Math.floor(props.escuta.segundos)
@@ -356,11 +378,13 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
 
           <!-- Parou, mas o texto ainda não virou sugestão -->
           <template v-else-if="sobrouTexto">
-            <p class="text-[13px] leading-snug text-slate-800">O que foi ouvido ainda não virou sugestão.</p>
-            <p class="text-[12.5px] leading-snug text-slate-700 max-h-[4.6rem] overflow-hidden">{{ trechoOuvido }}</p>
+            <p class="text-[13px] leading-snug text-slate-800">
+              {{ escutaGuardada.textos.length ? 'A escuta gravada sem conexão virou texto e ainda não virou sugestão.' : 'O que foi ouvido ainda não virou sugestão.' }}
+            </p>
+            <p class="text-[12.5px] leading-snug text-slate-700 max-h-[4.6rem] overflow-hidden" data-escuta-sobra>{{ trechoOuvido }}</p>
             <div class="flex gap-2">
               <button type="button" class="botao flex-1 bg-marinho-900 text-white hover:bg-marinho-800" @click="organizarEscuta()">Organizar no SOAP</button>
-              <button type="button" class="botao border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" @click="escuta.limpar()">Descartar</button>
+              <button type="button" class="botao border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" @click="descartarSobra">Descartar</button>
             </div>
           </template>
 
@@ -396,7 +420,21 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
             <p v-if="escutaRestante === 0" class="text-[12px] leading-snug text-amber-800">O limite de escuta de hoje foi atingido.</p>
             <p v-else-if="escutaRestante !== null && escutaRestante < 30" class="text-[12px] leading-snug text-slate-600">Restam {{ escutaRestante }} min de escuta hoje.</p>
             <p class="text-[11.5px] leading-snug text-slate-600">
-              {{ escuta.ouvindoChamada ? 'Na teleconsulta, o paciente aceita a transcrição no termo da sala.' : 'Avise o paciente de que a consulta é transcrita por IA.' }} O áudio vai para a OpenAI só para virar texto. O med.bula não guarda o áudio nem a conversa: fica o que entra no registro.
+              <template v-if="escutaAqui">
+                <span data-termo-local>Avise o paciente de que a consulta é transcrita por IA. Sem conexão, a IA instalada neste computador transforma a fala em texto aqui mesmo: o áudio não sai do computador e é apagado assim que vira texto.</span>
+              </template>
+              <template v-else-if="semConexao">
+                Avise o paciente de que a consulta é transcrita por IA. Sem conexão, o áudio fica guardado neste computador, cifrado, só até virar texto, e é apagado em seguida.
+              </template>
+              <template v-else>
+                {{ escuta.ouvindoChamada ? 'Na teleconsulta, o paciente aceita a transcrição no termo da sala.' : 'Avise o paciente de que a consulta é transcrita por IA.' }} O áudio vai para a OpenAI só para virar texto. O med.bula não guarda o áudio nem a conversa: fica o que entra no registro.
+              </template>
+            </p>
+            <p v-if="escutaGuardada.aguardando" class="text-[12px] leading-snug text-amber-800" data-escuta-guardada>
+              {{ escutaGuardada.aguardando }} {{ escutaGuardada.aguardando === 1 ? 'trecho gravado' : 'trechos gravados' }} sem conexão {{ escutaGuardada.aguardando === 1 ? 'vira' : 'viram' }} texto {{ escutaGuardada.aguardandoAqui ? 'quando a IA deste computador voltar' : 'quando a conexão voltar' }}.
+            </p>
+            <p v-if="escutaGuardada.perdidos" class="text-[12px] leading-snug text-slate-600">
+              {{ escutaGuardada.perdidos }} {{ escutaGuardada.perdidos === 1 ? 'trecho gravado sem conexão não pôde' : 'trechos gravados sem conexão não puderam' }} virar texto.
             </p>
           </template>
           <p v-if="escuta.erro" class="text-[12.5px] leading-snug font-semibold text-red-700" role="alert">{{ escuta.erro }}</p>
@@ -470,13 +508,17 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
             <span class="selo">IA</span>
             <h2 class="text-[14px] font-extrabold text-slate-900 flex-1">Sugestões para este registro</h2>
           </div>
+          <p v-if="textoAqui" class="text-[12.5px] leading-snug text-slate-600" data-ia-local-aviso>
+            Sem conexão: quem sugere é a IA deste computador, que erra mais. Confira cada sugestão; nenhuma entra sozinha no registro.
+          </p>
           <!-- Pontos que a IA não conseguiu atribuir com segurança -->
           <div v-for="d in duvidas" :key="d.id" class="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5" data-duvida>
-            <p class="text-[13px] font-bold text-amber-900">Conferir com o paciente</p>
+            <p class="text-[13px] font-bold text-amber-900">Conferir com o paciente<span v-if="d.onde === 'computador'" class="ml-1.5 align-middle selo-local">IA deste computador</span></p>
             <p class="text-[13px] leading-snug text-amber-950 mt-0.5">{{ d.texto }}</p>
             <button type="button" class="botao mt-2 border border-amber-400 bg-white text-amber-900 hover:bg-amber-100" :disabled="decidindo === d.id" @click="decidir(d, 'ignorada')">Já conferi</button>
           </div>
-          <div v-for="s in propostas" :key="s.id" class="rounded-xl border border-marinho-100 bg-[#eef2fb] px-3 py-2.5">
+          <div v-for="s in propostas" :key="s.id" class="rounded-xl border border-marinho-100 bg-[#eef2fb] px-3 py-2.5" :data-sugestao-local="s.onde === 'computador' ? '' : undefined">
+            <p v-if="s.onde === 'computador'" class="mb-1"><span class="selo-local">IA deste computador</span></p>
             <p class="text-[13px] font-bold text-slate-900">{{ s.titulo }}<span v-if="s.tipo === 'cid' && s.dados?.code" class="font-extrabold"> · {{ s.dados.code }} {{ s.dados.description }}</span></p>
             <p class="text-[13px] leading-snug text-slate-800 whitespace-pre-wrap mt-0.5">{{ s.texto }}</p>
             <div class="flex gap-2 mt-2">
@@ -528,5 +570,8 @@ const quando = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour
 }
 .selo {
   @apply shrink-0 rounded-md border-[1.5px] border-marinho-900 px-1.5 py-px text-[10.5px] font-extrabold tracking-wide text-marinho-900;
+}
+.selo-local {
+  @apply inline-block rounded-md bg-amber-100 px-1.5 py-px text-[11px] font-bold text-amber-900;
 }
 </style>

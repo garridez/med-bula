@@ -7,6 +7,8 @@ export type DocumentStatus =
   | 'signed'
   | 'delivered'
   | 'cancelled'
+  /** Modo contingência: impresso sem conexão, para assinar à mão. */
+  | 'papel'
 
 export type PrescriptionType =
   | 'simples'

@@ -1,5 +1,4 @@
 import type { HttpContext } from '@adonisjs/core/http'
-import { conferirCids, normalizarCodigo } from '#services/cid/cid10'
 import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
 import MedicalRecord from '#models/medical_record'
@@ -11,13 +10,7 @@ import {
   patchMedicalRecordValidator,
   adendoValidator,
 } from '#validators/medical_record'
-import { resolverModelo } from '#services/prontuario/resolver'
-import {
-  fotografar,
-  juntarSnapshot,
-  normalizarValorBloco,
-  type BlocoSnapshot,
-} from '#services/prontuario/modelos'
+import { aplicarPatchRegistro, travarConsulta } from '#services/prontuario/patch_registro'
 
 function scopeToClinic(query: any, ctx: HttpContext) {
   const user = ctx.auth.getUserOrFail()
@@ -28,7 +21,6 @@ function scopeToClinic(query: any, ctx: HttpContext) {
 }
 
 const CAMPOS = ['subjective', 'objective', 'assessment', 'plan', 'notes'] as const
-const VITAIS = ['bp', 'hr', 'rr', 'temp', 'spo2', 'weight', 'height', 'glucose', 'waist', 'headCirc'] as const
 const ENCERRADA = ['completed', 'cancelled', 'no_show', 'expired']
 
 const FINALIZADO = {
@@ -153,85 +145,8 @@ export default class MedicalRecordsController {
     if (!consulta) return response.notFound({ error: 'Consulta não encontrada' })
 
     const erro = await db.transaction(async (trx) => {
-      // Duas abas salvando ao mesmo tempo não criam dois registros.
-      await trx.rawQuery('SELECT pg_advisory_xact_lock(?, ?)', [7036, consulta.id])
-
-      let record = await MedicalRecord.query({ client: trx })
-        .where('appointment_id', consulta.id)
-        .where('clinic_id', consulta.clinicId)
-        .orderBy('id', 'asc')
-        .first()
-      if (record?.finalizadoEm) return { status: 409, body: FINALIZADO }
-      if (!record && ENCERRADA.includes(consulta.status)) return { status: 409, body: FINALIZADO }
-
-      const modelo = await resolverModelo(user, data.modelo ?? record?.templateRef)
-      const foto = fotografar(modelo.ref, modelo.nome, modelo.estrutura)
-
-      // Blocos que este registro conhece: os do modelo em uso e os que ele já
-      // tinha de um modelo anterior.
-      const defs = new Map<string, BlocoSnapshot>()
-      for (const b of record?.layoutSnapshot?.blocos ?? []) defs.set(b.id, b)
-      for (const b of foto.blocos) defs.set(b.id, b)
-
-      const blocks: Record<string, unknown> = { ...(record?.blocks ?? {}) }
-      for (const [id, valor] of Object.entries(data.blocks ?? {})) {
-        const def = defs.get(id)
-        if (!def || def.base !== null || def.tipo === 'vitais') {
-          return { status: 422, body: { error: 'Bloco desconhecido neste modelo de prontuário.' } }
-        }
-        const v = normalizarValorBloco(def.tipo, valor)
-        if (v === undefined) return { status: 422, body: { error: `Valor inválido no bloco "${def.titulo}".` } }
-        if (v === null) delete blocks[id]
-        else blocks[id] = v
-      }
-
-      const mudancas: Record<string, unknown> = {}
-      for (const c of CAMPOS) {
-        const v = data.campos?.[c]
-        if (v !== undefined) mudancas[c] = textoOuNull(v)
-      }
-      if (data.vitals !== undefined) {
-        const vitais: Record<string, unknown> = { ...((record?.vitals as any) ?? {}) }
-        for (const k of VITAIS) {
-          const v = (data.vitals as any)?.[k]
-          if (v === undefined) continue
-          if (v === null || v === '') delete vitais[k]
-          else vitais[k] = v
-        }
-        mudancas.vitals = Object.keys(vitais).length ? vitais : null
-      }
-      if (data.cids !== undefined) {
-        const vistos = new Set<string>()
-        // "G470" vira "G47.0"; sem descrição, entra a da tabela oficial. Código
-        // fora da tabela continua aceito (não perde o que o médico escreveu).
-        const brutos = (data.cids ?? []).map((c) => ({ code: normalizarCodigo(c.code) ?? c.code, description: (c.description ?? '').trim() }))
-        const oficiais = await conferirCids(brutos.map((c) => c.code))
-        const cids = brutos
-          .map((c) => ({ code: c.code, description: c.description || oficiais.get(c.code)?.descricao || '' }))
-          .filter((c) => (vistos.has(c.code) ? false : (vistos.add(c.code), true)))
-        mudancas.cids = cids.length ? cids : null
-      }
-      mudancas.blocks = Object.keys(blocks).length ? blocks : null
-      mudancas.layoutSnapshot = juntarSnapshot(foto, record?.layoutSnapshot, new Set(Object.keys(blocks)))
-      mudancas.templateRef = modelo.ref
-
-      if (record) {
-        record.useTransaction(trx)
-        record.merge(mudancas as any)
-        await record.save()
-      } else {
-        record = await MedicalRecord.create(
-          {
-            clinicId: consulta.clinicId,
-            patientId: consulta.patientId,
-            doctorId: user.role === 'doctor' ? user.id : consulta.doctorId,
-            appointmentId: consulta.id,
-            ...mudancas,
-          } as any,
-          { client: trx }
-        )
-      }
-      return null
+      await travarConsulta(trx, consulta.id)
+      return aplicarPatchRegistro(trx, consulta, user, data)
     })
     if (erro) return response.status(erro.status).send(erro.body)
 

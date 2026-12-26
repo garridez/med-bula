@@ -58,6 +58,17 @@ const prescriptionItemSchema = vine.object({
   duration: vine.string().trim().maxLength(60).optional().nullable(),
   notes: vine.string().trim().maxLength(500).optional().nullable(),
   controlled: vine.boolean().optional(),
+  // Fora do catálogo (receita controlada): o que o modelo da Anvisa pede.
+  // Campo vazio não é erro aqui: a emissão diz o que falta, junto com o resto.
+  manual: vine
+    .object({
+      nome: vine.string().trim().maxLength(120).optional().nullable(),
+      principio: vine.string().trim().maxLength(200).optional().nullable(),
+      concentracao: vine.string().trim().maxLength(60).optional().nullable(),
+      forma: vine.string().trim().maxLength(80).optional().nullable(),
+    })
+    .optional()
+    .nullable(),
 })
 
 const examItemSchema = vine.object({

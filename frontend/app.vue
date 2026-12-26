@@ -8,6 +8,7 @@
       <AtendimentoVigia />
       <OfertasVigia />
       <AjudaPainel />
+      <ContingenciaCofre />
     </ClientOnly>
   </div>
 </template>

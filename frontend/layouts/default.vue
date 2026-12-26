@@ -2,6 +2,10 @@
 import { useAuthStore } from '~/stores/auth'
 
 const auth = useAuthStore()
+const instalacao = useInstalarApp()
+async function instalarApp() {
+  if (await instalacao.instalar()) useAviso().sucesso('med.bula instalado. Abra pelo ícone na área de trabalho ou no menu Iniciar.')
+}
 const route = useRoute()
 const router = useRouter()
 
@@ -31,6 +35,8 @@ const I = {
   sncr: 'M9 3h6a1 1 0 0 1 1 1v2H8V4a1 1 0 0 1 1-1zM8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 13l2 2 4-4',
   contatos: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6',
   ajuda: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01',
+  instalar: 'M12 3v12M7 10l5 5 5-5M4 19h16',
+  semConexao: 'M2 2l20 20M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.8M19 12.9a10 10 0 0 0-2.2-1.6M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8A15 15 0 0 0 10.7 5M12 20h.01',
   config: 'M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15.1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.2V4a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
 }
 
@@ -55,6 +61,8 @@ const gestao = computed<NavItem[]>(() => [
     icon: I.secretarias,
     show: () => auth.isAdmin || (auth.isDoctor && auth.isConsultorio),
   },
+  // Modo contingência: pendências, recusas e os computadores que guardam dados.
+  { label: 'Feito sem conexão', path: '/contingencia', icon: I.semConexao, show: () => (auth.isDoctor || auth.isSecretary || auth.isAdmin) && !auth.isPortal },
 ])
 
 const plataforma = computed<NavItem[]>(() => [
@@ -259,6 +267,23 @@ const linkClass = (path: string) => [
       </nav>
 
       <div class="flex flex-col gap-2.5">
+        <!-- Instalar o med.bula: ícone na área de trabalho e janela própria. -->
+        <ClientOnly>
+          <button
+            v-if="instalacao.podeInstalar.value"
+            type="button"
+            :class="linkClass('/__instalar')"
+            :title="compacto ? 'Instalar o med.bula' : undefined"
+            :aria-label="compacto ? 'Instalar o med.bula' : undefined"
+            data-instalar-app
+            @click="instalarApp"
+          >
+            <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path :d="I.instalar" />
+            </svg>
+            <span v-if="!compacto">Instalar o med.bula</span>
+          </button>
+        </ClientOnly>
         <NuxtLink
           v-if="!auth.isSuperAdmin"
           to="/ajuda"
@@ -311,7 +336,10 @@ const linkClass = (path: string) => [
     </aside>
 
     <div class="flex-1 min-w-0 flex flex-col">
-      <header class="sticky top-0 z-30 flex flex-wrap items-center gap-2 sm:gap-3 bg-white border-b border-slate-200 px-3 py-2.5 sm:px-5 sm:py-3 lg:pr-8">
+      <div class="sticky top-0 z-30">
+      <!-- Modo contingência: sem servidor, o que se faz fica neste computador. -->
+      <ClientOnly><ContingenciaFaixa /></ClientOnly>
+      <header class="flex flex-wrap items-center gap-2 sm:gap-3 bg-white border-b border-slate-200 px-3 py-2.5 sm:px-5 sm:py-3 lg:pr-8">
         <!-- Celular e tablet: abre a gaveta -->
         <button
           type="button"
@@ -399,6 +427,7 @@ const linkClass = (path: string) => [
           </NuxtLink>
         </div>
       </header>
+      </div>
 
       <!-- Folga no pé: o fim da página rola para cima do botão "Suporte" do canto. -->
       <main class="flex-1 min-w-0 pb-24">

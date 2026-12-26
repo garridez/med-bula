@@ -17,7 +17,7 @@ import { TERMOS_VERSAO } from '#services/rede/termos'
  * Só contagens e ids internos: nada de nome, telefone ou conteúdo clínico.
  */
 
-export type Area = 'whatsapp' | 'bula' | 'efi' | 'sncr' | 'vidaas' | 'ia' | 'rede' | 'tabelas' | 'ajuda' | 'sistema'
+export type Area = 'whatsapp' | 'bula' | 'efi' | 'sncr' | 'vidaas' | 'ia' | 'rede' | 'tabelas' | 'ajuda' | 'sistema' | 'contingencia'
 
 export interface Pendencia {
   id: string
@@ -259,6 +259,10 @@ export async function listarPendencias(): Promise<Pendencia[]> {
   add({ id: 'tabelas:tuss', area: 'tabelas', nivel: 'erro', titulo: 'Tabela TUSS não carregada: a busca de exames fica vazia',
     quantidade: tabelas.tuss === 0 ? 1 : 0, detalhe: 'Roda no boot: node ace tuss:importar. Veja o log do deploy.' })
 
+  // Catálogo completado pela lista de preços da CMED (rotina diária do servidor,
+  // claude/catalogo-cmed-e-fora-do-catalogo.md).
+  await pendenciaCmed(add)
+
   // ------------------------------------------------- central de ajuda
   // Laços (dinheiro, pedidos, limpezas): com dois backends no deploy, só o
   // líder roda e grava a batida. Ninguém batendo há 2 min = dinheiro parado.
@@ -271,6 +275,68 @@ export async function listarPendencias(): Promise<Pendencia[]> {
     // Sem batida nenhuma com o processo de pé há mais de 2 min: o laço nunca rodou.
     quantidade: Number(lac.parado ?? 0) || (lac.quando == null && process.uptime() > 120 ? 1 : 0),
     detalhe: `Última volta ${lac.quando ?? 'nunca'}${lac.instancia ? `, no processo ${lac.instancia}` : ''}. Cobrança paga sem aviso, envio ao médico e prazos dos pedidos esperam. Veja o log do backend ("[lider]").` })
+  // ------------------------------------------------- contingência no navegador
+  // O que foi feito sem conexão e ainda não subiu, conflitos sem dono e o que
+  // o servidor recusou (claude/medbula-contingencia-modelo.md, seção 11).
+  const ct = await contar(
+    `SELECT
+       (SELECT count(*) FROM contingencia_aparelhos WHERE revogado_em IS NULL AND fila_pendente > 0
+          AND mais_antiga_pendente_em < now() - interval '1 hour' AND ultimo_contato_em > now() - interval '24 hours')::int AS fila_1h,
+       (SELECT count(*) FROM contingencia_aparelhos WHERE revogado_em IS NULL AND fila_pendente > 0
+          AND mais_antiga_pendente_em < now() - interval '24 hours' AND ultimo_contato_em > now() - interval '24 hours')::int AS fila_24h,
+       (SELECT count(*) FROM contingencia_aparelhos WHERE revogado_em IS NULL AND fila_pendente > 0
+          AND ultimo_contato_em < now() - interval '24 hours')::int AS sumidos,
+       (SELECT coalesce(sum(fila_pendente), 0) FROM contingencia_aparelhos WHERE revogado_em IS NULL
+          AND fila_pendente > 0 AND ultimo_contato_em < now() - interval '24 hours')::int AS sumidos_ops,
+       (SELECT count(*) FROM contingencia_pendencias WHERE resolvida_em IS NULL)::int AS pendencias,
+       (SELECT count(*) FROM contingencia_pendencias WHERE resolvida_em IS NULL AND criada_em < now() - interval '48 hours')::int AS pendencias_velhas,
+       (SELECT count(*) FROM contingencia_operacoes WHERE resultado = 'recusada' AND recebida_em > now() - interval '7 days')::int AS recusadas,
+       (SELECT count(*) FROM contingencia_operacoes WHERE motivo = 'OPERACAO_ADULTERADA' AND recebida_em > now() - interval '7 days')::int AS adulteradas,
+       (SELECT string_agg(motivo || ' ' || n, ', ') FROM (SELECT motivo, count(*) AS n FROM contingencia_operacoes
+          WHERE resultado = 'recusada' AND recebida_em > now() - interval '7 days' GROUP BY motivo ORDER BY n DESC LIMIT 5) m) AS motivos,
+       (SELECT count(DISTINCT aparelho_id) FROM contingencia_operacoes WHERE abs(desvio_relogio_s) > 300
+          AND recebida_em > now() - interval '7 days')::int AS relogio,
+       (SELECT count(*) FROM documents WHERE status = 'papel' AND created_at > now() - interval '7 days')::int AS papel,
+       (SELECT coalesce(sum(local_trechos), 0) FROM ia_escutas WHERE local_trechos + local_falhas > 0 AND iniciada_em > now() - interval '7 days')::int AS local_trechos,
+       (SELECT coalesce(sum(local_falhas), 0) FROM ia_escutas WHERE local_trechos + local_falhas > 0 AND iniciada_em > now() - interval '7 days')::int AS local_falhas,
+       (SELECT count(*) FROM ia_sugestoes WHERE onde = 'computador' AND created_at > now() - interval '7 days')::int AS local_sugestoes,
+       (SELECT count(*) FROM ia_sugestoes WHERE onde = 'computador' AND status = 'aceita' AND created_at > now() - interval '7 days')::int AS local_aceitas`
+  )
+  add({ id: 'contingencia:fila_parada', area: 'contingencia', nivel: Number(ct.fila_24h ?? 0) > 0 ? 'erro' : 'aviso',
+    titulo: 'Computador com o que foi feito sem conexão esperando para subir',
+    quantidade: Number(ct.fila_1h ?? 0),
+    detalhe: 'O aparelho está em contato, mas a fila não anda há mais de 1 hora (erro com mais de 24 horas). Veja as operações recusadas abaixo e o console do navegador.' })
+  add({ id: 'contingencia:aparelho_sumido', area: 'contingencia', nivel: 'erro',
+    titulo: 'Computador com texto clínico que não subiu e sem contato há mais de 24 horas',
+    quantidade: Number(ct.sumidos ?? 0),
+    detalhe: `${Number(ct.sumidos_ops ?? 0)} operação(ões) só existem nesses computadores. Peça para abrirem o med.bula neles com internet.` })
+  add({ id: 'contingencia:pendencias', area: 'contingencia', nivel: Number(ct.pendencias_velhas ?? 0) > 0 ? 'aviso' : 'info',
+    titulo: 'Conflitos da contingência esperando o médico ou a secretária',
+    quantidade: Number(ct.pendencias ?? 0),
+    detalhe: Number(ct.pendencias_velhas ?? 0) > 0 ? `${ct.pendencias_velhas} há mais de 48 horas.` : 'Aparecem para cada um em Pendências da contingência.' })
+  add({ id: 'contingencia:recusadas', area: 'contingencia', nivel: Number(ct.adulteradas ?? 0) > 0 ? 'erro' : 'aviso',
+    titulo: 'Operações feitas sem conexão que o servidor recusou (7 dias)',
+    quantidade: Number(ct.recusadas ?? 0),
+    detalhe: ct.motivos ? `Motivos: ${ct.motivos}.${Number(ct.adulteradas ?? 0) > 0 ? ' OPERACAO_ADULTERADA quer dizer conteúdo trocado depois de enviado.' : ''}` : undefined })
+  add({ id: 'contingencia:desvio_relogio', area: 'contingencia', nivel: 'info',
+    titulo: 'Computadores com o relógio mais de 5 minutos fora (7 dias)', quantidade: Number(ct.relogio ?? 0),
+    detalhe: 'A hora gravada é corrigida pelo desvio, mas vale acertar o relógio do computador.' })
+  add({ id: 'contingencia:papel', area: 'contingencia', nivel: 'info',
+    titulo: 'Receitas e atestados em papel, assinados à mão, nos últimos 7 dias', quantidade: Number(ct.papel ?? 0),
+    detalhe: 'Saíram sem conexão. Não têm assinatura digital nem foram enviados por WhatsApp.' })
+  // IA do computador (med.bula Local, claude/medbula-local-windows.md): o que ela
+  // fez sem conexão, pela trilha que sobe na operação ia.local.
+  const localTotal = Number(ct.local_trechos ?? 0) + Number(ct.local_falhas ?? 0)
+  const localFalhas = Number(ct.local_falhas ?? 0)
+  add({ id: 'contingencia:ia_local_falhas', area: 'contingencia', nivel: localTotal >= 20 && localFalhas / localTotal > 0.2 ? 'aviso' : 'info',
+    titulo: 'Trechos da escuta que a IA do computador não transcreveu (7 dias)', quantidade: localFalhas,
+    detalhe: localTotal
+      ? `${localFalhas} de ${localTotal} trechos. O áudio desses trechos não sai do computador; acima de 20% vale ver o computador (memória, processador) e o agente.log em %LOCALAPPDATA%\\med.bula.`
+      : 'Nenhuma escuta transcrita no computador nos últimos 7 dias.' })
+  add({ id: 'contingencia:ia_local_sugestoes', area: 'contingencia', nivel: 'info',
+    titulo: 'Sugestões da IA do computador nos últimos 7 dias', quantidade: Number(ct.local_sugestoes ?? 0),
+    detalhe: Number(ct.local_sugestoes ?? 0) ? `${ct.local_aceitas} aceitas pelo médico. Nenhuma entra sozinha no registro.` : undefined })
+
   const aj = await contar(
     `SELECT (SELECT count(*) FROM ajuda_artigos WHERE ativo)::int AS artigos,
             (SELECT count(*) FROM ajuda_artigos a WHERE a.ativo AND a.narracao IS NOT NULL
@@ -307,4 +373,45 @@ export async function listarPendencias(): Promise<Pendencia[]> {
 
   const ordem = { erro: 0, aviso: 1, info: 2 }
   return p.sort((a, b) => ordem[a.nivel] - ordem[b.nivel])
+}
+
+
+const dataBr = (d: string | Date | null | undefined) => (d ? new Date(d).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '')
+
+async function pendenciaCmed(add: (x: Pendencia) => void) {
+  let ultima: any
+  let ok: any
+  let ativos = 0
+  try {
+    ultima = (await db.rawQuery(`SELECT * FROM catalogo_atualizacoes WHERE fonte = 'cmed' ORDER BY id DESC LIMIT 1`)).rows[0]
+    ok = (await db.rawQuery(`SELECT * FROM catalogo_atualizacoes WHERE fonte = 'cmed' AND status = 'ok' ORDER BY id DESC LIMIT 1`)).rows[0]
+    ativos = Number((await db.rawQuery(`SELECT count(*)::int AS n FROM medications WHERE origem = 'cmed' AND available`)).rows[0]?.n ?? 0)
+  } catch (e: any) {
+    if (e?.code === '42P01' || e?.code === '42703') return // antes da migration 0059
+    throw e
+  }
+  const dias = (d: any) => (d ? (Date.now() - new Date(d).getTime()) / 86_400_000 : Infinity)
+  const detalheComando = 'Para rodar na hora: node ace catalogo:cmed --forcar.'
+  if (!ultima) {
+    add({ id: 'tabelas:cmed', area: 'tabelas', nivel: 'info', titulo: 'Catálogo pela lista da CMED: a rotina diária ainda não rodou',
+      quantidade: 1, detalhe: `Liga sozinha em produção (CATALOGO_CMED_AUTO). ${detalheComando}` })
+    return
+  }
+  if (dias(ultima.criado_em) > 2) {
+    add({ id: 'tabelas:cmed', area: 'tabelas', nivel: 'aviso', titulo: 'A rotina diária da lista da CMED parou',
+      quantidade: 1, detalhe: `Última checagem em ${dataBr(ultima.criado_em)}. ${detalheComando}` })
+    return
+  }
+  if (ultima.status === 'erro' && dias(ok?.criado_em) > 8) {
+    add({ id: 'tabelas:cmed', area: 'tabelas', nivel: 'aviso', titulo: 'A lista da CMED não está sendo lida',
+      quantidade: 1, detalhe: `${ultima.erro}. Última leitura que deu certo: ${ok ? dataBr(ok.criado_em) : 'nenhuma'}. ${detalheComando}` })
+    return
+  }
+  if (dias(ok?.criado_em) > 45) {
+    add({ id: 'tabelas:cmed', area: 'tabelas', nivel: 'aviso', titulo: 'Catálogo sem lista nova da CMED há mais de 45 dias',
+      quantidade: 1, detalhe: `Lista aplicada: ${ok ? dataBr(ok.publicada_em) : 'nenhuma'}. A página da Anvisa pode ter mudado. ${detalheComando}` })
+    return
+  }
+  add({ id: 'tabelas:cmed', area: 'tabelas', nivel: 'info', titulo: 'Itens do catálogo que vieram da lista da CMED',
+    quantidade: ativos, detalhe: `Lista de ${dataBr(ok.publicada_em)}, aplicada em ${dataBr(ok.criado_em)}: ${ok.novos} novos, ${ok.desativados} saíram, ${ok.ignorados} de fora por segurança. Última checagem: ${dataBr(ultima.criado_em)}.` })
 }

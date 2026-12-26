@@ -14,6 +14,7 @@ import { lerConfiguracao } from '#services/configuracoes'
 import { permitidoNaConsulta, existentes as ganchosExistentes, guardarSugestoes as guardarGanchos } from '#services/ganchos'
 import Patient from '#models/patient'
 import { gerarResumo, gerarSugestoes, organizarTranscricao, responderPergunta, type SugestaoIa } from '#services/ia/tarefas'
+import { textoDosCandidatosCid } from '#services/compartilhado/tarefas_ia'
 import { candidatosDaAvaliacao, normalizarCodigo, type ItemCid } from '#services/cid/cid10'
 import {
   painelIaValidator,
@@ -76,7 +77,11 @@ async function lerCorpo(req: IncomingMessage, max: number): Promise<Buffer | nul
 
 async function segundosDeEscutaHoje(doctorId: number): Promise<number> {
   const inicio = DateTime.now().setZone(ZONA).startOf('day').toUTC().toSQL()!
-  const r = await db.from('ia_escutas').where('doctor_id', doctorId).where('iniciada_em', '>=', inicio).sum('segundos as s')
+  const r = await db
+    .from('ia_escutas')
+    .where('doctor_id', doctorId)
+    .whereRaw('COALESCE(aberta_no_servidor_em, iniciada_em) >= ?', [inicio])
+    .sum('segundos as s')
   return Number(r[0].s ?? 0)
 }
 
@@ -125,6 +130,8 @@ const visaoSugestao = (s: any) => ({
   texto: s.texto,
   dados: typeof s.dados === 'string' ? JSON.parse(s.dados) : s.dados,
   status: s.status,
+  /** 'computador': veio da IA do computador do médico, sem conexão (med.bula Local). */
+  onde: s.onde ?? 'servidor',
   createdAt: s.created_at instanceof Date ? s.created_at.toISOString() : s.created_at,
 })
 
@@ -299,7 +306,8 @@ export default class IaController {
     const cfg = iaConfig()
     if (!cfg.ativa) return ctx.response.serviceUnavailable({ code: 'IA_DESLIGADA', error: 'A IA ainda não está ligada neste servidor.' })
 
-    const velha = Date.now() - new Date(e.escuta.iniciada_em).getTime() > ESCUTA_MAX_HORAS * 3600 * 1000
+    // Escuta gravada sem conexão (contingência): o prazo conta de quando chegou ao servidor.
+    const velha = Date.now() - new Date(e.escuta.aberta_no_servidor_em ?? e.escuta.iniciada_em).getTime() > ESCUTA_MAX_HORAS * 3600 * 1000
     if (e.escuta.encerrada_em || velha) {
       return ctx.response.conflict({ code: 'ESCUTA_ENCERRADA', error: 'Esta escuta já foi encerrada.' })
     }
@@ -364,7 +372,8 @@ export default class IaController {
     if (!e) return
     const cfg = iaConfig()
     if (!cfg.ativa) return ctx.response.serviceUnavailable({ code: 'IA_DESLIGADA', error: 'A IA ainda não está ligada neste servidor.' })
-    const velha = Date.now() - new Date(e.escuta.iniciada_em).getTime() > ESCUTA_MAX_HORAS * 3600 * 1000
+    // Escuta gravada sem conexão (contingência): o prazo conta de quando chegou ao servidor.
+    const velha = Date.now() - new Date(e.escuta.aberta_no_servidor_em ?? e.escuta.iniciada_em).getTime() > ESCUTA_MAX_HORAS * 3600 * 1000
     if (e.escuta.encerrada_em || velha) {
       return ctx.response.conflict({ code: 'ESCUTA_ENCERRADA', error: 'Esta escuta já foi encerrada.' })
     }
@@ -623,10 +632,7 @@ export default class IaController {
       // entre os candidatos que a busca acha no texto do A (sem A, sem CID).
       const registro = await MedicalRecord.query().where('appointment_id', p.consulta.id).orderBy('id', 'asc').first()
       const candidatos = await candidatosDaAvaliacao(registro?.assessment)
-      const lista = candidatos.length
-        ? `\n\nCIDs da tabela oficial (DATASUS) que combinam com o texto da Avaliação. Para sugestão do tipo "cid", use somente um destes, com o código exato:\n${candidatos.map((c) => `${c.codigo} ${c.descricao}`).join('\n')}`
-        : '\n\nA Avaliação ainda não tem diagnóstico escrito: não sugira CID.'
-      const r = await gerarSugestoes(contexto.texto + lista)
+      const r = await gerarSugestoes(contexto.texto + textoDosCandidatosCid(candidatos))
       r.dados = soCidsDaLista(r.dados, candidatos)
       const pendentes = await this.guardarSugestoes(p.user, p.consulta.id, 'registro', r.dados, r.modelo)
       await registrar(p.user, p.consulta.id, 'sugestoes', { resposta: { total: r.dados.length }, modelo: r.modelo, entrada: r.tokensEntrada, saida: r.tokensSaida })

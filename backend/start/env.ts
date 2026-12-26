@@ -145,4 +145,10 @@ export default await Env.create(new URL('../', import.meta.url), {
   // Verificação automática das conexões (tela /admin/integridade), em minutos.
   // Vazio = 30 em produção e desligada fora dela; 0 desliga.
   INTEGRIDADE_AUTO_MIN: Env.schema.number.optional(),
+
+  // Catálogo completado pela lista de preços da CMED (rotina diária do servidor).
+  // Vazio = ligada em produção e desligada fora dela; 1 liga; 0 desliga.
+  CATALOGO_CMED_AUTO: Env.schema.string.optional(),
+  // Página da lista na Anvisa. Vazio usa a oficial; só muda em teste.
+  CMED_PAGINA_URL: Env.schema.string.optional(),
 })

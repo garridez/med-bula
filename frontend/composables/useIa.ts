@@ -20,6 +20,8 @@ export interface SugestaoIa {
   texto: string
   dados: Record<string, any> | null
   status: 'pendente' | 'aceita' | 'ignorada' | 'substituida'
+  /** 'computador': da IA deste computador, sem conexão. Nunca entra sozinha no registro. */
+  onde?: 'servidor' | 'computador'
   createdAt: string
 }
 

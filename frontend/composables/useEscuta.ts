@@ -99,6 +99,8 @@ export function useEscuta(consultaId: () => number) {
 
   /** Linhas que não dependem mais de nenhum motor (trechos já transcritos, ou falas de um motor ao vivo que parou). */
   let fixas: string[] = []
+  /** `fixas` veio de restaurar (escuta gravada sem conexão), não de uma escuta desta tela. */
+  let restaurado = false
 
   // ---- modo ao vivo ----
   let motor: MotorVivo | null = null
@@ -307,6 +309,19 @@ export function useEscuta(consultaId: () => number) {
             await esperar(Math.max(250, Math.min(10_000, 1000 * 2 ** Math.min(n, 4), ate - Date.now())))
             continue
           }
+          // Passou da espera sem servidor: com a IA deste computador o trecho vira
+          // texto aqui; sem ela, o modo contingência guarda, cifrado, e ele vira
+          // texto quando a conexão voltar.
+          if (erroTransitorio(e)) {
+            const guardado = await useContingencia().guardarTrechoDaEscuta(s.id, consultaId(), duracaoS, blob)
+            if (guardado) {
+              if (guardado.texto && !jogarFora && g === geracao) {
+                fixas = [...fixas, guardado.texto]
+                publicar()
+              }
+              return
+            }
+          }
           trechosPerdidos.value++
           return
         }
@@ -492,6 +507,7 @@ export function useEscuta(consultaId: () => number) {
     }
     if (morta) return desistir(null)
     fixas = []
+    restaurado = false
     firmesDoMotor = []
     linhas.value = []
     provisorio.value = ''
@@ -634,12 +650,25 @@ export function useEscuta(consultaId: () => number) {
 
   function limpar() {
     fixas = []
+    restaurado = false
     firmesDoMotor = []
     linhas.value = []
     provisorio.value = ''
     segundos.value = 0
     trechosPerdidos.value = 0
     aviso.value = null
+  }
+
+  /**
+   * Texto da escuta gravada sem conexão, transcrita quando a conexão voltou
+   * (modo contingência). Entra como o que foi ouvido, para organizar no SOAP.
+   */
+  function restaurar(textos: string[]) {
+    // Só por cima do que veio daqui mesmo (mais trechos chegaram): nunca de uma escuta nova.
+    if (estado.value !== 'parada' || !textos.length || (fixas.length && !restaurado)) return
+    fixas = [...textos]
+    restaurado = true
+    publicar()
   }
 
   /** Para tudo e joga fora o que foi entendido. */
@@ -650,6 +679,7 @@ export function useEscuta(consultaId: () => number) {
   }
 
   return {
+    restaurar,
     estado,
     ativa,
     modo,

@@ -56,6 +56,8 @@ export interface PrescriptionItem {
   usageQuantity?: number | null
   /** CID-10 do item (anabolizante, lista C5). */
   cid?: string | null
+  /** Fora do catálogo, preenchido pelo médico (receita controlada). */
+  manual?: { nome?: string | null; principio?: string | null; concentracao?: string | null; forma?: string | null } | null
 
   // Legados
   name?: string

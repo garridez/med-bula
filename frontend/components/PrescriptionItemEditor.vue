@@ -36,6 +36,8 @@ export interface PrescriptionItem {
   usageQuantity?: number | null
   /** CID-10 do item (anabolizante, lista C5). */
   cid?: string | null
+  /** Fora do catálogo, preenchido pelo médico (receita controlada). */
+  manual?: { nome: string; principio: string; concentracao: string; forma: string } | null
 }
 
 const props = defineProps<{
@@ -118,7 +120,9 @@ const sncrBloqueado = computed(() => textoSncr.value.includes('receituário fís
 const avisoSncr = computed<TipoSncr | null>(() => {
   if (tipoSncr.value) return tipoSncr.value
   if (local.prescriptionType === 'controle_especial') return 'RCE'
-  if (local.prescriptionType === 'controle_antimicrobiano') return 'RET'
+  // "Receita em duas vias" retém receita, como o antimicrobiano (o servidor
+  // trata igual: sai em documento próprio do SNCR).
+  if (local.prescriptionType === 'controle_antimicrobiano' || local.prescriptionType === 'duas_vias') return 'RET'
   return null
 })
 
@@ -126,6 +130,62 @@ const avisoSncr = computed<TipoSncr | null>(() => {
 const local = reactive<PrescriptionItem>({ ...props.modelValue })
 local.prescriptionType ??= 'simples'
 local.usageType ??= 'nao_informada'
+
+// ---- Medicamento fora do catálogo (receita controlada) ----
+// O modelo da Anvisa pede nome, princípio ativo, concentração e forma
+// farmacêutica: em texto livre com tipo controlado, a caixa de texto vira
+// esses campos (claude/catalogo-cmed-e-fora-do-catalogo.md).
+const manual = reactive({
+  nome: props.modelValue.manual?.nome ?? '',
+  principio: props.modelValue.manual?.principio ?? '',
+  concentracao: props.modelValue.manual?.concentracao ?? '',
+  forma: props.modelValue.manual?.forma ?? '',
+  posologia: props.modelValue.manual ? (props.modelValue.posology ?? '') : '',
+})
+const foraDoCatalogo = computed(() => mode.value === 'freetext' && !!avisoSncr.value)
+const FORMAS_COMUNS = [
+  'Comprimido', 'Comprimido revestido', 'Cápsula', 'Solução injetável', 'Solução oral', 'Suspensão oral',
+  'Solução oral em gotas', 'Xarope', 'Creme', 'Pomada', 'Gel', 'Adesivo transdérmico', 'Pó para suspensão oral',
+]
+
+/** "Semavy 1mg (semaglutida 1,34 mg/mL)\nAplicar 1 mg por semana" → os campos (o médico confere). */
+function preencherDoTexto(texto: string) {
+  const [primeira = '', ...resto] = texto.split(/\r?\n/)
+  const conc = [...primeira.matchAll(/\d+(?:[.,]\d+)?\s?(?:mg|mcg|g|ml|ui|u|%)(?:\s?\/\s?(?:ml|g|dose))?/gi)].map((m) => m[0])
+  const parenteses = /\(([^)]*)\)/.exec(primeira)?.[1] ?? ''
+  if (!manual.nome) manual.nome = primeira.split(/[(\d]/)[0].trim()
+  if (!manual.principio && parenteses) manual.principio = parenteses.split(/\d/)[0].trim()
+  if (!manual.concentracao && conc.length) manual.concentracao = conc[conc.length - 1].trim()
+  if (!manual.posologia && resto.join('\n').trim()) manual.posologia = resto.join('\n').trim()
+}
+
+function aplicarManual() {
+  if (!foraDoCatalogo.value) return
+  const m = { nome: manual.nome.trim(), principio: manual.principio.trim(), concentracao: manual.concentracao.trim(), forma: manual.forma.trim() }
+  local.manual = m
+  local.posology = manual.posologia.trim() || null
+  const igual = m.nome.toLowerCase() === m.principio.toLowerCase()
+  const nome = m.principio && !igual ? `${m.nome} (${m.principio})` : m.nome
+  local.freeText = [nome, m.concentracao, m.forma].filter(Boolean).join(' ').slice(0, 500) || freeTextValue.value
+}
+
+function onManualInput() {
+  aplicarManual()
+  emitUpdate()
+}
+
+watch(foraDoCatalogo, (sim) => {
+  if (sim) {
+    preencherDoTexto(freeTextValue.value)
+    aplicarManual()
+  } else if (local.manual) {
+    // Voltou para receita simples: o texto livre de antes volta a valer.
+    local.manual = null
+    local.posology = null
+    local.freeText = mode.value === 'freetext' ? freeTextValue.value : null
+  }
+  emitUpdate()
+})
 
 function emitUpdate() {
   emit('update:modelValue', { ...local })
@@ -267,6 +327,7 @@ function switchToFreeText() {
 function switchToMedication() {
   mode.value = 'medication'
   local.freeText = null
+  local.manual = null
   emitUpdate()
 }
 
@@ -622,6 +683,45 @@ const categoryColors: Record<string, string> = {
                   Sem sugestões de posologia para este medicamento. Escreva a posologia.
                 </p>
               </div>
+            </div>
+          </template>
+
+          <!-- Texto livre com tipo controlado: medicamento fora do catálogo -->
+          <template v-else-if="foraDoCatalogo">
+            <div class="rounded-lg border border-slate-200 bg-slate-50/60 p-3" data-fora-catalogo>
+              <p class="text-[12px] text-slate-600 mb-2">
+                Medicamento fora do catálogo. A receita controlada sai com o que você preencher aqui.
+              </p>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label class="block">
+                  <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Medicamento</span>
+                  <input v-model="manual.nome" data-manual="nome" maxlength="120" placeholder="Ex.: Semavy"
+                    class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white" @input="onManualInput" />
+                </label>
+                <label class="block">
+                  <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Princípio ativo</span>
+                  <input v-model="manual.principio" data-manual="principio" maxlength="200" placeholder="Ex.: semaglutida"
+                    class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white" @input="onManualInput" />
+                </label>
+                <label class="block">
+                  <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Concentração</span>
+                  <input v-model="manual.concentracao" data-manual="concentracao" maxlength="60" placeholder="Ex.: 1,34 mg/mL"
+                    class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white" @input="onManualInput" />
+                </label>
+                <label class="block">
+                  <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Forma farmacêutica</span>
+                  <input v-model="manual.forma" data-manual="forma" maxlength="80" placeholder="Ex.: solução injetável" :list="`formas-${index}`"
+                    class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white" @input="onManualInput" />
+                  <datalist :id="`formas-${index}`">
+                    <option v-for="f in FORMAS_COMUNS" :key="f" :value="f" />
+                  </datalist>
+                </label>
+              </div>
+              <label class="block mt-2">
+                <span class="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">Posologia</span>
+                <textarea v-model="manual.posologia" data-manual="posologia" maxlength="1000" rows="2" placeholder="Ex.: Aplicar 1 mg por semana"
+                  class="mt-0.5 w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white resize-y" @input="onManualInput" />
+              </label>
             </div>
           </template>
 
