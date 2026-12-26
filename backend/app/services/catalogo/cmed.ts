@@ -3,7 +3,7 @@ import env from '#start/env'
 import logger from '@adonisjs/core/services/logger'
 import { lerPlanilhaXlsx } from '#services/catalogo/xlsx'
 import { anotarFalha } from '#services/integridade/falhas'
-import { acharArquivo, decidirLinha, limparEspacos, montarReferencia, type LinhaBase, type LinhaNova } from '#services/catalogo/cmed_texto'
+import { acharArquivo, decidirLinha, limparEspacos, montarReferencia, REGRAS_CMED, type LinhaBase, type LinhaNova } from '#services/catalogo/cmed_texto'
 import { esquecerIndice } from '#services/sncr/classificacao'
 import { esquecerCatalogo } from '#services/contingencia/catalogo'
 
@@ -119,7 +119,16 @@ export async function atualizarCatalogoCmed(opcoes: { forcar?: boolean; arquivo?
               .where('imported_at', '>', ultimo.criado_em)
               .first()
           : null
-        if (ultimo?.arquivo === achado.nome && !reimportado) {
+        // Mesma lista, mas a regra de montagem mudou num deploy: refaz também.
+        const regraAntiga = ultimo
+          ? await db
+              .from('medications')
+              .where('origem', 'cmed')
+              .where('available', true)
+              .whereRaw(`coalesce(cmed->>'regras', '') <> ?`, [REGRAS_CMED])
+              .first()
+          : null
+        if (ultimo?.arquivo === achado.nome && !reimportado && !regraAntiga) {
           const res: ResultadoCmed = { status: 'sem_mudanca', arquivo: achado.nome, publicadaEm: achado.publicadaEm }
           await registrar(res, Date.now() - t0)
           return res

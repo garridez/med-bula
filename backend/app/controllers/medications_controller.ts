@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { dosesDoTitulo, limparSugestoes, volumeDoSubtitulo } from '#services/catalogo/dose_aplicacao'
 import db from '@adonisjs/lucid/services/db'
 import Medication from '#models/medication'
 
@@ -102,8 +103,15 @@ export default class MedicationsController {
   /**
    * Posologias com fallback automático: se o medicamento alvo não tem
    * posologias diretas (bug conhecido da Cliquerx, só armazena pra UMA
-   * apresentação por princípio ativo), busca posologias de OUTRO med com
-   * mesmo `description` (princípio ativo), preferindo Referência.
+   * apresentação por princípio ativo; e os itens da lista da CMED não têm
+   * nenhuma), busca posologias de OUTRO med com mesmo `description`
+   * (princípio ativo e concentração).
+   *
+   * 26/12/2026: sem repetição (o mesmo texto vinha de várias apresentações,
+   * "1 vez" e "uma vez" contam igual) e, quando a apresentação tem dose por
+   * aplicação conhecida (caneta "(0,25 e 0,5 mg/dose)"), só as doses que ela
+   * aplica. No fallback, usa uma apresentação de origem só: a de mesmo
+   * volume e, entre elas, a Referência. claude/catalogo-cmed-e-fora-do-catalogo.md, seção 10.
    *
    * Retorna `source: 'direct' | 'fallback'` pra UI poder mostrar aviso.
    */
@@ -117,10 +125,11 @@ export default class MedicationsController {
       .where('medication_id', med.id)
       .orderBy('id', 'asc')
 
+    const dosesProprias = dosesDoTitulo(med.title)?.doses ?? null
     if (direct.length > 0) {
       return {
         source: 'direct' as const,
-        data: direct.map((p: any) => this.mapPosology(p)),
+        data: limparSugestoes(direct, dosesProprias, 50).map((p: any) => this.mapPosology(p)),
       }
     }
 
@@ -129,7 +138,7 @@ export default class MedicationsController {
       return { source: 'direct' as const, data: [] }
     }
 
-    const fallback = await db
+    const candidatas: any[] = await db
       .from('medication_posologies as p')
       .join('medications as m', 'm.id', 'p.medication_id')
       .where('m.description', med.description)
@@ -145,11 +154,42 @@ export default class MedicationsController {
         'p.age_range',
         'p.type',
         'm.title as source_title',
+        'm.subtitle as source_subtitle',
         'm.category as source_category'
       )
       .orderByRaw(`(m.category = 'Referência') DESC`)
       .orderBy('m.title', 'asc')
-      .limit(8)
+      .orderBy('p.id', 'asc')
+      .limit(300)
+
+    // Mesmo volume primeiro (a caneta de 1,5 mL não é a de 3 mL). Sem dose no
+    // próprio título, vale a das apresentações de mesmo volume, se concordarem.
+    const volume = volumeDoSubtitulo(med.subtitle)
+    const mesmoVolume = volume ? candidatas.filter((p) => volumeDoSubtitulo(p.source_subtitle) === volume) : []
+    const ordenadas = mesmoVolume.length ? [...mesmoVolume, ...candidatas.filter((p) => !mesmoVolume.includes(p))] : candidatas
+    let doses = dosesProprias
+    if (!doses && mesmoVolume.length) {
+      const textos = new Set(mesmoVolume.map((p) => dosesDoTitulo(p.source_title)?.texto ?? ''))
+      if (textos.size === 1 && !textos.has('')) doses = dosesDoTitulo(mesmoVolume[0].source_title)!.doses
+    }
+    // Uma apresentação de origem só (a primeira na ordem acima), para o aviso
+    // "Posologia da apresentação de referência (X)" dizer a verdade e não
+    // misturar indicação de outra marca (a de obesidade com a de diabetes).
+    const porOrigem = new Map<string, any[]>()
+    for (const p of ordenadas) {
+      const lista = porOrigem.get(p.medication_id) ?? []
+      lista.push(p)
+      porOrigem.set(p.medication_id, lista)
+    }
+    // Entre as de mesmo volume (ou todas, sem volume), a mais completa; no
+    // empate vale a ordem (Referência primeiro). O Extensior só traz a dose de
+    // manutenção; o Ozempic traz o escalonamento.
+    const grupos = [...porOrigem.values()].map((lista) => ({ lista, limpa: limparSugestoes(lista, doses, 8) }))
+    const doVolume = volume ? grupos.filter((g) => volumeDoSubtitulo(g.lista[0].source_subtitle) === volume && g.limpa.length) : []
+    const elegiveis = doVolume.length ? doVolume : grupos.filter((g) => g.limpa.length)
+    let melhor = elegiveis[0]
+    for (const g of elegiveis) if (g.limpa.length > melhor.limpa.length) melhor = g
+    const fallback: any[] = melhor?.limpa ?? []
 
     return {
       source: 'fallback' as const,

@@ -28,6 +28,7 @@ import {
   montarReferencia,
   limparEspacos,
 } from '../app/services/catalogo/cmed_texto.ts'
+import { dosesDoTitulo, doseDaPosologia, chavePosologia, limparSugestoes, volumeDoSubtitulo } from '../app/services/catalogo/dose_aplicacao.ts'
 import { classificarCatalogo, classificarItens, montarIndicePalavras, manualCompleto } from '../app/services/compartilhado/classificacao_sncr.ts'
 
 const API = process.env.API || 'http://127.0.0.1:3399'
@@ -203,6 +204,26 @@ async function main() {
     ck('componente de associação comum fica livre; o que só existe na controlada, marcado', tx('Levodopa 100 mg') === null && tx('Carbidopa 25 mg') === 'RCE' && tx('Stalevo') === 'RCE')
     ck('dose não vira palavra do índice ("200mg")', ![...ia.keys()].some((k) => /^\d/.test(k)))
   }
+  {
+    const refCaneta = montarReferencia([
+      { title: 'Ozempic 1,34 mg/mL (0,25 e 0,5 mg/dose)', subtitle: 'Solução injetável • 1 un de 1,5 mL (caneta preenchida) + 6 agulhas', description: 'Semaglutida 1,34 mg/mL', list_type: 'N/A', prescription_type: 'Receita em duas vias', ean1: '1' },
+      { title: 'Ozempic 1,34 mg/mL (1 mg/dose)', subtitle: 'Solução injetável • 1 un de 3 mL (caneta preenchida) + 4 agulhas', description: 'Semaglutida 1,34 mg/mL', list_type: 'N/A', prescription_type: 'Receita em duas vias', ean1: '2' },
+    ])
+    const s15 = decidirLinha(linha({ 'APRESENTAÇÃO': '1,34 MG/ML SOL INJ SC CT CAR VD TRANS X 1,5 ML + CAN APLIC + 6 AGU', 'EAN 1': '71' }), refCaneta, 'x')
+    const s3 = decidirLinha(linha({}), refCaneta, 'x')
+    ck('caneta: título com a dose por aplicação do mesmo volume, no padrão do catálogo', s15.entra && s15.linha.title === 'Semavy 1,34 mg/mL (0,25 e 0,5 mg/dose)' && s3.entra && s3.linha.title === 'Semavy 1,34 mg/mL (1 mg/dose)', `${s15.entra && s15.linha.title} | ${s3.entra && s3.linha.title}`)
+    ck('...e a versão das regras vai na origem guardada', s3.entra && s3.linha.cmed.regras === '2')
+    ck('dose do título, volume e dose da posologia', JSON.stringify(dosesDoTitulo('Ozempic 1,34 mg/mL (0,25 e 0,5 mg/dose)')?.doses) === '[0.25,0.5]' && dosesDoTitulo('Berotec 100 mcg/dose') === null && volumeDoSubtitulo('1 un de 1,5 mL (caneta)') === '1,5' && doseDaPosologia('Aplicar 0,25 mg, via subcutânea') === 0.25)
+    ck('"1 vez" e "uma vez", "por via" e "via" são a mesma sugestão', chavePosologia('Aplicar 0,5 mg, via subcutânea, 1 vez por semana, uso contínuo.') === chavePosologia('Aplicar 0,5 mg,  por via subcutânea, uma vez por semana, uso contínuo'))
+    const sug = limparSugestoes([
+      { content: 'Aplicar 0,25 mg, 1 vez por semana.', indication: 'Diabetes tipo 2' },
+      { content: 'Aplicar 0,25 mg, uma vez por semana', indication: 'Obesidade' },
+      { content: 'Aplicar 1 mg, uma vez por semana.', indication: 'Diabetes tipo 2' },
+    ], [0.25, 0.5], 8)
+    ck('repetida vira uma só com os rótulos juntos; dose que a caneta não aplica sai', sug.length === 1 && sug[0].indication === 'Diabetes tipo 2 / Obesidade', JSON.stringify(sug))
+    ck('"Diabetes mellitus tipo 2" e "Diabetes tipo 2" não viram dois rótulos', limparSugestoes([{ content: 'Aplicar 0,5 mg.', indication: 'Diabetes tipo 2' }, { content: 'Aplicar 0,5 mg', indication: 'Diabetes mellitus tipo 2' }], null, 8)[0].indication === 'Diabetes tipo 2')
+    ck('filtro de dose que esvazia a lista não vale', limparSugestoes([{ content: 'Aplicar 1 mg por semana' }], [0.25], 8).length === 1)
+  }
   ck('manualCompleto: os quatro campos', manualCompleto({ nome: 'a', principio: 'b', concentracao: 'c', forma: 'd' }) && !manualCompleto({ nome: 'a', principio: 'b', concentracao: ' ', forma: 'd' }))
 
   // ------------------------------------------------------------------ [2]
@@ -275,6 +296,23 @@ async function main() {
 
   const busca = await chamar('GET', '/api/medications/search?q=semavy', TK)
   ck('busca acha o Semavy', busca.status === 200 && busca.body?.data?.some((x) => /Semavy/.test(x.title)), msg(busca))
+  ck('Semavy: título diz a dose de cada caneta', sv.map((x) => x.title).join(' | ') === 'Semavy 1,34 mg/mL (0,25 e 0,5 mg/dose) | Semavy 1,34 mg/mL (1 mg/dose)', sv.map((x) => x.title).join(' | '))
+
+  console.log('[3b] Sugestões de posologia')
+  const pos = async (id: string) => (await chamar('GET', `/api/medications/${id}/posologies`, TK)).body
+  const p15 = await pos(sv.find((x) => x.subtitle.includes('1,5 mL')).id)
+  const textos15 = (p15?.data ?? []).map((x) => x.content)
+  ck('caneta de 1,5 mL: sem "Aplicar 1 mg", com 0,25 e 0,5', textos15.length > 0 && !textos15.some((t) => doseDaPosologia(t) === 1) && textos15.some((t) => doseDaPosologia(t) === 0.25) && textos15.some((t) => doseDaPosologia(t) === 0.5), textos15.join(' / '))
+  ck('...sem sugestão repetida', new Set(textos15.map(chavePosologia)).size === textos15.length)
+  ck('...na ordem do escalonamento (0,25 mg primeiro)', doseDaPosologia(textos15[0]) === 0.25)
+  const origens15 = await q(`SELECT DISTINCT m.title FROM medication_posologies p JOIN medications m ON m.id = p.medication_id WHERE p.id = ANY($1::bigint[])`, [(p15?.data ?? []).map((x) => x.id)])
+  ck('...de uma apresentação de origem só, a que o aviso diz', origens15.rows.length === 1 && origens15.rows[0].title === p15.sourceMedicationTitle, JSON.stringify(origens15.rows.map((r) => r.title)) + ' / ' + p15?.sourceMedicationTitle)
+  const p3 = await pos(sv.find((x) => x.subtitle.includes('3 mL')).id)
+  const textos3 = (p3?.data ?? []).map((x) => x.content)
+  ck('caneta de 3 mL: só 1 mg', textos3.length > 0 && textos3.every((t) => doseDaPosologia(t) === 1), textos3.join(' / '))
+  const oz = await um(`SELECT id FROM medications WHERE title = 'Ozempic 1,34 mg/mL (1 mg/dose)' LIMIT 1`)
+  const pOz = oz ? await pos(oz.id) : null
+  ck('Ozempic de 1 mg/dose (posologia própria): tira 0,25 e 0,5', !oz || ((pOz?.data ?? []).length > 0 && pOz.data.every((x) => doseDaPosologia(x.content) === 1)), JSON.stringify(pOz?.data?.map((x) => x.content)))
 
   // ------------------------------------------------------------------ [4]
   console.log('[4] Mesma lista no dia seguinte')
@@ -282,6 +320,12 @@ async function main() {
   a = await aceCmed()
   let u2 = await ultimaAtualizacao()
   ck('sem lista nova: "sem_mudanca" e não baixa', a.status === 0 && u2.status === 'sem_mudanca' && cmed.pedidos === pedidosAntes, a.saida.slice(-200))
+  await q(`UPDATE medications SET cmed = jsonb_set(cmed, '{regras}', '"1"') WHERE origem = 'cmed'`)
+  a = await aceCmed()
+  u2 = await ultimaAtualizacao()
+  ck('mesma lista com regra de montagem antiga (deploy novo): aplica de novo sozinho', u2.status === 'ok' && u2.novos === 0 && Number((await um(`SELECT count(*)::int AS n FROM medications WHERE origem = 'cmed' AND cmed->>'regras' = '2'`)).n) === cm, JSON.stringify(u2))
+  a = await aceCmed()
+  ck('...e no dia seguinte volta a "sem_mudanca"', (await ultimaAtualizacao()).status === 'sem_mudanca')
   a = await aceCmed('--forcar')
   u2 = await ultimaAtualizacao()
   ck('--forcar baixa e aplica: nada novo', u2.status === 'ok' && u2.novos === 0 && u2.atualizados === cm && u2.desativados === 0, JSON.stringify(u2))

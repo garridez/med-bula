@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { dosesDoTitulo, volumeDoSubtitulo } from '#services/catalogo/dose_aplicacao'
 import {
   normalizar,
   palavraPrincipal,
@@ -217,6 +218,14 @@ const chaveConcentracao = (c: string | null) => normalizar(c).replace(/\s+/g, ''
 // O catálogo de sempre, para comparar e herdar o tipo de receita
 // ---------------------------------------------------------------------------
 
+/**
+ * Versão das regras de montagem. Mudou a regra, a próxima checagem diária
+ * refaz a lista que já está no banco (sem esperar a CMED publicar outra).
+ *   1: primeira versão (26/12/2026)
+ *   2: dose por aplicação no título das canetas (26/12/2026)
+ */
+export const REGRAS_CMED = '2'
+
 export interface LinhaBase {
   title: string | null
   subtitle: string | null
@@ -231,6 +240,11 @@ export interface Referencia {
   marcaConcentracao: Set<string>
   /** chave da substância (componentes ordenados, "|") → itens do Cliquerx com ela. */
   porSubstancia: Map<string, Array<{ grupo: string; list_type: string | null; prescription_type: string | null; tipo: TipoSncr | null }>>
+  /**
+   * "substância|concentração|volume" → dose por aplicação que o Cliquerx põe
+   * no título ("0,25 e 0,5 mg/dose"). null quando os itens discordam.
+   */
+  dosePorVolume: Map<string, string | null>
 }
 
 const RE_CONC_DESCRICAO = /\d+(?:[.,]\d+)*\s?(?:mg|mcg|µg|g|ml|ui|u|%|meq)(?:\s?\/\s?(?:\d+(?:[.,]\d+)?\s?)?(?:ml|g|dose))?/gi
@@ -239,6 +253,7 @@ export function montarReferencia(linhas: Iterable<LinhaBase>): Referencia {
   const eans = new Set<string>()
   const marcaConcentracao = new Set<string>()
   const porSubstancia: Referencia['porSubstancia'] = new Map()
+  const dosePorVolume: Referencia['dosePorVolume'] = new Map()
   for (const r of linhas) {
     if (r.ean1) eans.add(String(r.ean1).trim())
     const marca = normalizar(r.title).split(/[^a-z0-9]+/)[0]
@@ -247,6 +262,13 @@ export function montarReferencia(linhas: Iterable<LinhaBase>): Referencia {
     const chaves = chavesDaSubstancia(String(r.description ?? '').replace(RE_CONC_DESCRICAO, ' '), /\+/)
     if (!chaves) continue
     const k = chaves.join('|')
+    const dose = dosesDoTitulo(r.title)
+    const volume = volumeDoSubtitulo(r.subtitle)
+    if (dose && volume && conc) {
+      const kd = `${k}|${chaveConcentracao(conc)}|${volume}`
+      const atual = dosePorVolume.get(kd)
+      dosePorVolume.set(kd, atual === undefined || atual === dose.texto ? dose.texto : null)
+    }
     const lista = porSubstancia.get(k) ?? []
     lista.push({
       grupo: grupoDaForma((r.subtitle ?? '').split('•')[0]),
@@ -256,7 +278,7 @@ export function montarReferencia(linhas: Iterable<LinhaBase>): Referencia {
     })
     porSubstancia.set(k, lista)
   }
-  return { eans, marcaConcentracao, porSubstancia }
+  return { eans, marcaConcentracao, porSubstancia, dosePorVolume }
 }
 
 /** O tipo de receita da substância: mesma forma primeiro; entre eles, o mais rigoroso. */
@@ -331,7 +353,12 @@ export function decidirLinha(c: Record<string, string>, ref: Referencia, lista: 
     .join(' + ')
   const emb = embalagemDaApresentacao(apresentacao)
   const unidade = unidadeDaApresentacao(forma, apresentacao)
-  const titulo = `${tituloCmed(produto)}${conc ? ` ${conc}` : ''}`.slice(0, 300)
+  // Caneta com dose por aplicação conhecida no catálogo (mesma substância,
+  // concentração e volume): o título diz qual dose ela aplica, no padrão do
+  // Cliquerx. "Semavy 1,34 mg/mL (0,25 e 0,5 mg/dose)".
+  const volume = volumeDoSubtitulo(emb)
+  const dose = chaves && conc && volume ? ref.dosePorVolume.get(`${chaves.join('|')}|${chaveConcentracao(conc)}|${volume}`) : null
+  const titulo = `${tituloCmed(produto)}${conc ? ` ${conc}` : ''}${dose ? ` (${dose})` : ''}`.slice(0, 300)
   return {
     entra: true,
     linha: {
@@ -355,6 +382,7 @@ export function decidirLinha(c: Record<string, string>, ref: Referencia, lista: 
         apresentacao,
         tarja: limparEspacos(c['TARJA']) || null,
         lista,
+        regras: REGRAS_CMED,
       },
     },
   }
